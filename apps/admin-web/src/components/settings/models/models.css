@@ -309,21 +309,29 @@
 .cpm-model-mark {
   --mark: #7a7568;
   flex: none;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 30px;
   height: 30px;
+  padding: 0 1px;
   border-radius: 8px;
   font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.05;
   letter-spacing: -0.02em;
-  white-space: nowrap;
+  text-align: center;
+  /* 长缩写（omni = cpm-o）在方块内折成两行，不 nowrap 溢出到条目名称上；仍异常时裁掉兜底 */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: hidden;
   color: color-mix(in srgb, var(--mark) 82%, #000);
   background: color-mix(in srgb, var(--mark) 15%, transparent);
 }
 
-.cpm-model-mark[data-provider='omni'] { --mark: #3b5bdb; }
+/* cpm-o 比一两个字母宽：略缩字号，「cpm-」/「o」折成两行刚好放进 30px 方块 */
+.cpm-model-mark[data-provider='omni'] { --mark: #3b5bdb; font-size: 10px; }
 .cpm-model-mark[data-provider='gpt-live'],
 .cpm-model-mark[data-provider='openai'] { --mark: #2f7d6d; }
 .cpm-model-mark[data-provider='moss-live'] { --mark: #7048b6; }

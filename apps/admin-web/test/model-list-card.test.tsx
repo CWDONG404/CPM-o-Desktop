@@ -5,9 +5,11 @@
  * - 删除：确认气泡（静态渲染只出按钮）；正在删的那条按钮转圈；
  * - 条目多：默认列 ENTRY_COLLAPSE_AT 条 +「显示全部 N 条」；只多一条时不折叠；
  * - 代管来源在用：卡片里一句由账户提供方给的说明，没有条目使用中；认不出的条目在底部计数；
- * - providerShortName / ProviderMark：括号补充说明去掉；没有缩写的服务商走通用图标；
+ * - providerShortName / ProviderMark：括号补充说明去掉；没有缩写的服务商走通用图标；omni 缩写为 cpm-o（不带版本号），方块允许折两行、不出框；
  * - 六语：新文案都在、非中文不串中文。
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
@@ -196,12 +198,23 @@ describe('服务商标记与地址摘要', () => {
     expect(providerShortName('MiniCPM-o（Omni / MiniCPM-o 5.5）')).toBe('MiniCPM-o');
     expect(providerShortName('MiniCPM-o (Omni / MiniCPM-o 5.5)')).toBe('MiniCPM-o');
     expect(providerShortName('OpenAI GPT-Live')).toBe('OpenAI GPT-Live');
-    expect(providerMonogram('omni')).toBe('MiniCPM-o 5.5');
+    expect(providerMonogram('omni')).toBe('cpm-o');
     expect(providerMonogram('gemini-live')).toBe('Ge');
     expect(providerMonogram('qwen-omni-realtime')).toBe('Qw');
+    expect(render(<ProviderMark role="voice" provider="omni" />)).toContain('>cpm-o<');
     expect(render(<ProviderMark role="brain" provider="deepseek" />)).toContain('>D<');
     expect(render(<ProviderMark role="voice" provider="unknown" />)).toContain('anticon-audio');
     expect(render(<ProviderMark role="brain" provider="runtime" />)).toContain('anticon-cloud-server');
+  });
+  it('服务商标记允许在 30px 方块内折成两行（不再 nowrap 出框），omni 用略小字号放 cpm-o', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../src/components/settings/models/models.css'), 'utf8');
+    const mark = /(^|\n)\.cpm-model-mark\s*\{([^}]*)\}/.exec(css)?.[2] ?? '';
+    expect(mark).toMatch(/white-space:\s*normal/);
+    expect(mark).not.toMatch(/white-space:\s*nowrap/);
+    expect(mark).toMatch(/overflow:\s*hidden/);
+    expect(mark).toMatch(/text-align:\s*center/);
+    const omni = /(^|\n)\.cpm-model-mark\[data-provider='omni'\]\s*\{([^}]*)\}/.exec(css)?.[2] ?? '';
+    expect(omni).toMatch(/font-size:\s*10px/);
   });
   it('entryWhere：MiniCPM-o 5.5「地址 · 协议」（协议固定 semantic-v5，没存 / 存着历史协议都按它）、GPT-Live「host · 模型 · 音色」、MOSS「host」、后台「模型 · host」', () => {
     const o5: SavedVoiceEndpoint = { id: 've', label: 'x', provider: 'omni', backendWsUrl: 'wss://h:1/v1/realtime', dialect: 'semantic-v5', createdAt: 1, updatedAt: 1 };
