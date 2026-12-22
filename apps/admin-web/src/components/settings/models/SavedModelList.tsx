@@ -53,8 +53,8 @@ import {
   brainRuntimeOf,
   endpointHost,
   entryHasSecret,
-  entryLiveModel,
-  entryLiveVoice,
+  entryModelOf,
+  entryVoiceOf,
   formatStamp,
   isVoiceEntry,
   providerOfEntry,
@@ -159,12 +159,13 @@ export function savedListModelOf(input: SavedListModelInput, m: Messages): Saved
 
 /**
  * 条目一行里的摘要：前台 MiniCPM-o 5.5「服务商 · wss://…」（如 `MiniCPM-o（Omni / MiniCPM-o 5.5） · wss://…`，端口会漂，给全地址）；
- * GPT-Live「OpenAI GPT-Live · gw.example.com」（路径恒为 /v1/live/sessions，只给 host）；后台「deepseek-chat · api.deepseek.com」。
+ * 有模型 / 音色预设的第三方服务商「服务商 · host」（官方地址路径长，只给 host）；后台「deepseek-chat · api.deepseek.com」。
  */
 export function entrySummary(entry: SavedEntry, m: Messages): string {
   if (isVoiceEntry(entry)) {
     const providerId = voiceProviderOfEntry(entry);
-    const where = providerId === 'gpt-live' ? endpointHost(entry.backendWsUrl) : entry.backendWsUrl;
+    const preset = voiceProviderById(providerId);
+    const where = preset.models.length > 0 || preset.voices.length > 0 ? endpointHost(entry.backendWsUrl) : entry.backendWsUrl;
     return `${m.settings.modelsPanel.voice.providers[providerId]} · ${where}`;
   }
   return `${entry.model} · ${endpointHost(entry.endpoint)}`;
@@ -182,9 +183,8 @@ export function entryHelpMeta(entry: SavedEntry, m: Messages, state?: ModelCardS
     const providerId = voiceProviderOfEntry(entry);
     const preset = voiceProviderById(providerId);
     meta.push({ label: t.list.meta.provider, value: t.voice.providers[providerId] }, { label: t.list.meta.endpoint, value: entry.backendWsUrl });
-    if (providerId === 'gpt-live') {
-      meta.push({ label: t.list.meta.model, value: entryLiveModel(entry) }, { label: t.list.meta.voice, value: entryLiveVoice(entry) });
-    }
+    if (preset.models.length > 0) meta.push({ label: t.list.meta.model, value: entryModelOf(entry) });
+    if (preset.voices.length > 0) meta.push({ label: t.list.meta.voice, value: entryVoiceOf(entry) });
     if (entry.dialect !== undefined && dialectSelectable(preset)) meta.push({ label: t.list.meta.dialect, value: entry.dialect });
     if (preset.supportsRecipe) {
       meta.push({ label: t.list.meta.recipe, value: recipeSummary(entry, t.editor) });
@@ -212,12 +212,14 @@ export function entryHelpMeta(entry: SavedEntry, m: Messages, state?: ModelCardS
 
 /**
  * 行第二行的地址摘要（服务商已在第一行的短名里，这里不重复）：MiniCPM-o 5.5「wss://… · semantic-v4」（端口会漂，给全地址；存了协议才带）；
- * GPT-Live「host · gpt-live-1 · cedar」（路径恒为 /v1/live/sessions）；MOSS「host」；后台「deepseek-chat · api.deepseek.com」。
+ * 有模型 / 音色预设的服务商（GPT-Live / Gemini Live / Qwen-Omni Realtime）「host · 模型 · 音色」；MOSS「host」；
+ * 后台「deepseek-chat · api.deepseek.com」。
  */
 export function entryWhere(entry: SavedEntry): string {
   if (isVoiceEntry(entry)) {
     const providerId = voiceProviderOfEntry(entry);
-    if (providerId === 'gpt-live') return [endpointHost(entry.backendWsUrl), entryLiveModel(entry), entryLiveVoice(entry)].join(' · ');
+    const preset = voiceProviderById(providerId);
+    if (preset.models.length > 0 || preset.voices.length > 0) return [endpointHost(entry.backendWsUrl), entryModelOf(entry), entryVoiceOf(entry)].join(' · ');
     if (providerId === 'moss-live') return endpointHost(entry.backendWsUrl);
     return `${entry.backendWsUrl} · ${entryWireDialect(entry)}`;
   }

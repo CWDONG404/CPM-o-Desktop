@@ -662,12 +662,14 @@ export const settings: Shape<typeof zh> = {
     voice: {
       title: 'Voice model (foreground)',
       description: 'Listens and speaks. Custom voice-model endpoints are saved on this computer; click one to use it',
-      providers: { omni: 'MiniCPM-o (Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
-      providerHelp: 'MiniCPM-o (Omni / MiniCPM-o 5.5): full-duplex real-time voice model behind the FC duplex gateway — enter the WS address your deployment exposes; protocol and recipe apply to it only. OpenAI GPT-Live (gpt-live-1): OpenAI\'s real-time voice model with Bearer auth, via the official endpoint or a compatible gateway; sessions are billed per minute, video is not supported, and lookups / actions are still handed to the background. MOSS Live: MOSS official real-time voice, default wss://api.mosi.cn/v1/realtime, Bearer auth, fixed protocol',
+      providers: { omni: 'MiniCPM-o (Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live', 'gemini-live': 'Gemini Live', 'qwen-omni-realtime': 'Qwen-Omni Realtime' },
+      providerHelp: 'MiniCPM-o (Omni / MiniCPM-o 5.5): full-duplex real-time voice model behind the FC duplex gateway — enter the WS address your deployment exposes; protocol and recipe apply to it only. OpenAI GPT-Live (gpt-live-1): OpenAI\'s real-time voice model with Bearer auth, via the official endpoint or a compatible gateway; sessions are billed per minute, video is not supported, and lookups / actions are still handed to the background. MOSS Live: MOSS official real-time voice, default wss://api.mosi.cn/v1/realtime, Bearer auth, fixed protocol. Gemini Live: Google\'s real-time voice model, default model models/gemini-4-live and default voice Zephyr, x-goog-api-key auth, supports tool calls, no video. Qwen-Omni Realtime: Alibaba Qwen\'s real-time voice model, default model qwen3.8-omni-flash-realtime and default voice Tina, Bearer auth, supports tool calls, no video',
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend WebSocket address, must start with ws:// or wss://. Deployment ports drift — if it is unreachable, confirm the deployment is alive, then check the port. MiniCPM-o 5.5 Realtime API v4 deployments look like wss://<host>:<port>/e/<endpoint>/v1/realtime (pick the semantic-v4 protocol; with a self-signed certificate, set "Skip TLS certificate verification" below to "Skip")',
         'gpt-live': 'GPT-Live session WebSocket address: the official wss://api.openai.com/v1/live/sessions, or the same path on a compatible gateway (e.g. wss://<your-gateway>/v1/live/sessions)',
         'moss-live': 'ruiyu-hosted MOSS Live WebSocket address: wss://ruiyumaas.com/v1/realtime. The model query defaults to moss-live-1.0; a model= already in the address wins',
+        'gemini-live': 'Official Gemini Live WebSocket address: wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent. The model name goes into setup.model (the Model field below, default models/gemini-4-live); the default voice is Zephyr',
+        'qwen-omni-realtime': 'DashScope WebSocket address for Qwen-Omni Realtime: wss://dashscope.aliyuncs.com/api-ws/v1/realtime; a self-hosted or compatible gateway uses the same protocol at a path ending in /api-ws/v1/realtime. The model name is appended as ?model= (the Model field below, default qwen3.8-omni-flash-realtime); the default voice is Tina',
       },
       recipe: 'Recipe',
       gptLive: {
@@ -677,6 +679,16 @@ export const settings: Shape<typeof zh> = {
         voice: 'Voice',
         voiceHelp: 'The voice the AI speaks with (audio.output.voice in session.start), marin by default; pick a common one or type any other voice your gateway supports. It cannot change mid-session and applies from the next session',
         voicePlaceholder: 'Type or pick a voice',
+      },
+      geminiLive: {
+        tokenHelp: 'Google Gemini API key sent in the x-goog-api-key request header (or set GEMINI_API_KEY / GOOGLE_API_KEY), stored in plain text in the local single-user database (redacted on export); leave empty to keep the token already in the runtime keys when using this entry',
+        modelHelp: 'o5-adapter.providerModel, written to setup.model, models/gemini-4-live by default; a models/ prefix is added automatically when missing',
+        voiceHelp: 'o5-adapter.providerVoice, Zephyr by default; type any other voice the model supports; changes take effect on the next connection',
+      },
+      qwenOmni: {
+        tokenHelp: 'DashScope API key sent as Bearer (or set DASHSCOPE_API_KEY), stored in plain text in the local single-user database (redacted on export); leave empty to keep the token already in the runtime keys when using this entry',
+        modelHelp: 'o5-adapter.providerModel, appended to the connection address as ?model= (a model= already in the address wins), qwen3.8-omni-flash-realtime by default',
+        voiceHelp: 'o5-adapter.providerVoice, Tina by default; type any other voice the model supports; changes take effect on the next connection',
       },
     },
     presets: {

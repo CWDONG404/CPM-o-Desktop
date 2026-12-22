@@ -1,7 +1,7 @@
 /**
  * asr 配置面（namespace 'asr'）与旧配置兼容。
  *
- * 转写方式开关 provider：local = 本机自启（默认）/ remote = 配置的外部服务（原有三档挪到 remoteProvider）。
+ * 转写方式开关 provider：local = 本机自启（默认）/ remote = 配置的外部服务（原有三档外加 custom-http 自定义 HTTP，均挪到 remoteProvider）。
  * 两套字段在设置页按 provider 联动显示（uiHint.visibleWhen）。enabled 默认 true（2026-10 起）：本机方式开着而模型缺失时
  * 启动后在后台自动下载（SenseVoice 约 228MB / 内存 ≤8GB 的机器 Paraformer 约 78MB），音频不出本机；用户在设置页关掉的保持关。
  *
@@ -52,7 +52,7 @@ export const asrConfigSpec = defineConfigSpec({
   namespace: ASR_NAMESPACE,
   label: '语音转写（ASR）',
   description:
-    '用户语音段收段后异步转写回填 utterances.text：本机自启（sherpa-onnx 离线模型，默认，首次启用时下载模型）或配置的外部服务（OpenAI-compatible / 阿里云 DashScope）。',
+    '用户语音段收段后异步转写回填 utterances.text：本机自启（sherpa-onnx 离线模型，默认，首次启用时下载模型）或配置的外部服务（OpenAI-compatible / 阿里云 DashScope / 自定义 HTTP）。',
   schema: z.object({
     // 显式声明 enabled（默认 true；带自己的说明文案，不用基类自动补齐的那份）
     enabled: z.boolean(),
@@ -146,19 +146,19 @@ export const asrConfigSpec = defineConfigSpec({
     },
     remoteProvider: {
       label: '外部服务协议',
-      help: 'openai-compatible：POST {endpoint}/audio/transcriptions；dashscope：阿里云百炼 REST（qwen-audio-asr 等）；dashscope-ws：Fun-ASR 实时 WS（fun-asr-realtime 等，与 Go 版 Agent 服务端的 ASR 同路）。',
+      help: 'openai-compatible：POST {endpoint}/audio/transcriptions；dashscope：阿里云百炼 REST（qwen-audio-asr 等）；dashscope-ws：Fun-ASR 实时 WS（fun-asr-realtime 等，与 Go 版 Agent 服务端的 ASR 同路）；custom-http：自定义 HTTP 转写（POST {endpoint}/api/v1/asr/transcriptions，multipart 字段 audio，Bearer Key）。',
       tier: 'common',
       visibleWhen: REMOTE,
     },
     endpoint: {
       label: '转写端点',
-      help: 'openai-compatible：基地址（不含 /audio/transcriptions）；dashscope：https://dashscope.aliyuncs.com/api/v1 或百炼 compatible-mode 地址（自动补 generation 路径）；dashscope-ws：可留空（按 workspace/region 推导），或粘贴 HTTP/WS 地址自动改写。',
+      help: 'openai-compatible：基地址（不含 /audio/transcriptions）；dashscope：https://dashscope.aliyuncs.com/api/v1 或百炼 compatible-mode 地址（自动补 generation 路径）；dashscope-ws：可留空（按 workspace/region 推导），或粘贴 HTTP/WS 地址自动改写；custom-http：用户自填基地址（不含 /api/v1/asr/transcriptions）。',
       tier: 'common',
       visibleWhen: REMOTE,
     },
     model: {
       label: '模型名',
-      help: 'openai-compatible 如 whisper-1；dashscope 如 qwen-audio-asr；dashscope-ws 如 fun-asr-realtime。',
+      help: 'openai-compatible 如 whisper-1；dashscope 如 qwen-audio-asr；dashscope-ws 如 fun-asr-realtime；custom-http 不发送模型名。',
       tier: 'common',
       visibleWhen: REMOTE,
     },

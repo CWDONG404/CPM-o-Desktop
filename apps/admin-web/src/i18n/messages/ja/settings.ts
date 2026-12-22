@@ -662,12 +662,14 @@ export const settings: Shape<typeof zh> = {
     voice: {
       title: '音声モデル（前面）',
       description: '聞いて話す担当。カスタムの音声モデルエンドポイントはこの PC に保存され、クリックで使用できます',
-      providers: { omni: 'MiniCPM-o（Omni / MiniCPM-o 5.5）', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
-      providerHelp: 'MiniCPM-o（Omni / MiniCPM-o 5.5）：全二重のリアルタイム音声モデル。FC duplex ゲートウェイ経由で接続し、デプロイが公開している WS アドレスを入力します。プロトコルとレシピはこれにだけ効きます。OpenAI GPT-Live（gpt-live-1）：OpenAI のリアルタイム音声モデル。Bearer 認証で、公式エンドポイントまたは互換ゲートウェイに接続します。セッションは分単位で課金され、ビデオには対応しません。調べもの・操作はこれまでどおりバックグラウンドに任せます',
+      providers: { omni: 'MiniCPM-o（Omni / MiniCPM-o 5.5）', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live', 'gemini-live': 'Gemini Live', 'qwen-omni-realtime': 'Qwen-Omni Realtime' },
+      providerHelp: 'MiniCPM-o（Omni / MiniCPM-o 5.5）：全二重のリアルタイム音声モデル。FC duplex ゲートウェイ経由で接続し、デプロイが公開している WS アドレスを入力します。プロトコルとレシピはこれにだけ効きます。OpenAI GPT-Live（gpt-live-1）：OpenAI のリアルタイム音声モデル。Bearer 認証で、公式エンドポイントまたは互換ゲートウェイに接続します。セッションは分単位で課金され、ビデオには対応しません。調べもの・操作はこれまでどおりバックグラウンドに任せます。Gemini Live：Google のリアルタイム音声モデル。既定のモデルは models/gemini-4-live、既定のボイスは Zephyr。x-goog-api-key 認証で、ツール呼び出しに対応し、ビデオは非対応。Qwen-Omni Realtime：Alibaba Qwen のリアルタイム音声モデル。既定のモデルは qwen3.8-omni-flash-realtime、既定のボイスは Tina。Bearer 認証で、ツール呼び出しに対応し、ビデオは非対応',
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend の WebSocket アドレス。ws:// または wss:// で始まる必要があります。デプロイのポートは変わることがあります。つながらない場合はまずデプロイの生存を確認し、次にポートを確認してください。MiniCPM-o 5.5 Realtime API v4 のデプロイは wss://<ホスト>:<ポート>/e/<エンドポイント>/v1/realtime の形です（プロトコルは semantic-v4 を選択。自己署名証明書なら下の「TLS 証明書検証をスキップ」を「スキップする」にしてください）',
         'gpt-live': 'GPT-Live セッションの WebSocket アドレス。公式の wss://api.openai.com/v1/live/sessions、または互換ゲートウェイの同じパス（例：wss://<ゲートウェイ>/v1/live/sessions）',
         'moss-live': 'MOSS Live の ruiyu 直結 WebSocket アドレス：wss://ruiyumaas.com/v1/realtime。model クエリの既定は moss-live-1.0。アドレスに model= がある場合はそちらを優先',
+        'gemini-live': 'Gemini Live の公式 WebSocket アドレス：wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent。モデル名は setup.model に書きます（下の「モデル名」、既定は models/gemini-4-live）。既定のボイスは Zephyr',
+        'qwen-omni-realtime': 'Qwen-Omni Realtime の DashScope WebSocket アドレス：wss://dashscope.aliyuncs.com/api-ws/v1/realtime。互換ゲートウェイは同じプロトコルで、パスが /api-ws/v1/realtime で終わるアドレスを入力します。モデル名はアドレスの ?model= に追加されます（下の「モデル名」、既定は qwen3.8-omni-flash-realtime）。既定のボイスは Tina',
       },
       recipe: 'レシピ',
       gptLive: {
@@ -677,6 +679,16 @@ export const settings: Shape<typeof zh> = {
         voice: 'ボイス',
         voiceHelp: 'AI が話すときのボイス（session.start の audio.output.voice）。既定は marin。よく使う値から選ぶか、ゲートウェイが対応する別のボイスを入力します。セッション中は変えられず、次のセッションから有効です',
         voicePlaceholder: 'ボイスを入力または選択',
+      },
+      geminiLive: {
+        tokenHelp: 'Google Gemini の API キー。x-goog-api-key リクエストヘッダーで送信します（環境変数 GEMINI_API_KEY / GOOGLE_API_KEY でも可）。ローカル単機 DB に平文で保存（エクスポート時はマスク）。空にすると「使う」時に実行キーの既存 Token を変更しません',
+        modelHelp: 'o5-adapter.providerModel。setup.model に書き込まれ、既定は models/gemini-4-live。models/ 接頭辞がない場合は自動で補われます',
+        voiceHelp: 'o5-adapter.providerVoice。既定は Zephyr。モデルが対応する別のボイスも入力できます。変更は次の接続から有効です',
+      },
+      qwenOmni: {
+        tokenHelp: 'DashScope の API キー。Bearer で送信します（環境変数 DASHSCOPE_API_KEY でも可）。ローカル単機 DB に平文で保存（エクスポート時はマスク）。空にすると「使う」時に実行キーの既存 Token を変更しません',
+        modelHelp: 'o5-adapter.providerModel。接続アドレスの ?model= に追加されます（アドレスに model= がある場合はそちらを優先）。既定は qwen3.8-omni-flash-realtime',
+        voiceHelp: 'o5-adapter.providerVoice。既定は Tina。モデルが対応する別のボイスも入力できます。変更は次の接続から有効です',
       },
     },
     presets: {

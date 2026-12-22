@@ -9,7 +9,7 @@ export const ko: ConfigOverlay = {
   namespaces: {
     'agent-runner': { label: '하위 에이전트 (CLI 에이전트)', description: '하위 에이전트(내부 이름 agent-runner): 서드파티 CLI 에이전트(Claude Code / Codex / Grok / OpenCode / OpenHands / dsh)를 작업 워크스페이스에서 실행하고, 질문과 승인 요청을 당신에게 전달합니다.' },
     'appearance': { label: '외관', description: '인터페이스 스타일, 색상 테마, 투명도. 리퀴드 글래스(기본)는 보기 좋지만 GPU와 배터리를 더 사용합니다. 끄면 표준 인터페이스로 돌아가 리소스 사용이 줄어듭니다. 색상 테마는 두 스타일 모두에 적용되고, 투명도는 리퀴드 글래스에서만 적용됩니다.' },
-    'asr': { label: '음성 전사 (ASR)', description: '사용자 음성 세그먼트가 끝나면 비동기로 전사하여 utterances.text에 채웁니다: 이 기기에서 실행(sherpa-onnx 오프라인 모델, 기본값, 처음 사용할 때 모델 다운로드) 또는 설정한 외부 서비스(OpenAI-compatible / Alibaba Cloud DashScope).' },
+    'asr': { label: '음성 전사 (ASR)', description: '사용자 음성 세그먼트가 끝나면 비동기로 전사하여 utterances.text에 채웁니다: 이 기기에서 실행(sherpa-onnx 오프라인 모델, 기본값, 처음 사용할 때 모델 다운로드) 또는 설정한 외부 서비스(OpenAI-compatible / Alibaba Cloud DashScope / 사용자 지정 HTTP).' },
     'brain': { label: '작업 모델 (백그라운드 에이전트)', description: '작업 모델(내부 이름 brain): 강력한 OpenAI-compatible 텍스트 모델과 ReAct 루프 매개변수, system prompt.' },
     'brain-router': { label: '위임 라우터', description: '음성 모델이 사용자의 말을 백그라운드로 넘길 때(delegate_task) 이 세션에 이미 백그라운드 작업이 있으면, 그 말이 작업에 대한 추가·병렬 신규 작업·백그라운드 질문에 대한 답변·취소·진행 확인 중 무엇인지 판정합니다. 기본은 하이브리드 모드로, 확신도가 높은 규칙은 바로 판정하고 애매할 때만 판정 모델에 묻습니다(엔드포인트·키·모델 이름을 비우면 작업 모델의 것을 사용). 끄면 「항상 최신 작업에 추가」하는 기존 동작으로 돌아갑니다.' },
     'brain-tools': { label: '작업 모델 도구', description: '작업 모델(백그라운드 ReAct) 내장 도구의 개별 설정: 도구별 스위치(비활성화하면 도구 목록에서 제외, 즉시 적용)와 각 도구의 엔드포인트·키.' },

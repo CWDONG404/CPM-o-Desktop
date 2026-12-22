@@ -2,7 +2,7 @@
  * 语音转写（ASR）共享类型：两种转写方式 + 本机自启（sherpa-onnx 离线识别）的模型 / 引擎状态 + admin 网关。
  *
  * - 转写方式（asr.provider）：local = 本机自启（离线模型，首次使用时自动下载，无需 Key）；
- *   remote = 配置的外部服务地址（asr.remoteProvider 选 openai-compatible / dashscope / dashscope-ws）。
+ *   remote = 配置的外部服务地址（asr.remoteProvider 选 openai-compatible / dashscope / dashscope-ws / custom-http）。
  * - 两遍式（本机方式，asr.streaming）：说话期间流式小模型出临时字（transcript.partial），收段后离线模型定稿替换。
  * - AsrGateway：admin-server 只依赖本接口（实现见 @cpmo/core plugins/asr，与 PerceptionGateway 同一模式）；
  *   模型下载 / 删除、状态卡、就绪体检都走它。
@@ -13,8 +13,8 @@ import type { ModelDownloadFailureKind } from './model-download';
 export const ASR_PROVIDERS = ['local', 'remote'] as const;
 export type AsrProvider = (typeof ASR_PROVIDERS)[number];
 
-/** 外部服务的协议（即 remote 下原有的三档）。 */
-export const ASR_REMOTE_PROVIDERS = ['openai-compatible', 'dashscope', 'dashscope-ws'] as const;
+/** 外部服务的协议（即 remote 下的档位）。custom-http：自定义 HTTP 转写（POST {endpoint}/api/v1/asr/transcriptions，multipart 字段 audio，Bearer Key）。 */
+export const ASR_REMOTE_PROVIDERS = ['openai-compatible', 'dashscope', 'dashscope-ws', 'custom-http'] as const;
 export type AsrRemoteProvider = (typeof ASR_REMOTE_PROVIDERS)[number];
 
 /** 本机模型（目录名、文件清单与 SHA256 见 core plugins/asr/local-models.ts）。 */

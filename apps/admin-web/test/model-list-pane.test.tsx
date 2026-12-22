@@ -182,6 +182,16 @@ describe('savedListModelOf / entrySummary / entryHelpMeta', () => {
     // GPT-Live 路径恒为 /v1/live/sessions：摘要只给 host
     expect(entrySummary(VOICE_LIVE, zh)).toBe('OpenAI GPT-Live · api.openai.com');
     expect(entrySummary(VOICE_ORG_LIVE, zh)).toBe('OpenAI GPT-Live · gw.example.com');
+    const VOICE_GEMINI: SavedVoiceEndpoint = { id: 've_g', label: 'Gemini', provider: 'gemini-live', backendWsUrl: 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent', createdAt: 5, updatedAt: 5 };
+    expect(entrySummary(VOICE_GEMINI, zh)).toBe('Gemini Live · generativelanguage.googleapis.com');
+    const geminiMeta = entryHelpMeta({ ...VOICE_GEMINI, createdAt: 0, updatedAt: 0 }, zh);
+    expect(geminiMeta.map((entry) => `${entry.label}=${entry.value}`)).toEqual([
+      '服务商=Gemini Live',
+      '端点=wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent',
+      '模型名=models/gemini-4-live',
+      '音色=Zephyr',
+      '凭据=未保存（使用时沿用运行键现值）',
+    ]);
     expect(entrySummary(BRAIN_B, zh)).toBe('glm-5.2 · llm.ea.example');
     const voiceMeta = entryHelpMeta(VOICE_A, zh, { tone: 'ok', text: '已就绪', detail: 'fine', source: 'precheck' });
     // 协议只对能选协议的服务商列出：omni 的词表只剩 semantic-v5（固定），所以 O5 条目也不再列「协议」

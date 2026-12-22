@@ -171,6 +171,60 @@ describe('asr / 外部服务（provider=remote）', () => {
     expect(engine.targets.at(-1)).toBeUndefined();
     expect(engine.reasons.at(-1)).toContain('外部服务');
   });
+
+  it('custom-http：POST {endpoint}/api/v1/asr/transcriptions + multipart(audio) + Bearer，解析 data.text', async () => {
+    let seenUrl = '';
+    let seenMethod = '';
+    let seenAuth: string | undefined;
+    let seenForm: FormData | undefined;
+    const fetchStub = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      seenUrl = String(url);
+      seenMethod = init?.method ?? '';
+      seenAuth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      seenForm = init?.body as FormData;
+      return new Response(JSON.stringify({ code: 0, msg: 'ok', data: { text: '  自定义结果  ' } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const ctx = await createHarness({ fetchImpl: fetchStub });
+    remote(ctx, { remoteProvider: 'custom-http', endpoint: 'http://custom-asr.local/base/', apiKey: 'sk-custom-456', model: 'ignored-model', language: 'en' });
+    expect(ctx.asr.config.remoteProvider).toBe('custom-http');
+    const text = await ctx.asr.transcribe(tempWav());
+    expect(text).toBe('自定义结果');
+    expect(seenMethod).toBe('POST');
+    expect(seenUrl).toBe('http://custom-asr.local/base/api/v1/asr/transcriptions');
+    expect(seenAuth).toBe('Bearer sk-custom-456');
+    expect(seenForm?.get('audio')).toBeInstanceOf(Blob);
+    expect(seenForm?.has('file')).toBe(false);
+    expect(seenForm?.has('model')).toBe(false);
+    expect(seenForm?.has('language')).toBe(false);
+  });
+
+  it('custom-http：业务 code 非 0 抛错；非 2xx / 非 JSON 也抛错', async () => {
+    let mode: 'code' | 'http500' | 'not-json' = 'code';
+    const fetchStub = (async () => {
+      if (mode === 'code') return new Response(JSON.stringify({ code: 1001, msg: 'bad audio', data: { text: '' } }), { status: 200 });
+      if (mode === 'http500') return new Response('boom', { status: 500 });
+      return new Response('<html>', { status: 200 });
+    }) as unknown as typeof fetch;
+    const ctx = await createHarness({ fetchImpl: fetchStub });
+    remote(ctx, { remoteProvider: 'custom-http', endpoint: 'http://custom-asr.local', apiKey: 'sk-custom-456' });
+    await expect(ctx.asr.transcribe(tempWav())).rejects.toThrow(/业务错误 code=1001/);
+    mode = 'http500';
+    await expect(ctx.asr.transcribe(tempWav())).rejects.toThrow(/HTTP 500/);
+    mode = 'not-json';
+    await expect(ctx.asr.transcribe(tempWav())).rejects.toThrow(/非 JSON/);
+  });
+
+  it('custom-http：缺 apiKey / 缺 endpoint 明确报错', async () => {
+    const fetchStub = vi.fn(async () => new Response('{}')) as unknown as typeof fetch;
+    const ctx = await createHarness({ fetchImpl: fetchStub });
+    remote(ctx, { remoteProvider: 'custom-http', endpoint: 'http://custom-asr.local' });
+    await expect(ctx.asr.transcribe(tempWav())).rejects.toThrow(/asr\.apiKey 未配置（custom-http 需要 API Key；环境变量 ASR_API_KEY）/);
+    remote(ctx, { remoteProvider: 'custom-http', endpoint: '  ', apiKey: 'sk-custom-456' });
+    await expect(ctx.asr.transcribe(tempWav())).rejects.toThrow(/asr\.endpoint 未配置（custom-http 需要基地址）/);
+    remote(ctx, { remoteProvider: 'custom-http', endpoint: '', apiKey: 'sk-custom-456' });
+    await expect(ctx.asr.transcribe(tempWav())).rejects.toThrow(/asr\.endpoint 未配置（custom-http 需要基地址）/);
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
 });
 
 describe('asr / 本机自启（provider=local）', () => {

@@ -1,14 +1,15 @@
 /**
  * 设置页「模型与端点」的「已配置模型列表」：两个 json 配置键的条目契约。
  *
- * - o5-adapter.savedEndpoints：已保存的语音模型端点（名称 / 服务商 / WS 地址 / Token / 方言 / 配方；GPT-Live 条目另带模型名 / 音色），
+ * - o5-adapter.savedEndpoints：已保存的语音模型端点（名称 / 服务商 / WS 地址 / Token / 方言 / 配方；GPT-Live / Gemini Live / Qwen-Omni Realtime 条目另带模型名 / 音色），
  * - brain.savedModels：已保存的任务模型（名称 / 服务商 / 端点 / 模型名 / API Key）。
  *
  * 两个键只是配置中心里的持久化数据（整数组覆盖写入，核心代码不读它们；前端写之前先取最新列表、按 id 合并，见 admin-web savedListWrite.ts）：设置页一级显示列表、可新增 / 修改，
  * 点「使用」时由前端把条目字段写进现有运行键（o5-adapter.backendWsUrl / backendToken / dialect /
  * checkpointProfileId / ttsPromptAudioPath / systemRefAudioPath / tlsInsecureSkipVerify，O5 条目另有 standaloneEnabled 与配方快照
  * systemSegments / unitPolicy / decodingPolicy（这几项存了才写，`[]` / `{}` / `false` 也算存了）；GPT-Live 条目写 dialect=gpt-live +
- * liveModel / liveVoice（+ tlsInsecureSkipVerify）；brain.endpoint / model / apiKey）。
+ * liveModel / liveVoice（+ tlsInsecureSkipVerify）；Gemini Live / Qwen-Omni Realtime 条目写 dialect + providerModel / providerVoice
+ * （+ tlsInsecureSkipVerify）；brain.endpoint / model / apiKey）。
  *
  * 凭据口径与现有 secret 字段一致：backendToken / apiKey 明文存本地单机库，describe / registry 原样返回
  * （前端要靠明文完成「使用」）；GET /config/export 导出时按键名脱敏为空串（core config-redact 规则②）。
@@ -75,9 +76,9 @@ export const savedVoiceEndpointSchema = z.object({
   unitPolicy: z.record(z.unknown()).optional(),
   /** 解码策略（写 o5-adapter.decodingPolicy；semantic-v4 与 semantic-v5 读，其余协议不读）；只对 O5。 */
   decodingPolicy: z.enum(SAVED_VOICE_DECODING_POLICIES).optional(),
-  /** GPT-Live 条目的模型名（「使用」时写 o5-adapter.liveModel，如 gpt-live-1）；O5 条目没有。 */
+  /** 前台第三方服务商的模型名（GPT-Live 写 o5-adapter.liveModel，如 gpt-live-1；Gemini Live / Qwen-Omni Realtime 写 providerModel）；O5 条目没有。 */
   model: z.string().max(80).optional(),
-  /** GPT-Live 条目的音色（「使用」时写 o5-adapter.liveVoice，如 marin）；O5 条目没有。 */
+  /** 前台第三方服务商的音色（GPT-Live 写 o5-adapter.liveVoice，如 marin；Gemini Live / Qwen-Omni Realtime 写 providerVoice）；O5 条目没有。 */
   voice: z.string().max(80).optional(),
   note: z.string().max(200).optional(),
   createdAt: z.number(),

@@ -9,7 +9,7 @@ export const ja: ConfigOverlay = {
   namespaces: {
     'agent-runner': { label: 'サブエージェント（CLI エージェント）', description: 'サブエージェント（内部名 agent-runner）：サードパーティの CLI エージェント（Claude Code / Codex / Grok / OpenCode / OpenHands / dsh）をタスクのワークスペースで実行し、質問や承認依頼をあなたに転送します。' },
     'appearance': { label: '外観', description: 'インターフェースのスタイル、配色、透明度。リキッドガラス（デフォルト）は見栄えが良い一方、GPU とバッテリーを多く使います。オフにすると標準の見た目に戻り、リソース消費を抑えられます。配色はどちらのスタイルにも適用され、透明度はリキッドガラスでのみ有効です。' },
-    'asr': { label: '音声書き起こし（ASR）', description: 'ユーザーの発話セグメント確定後に非同期で書き起こし、utterances.text に書き戻します：この端末で実行（sherpa-onnx オフラインモデル、既定。初回にモデルをダウンロード）または設定した外部サービス（OpenAI-compatible / Alibaba Cloud DashScope）。' },
+    'asr': { label: '音声書き起こし（ASR）', description: 'ユーザーの発話セグメント確定後に非同期で書き起こし、utterances.text に書き戻します：この端末で実行（sherpa-onnx オフラインモデル、既定。初回にモデルをダウンロード）または設定した外部サービス（OpenAI-compatible / Alibaba Cloud DashScope / カスタム HTTP）。' },
     'brain': { label: 'タスクモデル（バックグラウンドエージェント）', description: 'タスクモデル（内部名 brain）：OpenAI-compatible の高性能テキストモデルと ReAct ループのパラメータ、system prompt。' },
     'brain-router': { label: '委任ルーター', description: '音声モデルがユーザーの発話をバックグラウンドに渡し（delegate_task）、このセッションに既にバックグラウンドタスクがあるとき、その発話がタスクへの追加・並行する新規タスク・バックグラウンドの質問への回答・キャンセル・進捗確認のどれかを判定します。既定はハイブリッドモードで、確信度の高いルールはそのまま判定し、迷う場合だけ判定モデルに問い合わせます（エンドポイント・キー・モデル名は空ならタスクモデルのものを使用）。オフにすると「常に最新タスクへ追加」する従来の動作に戻ります。' },
     'brain-tools': { label: 'タスクモデルのツール', description: 'タスクモデル（バックグラウンド ReAct）内蔵ツールの個別設定：ツールごとの有効化スイッチ（無効にするとツール一覧から除外、即時反映）と各ツールのエンドポイント・キー。' },

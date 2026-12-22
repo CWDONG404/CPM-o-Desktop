@@ -9,12 +9,13 @@
  *
  * - 后台：名称 / 服务商（预设，选中后按 applyProviderPreset 预填端点 + 默认模型名，手改过的不覆盖）/ 端点 / 模型名（可输入的预设列表）/
  *   API Key（Password；已保存时占位 `已保存（sk-***abc）`，行尾「清除」）/ 备注；协议只读徽标（claude* → Anthropic Messages）；
- * - 前台：名称 / 服务商（与后台同构的下拉，voiceProviders 预设：MiniCPM-o / OpenAI GPT-Live；选中后按 applyVoiceProviderPreset 预填 WS 地址 /
- *   模型名 / 音色、清理不支持的协议 / 配方，手改过的不覆盖）/ WS 地址（说明与占位按服务商）/ Token（说明按服务商）/
+ * - 前台：名称 / 服务商（与后台同构的下拉，voiceProviders 预设：MiniCPM-o / OpenAI GPT-Live / MOSS Live / Gemini Live / Qwen-Omni Realtime；
+ *   选中后按 applyVoiceProviderPreset 预填 WS 地址 / 模型名 / 音色、清理不支持的协议 / 配方，手改过的不覆盖）/ WS 地址（说明与占位按服务商）/ Token（说明按服务商）/
  *   跳过 TLS 证书校验（三态：沿用当前 / 跳过 / 不跳过，两种服务商都有——端点属性，配方不写它，只能由条目带；新条目默认「不跳过」）/
  *   MiniCPM-o：semantic-v5 参考音频语言 / 独立文本通道（三态）/ 配方摘要行（Profile 默认跟随部署，钉了时行尾「改为跟随部署」；
  *   条目使用中时「记下当前配方」把运行键里的配方快照进草稿，存了配方时「清除配方」回到「使用时沿用当前值」）；
  *   GPT-Live：模型名（AutoComplete，预设 gpt-live-1）/ 音色（AutoComplete，marin 等常见值，允许自填），服务商行尾一句「按分钟计费 · 不支持视频」；
+ *   Gemini Live / Qwen-Omni Realtime：模型名 / 音色（同一组 AutoComplete，含各自默认值），「使用」分别写 o5-adapter.providerModel / providerVoice；
  *   最后备注；新增前台条目时标题行右侧「从预设填入」（voicePresets.ts，选中即填全部字段、仍可改），列表里已有同地址的条目时字段下方一条
  *  「已存在，直接使用」；
  * - 页脚：测试连接（草稿映射成运行键形状 POST /config/<ns>/check，用编辑器里的值、含 TLS；没连上且原因是证书问题时结果旁一键
@@ -236,6 +237,9 @@ export function ModelEntryEditorView(props: ModelEntryEditorViewProps) {
   const voiceProviderId = voice !== undefined ? voiceProviderOfEntry(voice) : 'omni';
   const voicePreset = voiceProviderById(voiceProviderId);
   const gptLive = t.voice.gptLive;
+  // 前台服务商各自的模型名 / 音色 / Token 说明（omni / moss-live 没有模型名 / 音色行，Token 用通用说明）
+  const voiceProviderCopy =
+    voiceProviderId === 'gpt-live' ? gptLive : voiceProviderId === 'gemini-live' ? t.voice.geminiLive : voiceProviderId === 'qwen-omni-realtime' ? t.voice.qwenOmni : undefined;
   const pinnedProfile = voice !== undefined ? entryProfileId(voice) : undefined;
 
   const secretRow = (label: string, help: string, dataKey: string): ReactNode => (
@@ -316,7 +320,7 @@ export function ModelEntryEditorView(props: ModelEntryEditorViewProps) {
           meta={<ErrorMeta code={errors.backendWsUrl} t={te} />}
           control={<Input size="small" className={EDITOR_FIELD_CLASS} value={voice.backendWsUrl} placeholder={voicePreset.endpoint !== '' ? voicePreset.endpoint : te.placeholder.wsUrl} disabled={busy} onChange={(event) => onPatch({ backendWsUrl: event.target.value })} onBlur={() => onBlur('backendWsUrl')} aria-label={f.wsUrl} />}
         />
-        {secretRow(f.token, voiceProviderId === 'gpt-live' ? gptLive.tokenHelp : f.tokenHelp, 'backendToken')}
+        {secretRow(f.token, voiceProviderCopy?.tokenHelp ?? f.tokenHelp, 'backendToken')}
         {/* 端点属性（MiniCPM-o 5.5 / GPT-Live 都读）：三态——沿用当前（老条目，不存）/ 跳过 / 不跳过；测试连接也按这里测 */}
         <SettingRow
           data-key="tlsInsecureSkipVerify"
@@ -339,7 +343,7 @@ export function ModelEntryEditorView(props: ModelEntryEditorViewProps) {
           <SettingRow
             data-key="model"
             label={f.model}
-            help={gptLive.modelHelp}
+            help={voiceProviderCopy?.modelHelp ?? gptLive.modelHelp}
             control={
               <AutoComplete
                 size="small"
@@ -358,7 +362,7 @@ export function ModelEntryEditorView(props: ModelEntryEditorViewProps) {
           <SettingRow
             data-key="voice"
             label={gptLive.voice}
-            help={gptLive.voiceHelp}
+            help={voiceProviderCopy?.voiceHelp ?? gptLive.voiceHelp}
             control={
               <AutoComplete
                 size="small"

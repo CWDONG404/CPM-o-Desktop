@@ -63,7 +63,7 @@ import {
 } from './savedModels';
 import { VoicePresetEntry } from './VoicePresetEntry';
 import { existingEntryPlan, voicePresetById, type VoicePresetId } from './voicePresets';
-import { isGptLiveDialect } from './voiceProviders';
+import { voiceProviderOfDialect } from './voiceProviders';
 import './models.css';
 
 /** 前台分区顶部「应用推荐配方」提示的视图数据：提示本身 + 缺的配方项的字段名（当前语言）。 */
@@ -131,12 +131,12 @@ export function ModelListPaneView({
     ...(deletingId !== undefined ? { deletingId } : {}),
     ...(checks !== undefined ? { checks } : {}),
   };
-  // 配方只对 MiniCPM-o 5.5 协议：当前前台是 GPT-Live 时底栏不出「拉取原生配方」，也不出推荐配方提示
-  const gptLive = voice !== undefined && isGptLiveDialect(voice.dialect);
-  const recipe = gptLive ? null : recipeAction !== undefined ? recipeAction : <O5NativeRecipeAction />;
+  // 配方只对 MiniCPM-o 5.5 协议：当前前台是第三方前台模型（GPT-Live / Gemini Live / Qwen-Omni Realtime / MOSS Live）时底栏不出「拉取原生配方」，也不出推荐配方提示
+  const recipeSupported = voiceProviderOfDialect(voice?.dialect) === 'omni';
+  const recipe = !recipeSupported ? null : recipeAction !== undefined ? recipeAction : <O5NativeRecipeAction />;
   const suggestion = recipeNotice?.suggestion;
   const notice =
-    suggestion !== undefined && !gptLive ? (
+    suggestion !== undefined && recipeSupported ? (
       <Alert
         className="cpm-model-recipe-switch"
         data-entry={suggestion.entryId}

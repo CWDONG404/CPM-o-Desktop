@@ -663,12 +663,14 @@ export const settings: Shape<typeof zh> = {
     voice: {
       title: 'Голосовая модель (передний план)',
       description: 'Слушает и говорит. Свои конечные точки голосовых моделей хранятся на этом компьютере; нажмите на запись, чтобы использовать её',
-      providers: { omni: 'MiniCPM-o (Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
-      providerHelp: 'MiniCPM-o (Omni / MiniCPM-o 5.5): полнодуплексная голосовая модель реального времени за шлюзом FC duplex — укажите WS-адрес, который открывает ваше развёртывание; протокол и рецепт действуют только для неё. OpenAI GPT-Live (gpt-live-1): голосовая модель реального времени от OpenAI с авторизацией Bearer, через официальный адрес или совместимый шлюз; сессии тарифицируются поминутно, видео не поддерживается, поиск и действия по-прежнему передаются фону',
+      providers: { omni: 'MiniCPM-o (Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live', 'gemini-live': 'Gemini Live', 'qwen-omni-realtime': 'Qwen-Omni Realtime' },
+      providerHelp: 'MiniCPM-o (Omni / MiniCPM-o 5.5): полнодуплексная голосовая модель реального времени за шлюзом FC duplex — укажите WS-адрес, который открывает ваше развёртывание; протокол и рецепт действуют только для неё. OpenAI GPT-Live (gpt-live-1): голосовая модель реального времени от OpenAI с авторизацией Bearer, через официальный адрес или совместимый шлюз; сессии тарифицируются поминутно, видео не поддерживается, поиск и действия по-прежнему передаются фону. Gemini Live: голосовая модель реального времени от Google, модель по умолчанию models/gemini-4-live и голос по умолчанию Zephyr, авторизация x-goog-api-key, поддерживает вызов инструментов, без видео. Qwen-Omni Realtime: голосовая модель реального времени Alibaba Qwen, модель по умолчанию qwen3.8-omni-flash-realtime и голос по умолчанию Tina, авторизация Bearer, поддерживает вызов инструментов, без видео',
       wsUrlHelp: {
         omni: 'Адрес WebSocket бэкенда MiniCPM-o 5.5, должен начинаться с ws:// или wss://. Порты развёртывания меняются: если недоступно, сначала убедитесь, что развёртывание живо, затем проверьте порт. Развёртывания MiniCPM-o 5.5 Realtime API v4 имеют вид wss://<хост>:<порт>/e/<endpoint>/v1/realtime (выберите протокол semantic-v4; при самоподписанном сертификате выберите ниже в «Пропускать проверку TLS-сертификата» значение «Пропускать»)',
         'gpt-live': 'WebSocket-адрес сессии GPT-Live: официальный wss://api.openai.com/v1/live/sessions или тот же путь на совместимом шлюзе (например, wss://<ваш-шлюз>/v1/live/sessions)',
         'moss-live': 'WebSocket-адрес MOSS Live через ruiyu: wss://ruiyumaas.com/v1/realtime. Параметр model по умолчанию moss-live-1.0; если в адресе уже есть model=, используется он',
+        'gemini-live': 'Официальный WebSocket-адрес Gemini Live: wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent. Имя модели записывается в setup.model (поле «Модель» ниже, по умолчанию models/gemini-4-live); голос по умолчанию Zephyr',
+        'qwen-omni-realtime': 'WebSocket-адрес DashScope для Qwen-Omni Realtime: wss://dashscope.aliyuncs.com/api-ws/v1/realtime; совместимый шлюз использует тот же протокол с путём, оканчивающимся на /api-ws/v1/realtime. Имя модели добавляется как ?model= (поле «Модель» ниже, по умолчанию qwen3.8-omni-flash-realtime); голос по умолчанию Tina',
       },
       recipe: 'Рецепт',
       gptLive: {
@@ -678,6 +680,16 @@ export const settings: Shape<typeof zh> = {
         voice: 'Голос',
         voiceHelp: 'Голос, которым говорит ИИ (audio.output.voice в session.start), по умолчанию marin; выберите из распространённых или впишите любой другой голос, поддерживаемый шлюзом. В ходе сессии не меняется, действует со следующей сессии',
         voicePlaceholder: 'Введите или выберите голос',
+      },
+      geminiLive: {
+        tokenHelp: 'Ключ API Google Gemini, передаётся в заголовке x-goog-api-key (можно задать GEMINI_API_KEY / GOOGLE_API_KEY), хранится открытым текстом в локальной однопользовательской базе (маскируется при экспорте); оставьте пустым, чтобы при использовании сохранить токен, уже заданный в рабочих ключах',
+        modelHelp: 'o5-adapter.providerModel, записывается в setup.model, по умолчанию models/gemini-4-live; префикс models/ добавляется автоматически, если его нет',
+        voiceHelp: 'o5-adapter.providerVoice, по умолчанию Zephyr; впишите другой голос, поддерживаемый моделью; изменения вступают в силу при следующем подключении',
+      },
+      qwenOmni: {
+        tokenHelp: 'Ключ API DashScope, передаётся как Bearer (можно задать DASHSCOPE_API_KEY), хранится открытым текстом в локальной однопользовательской базе (маскируется при экспорте); оставьте пустым, чтобы при использовании сохранить токен, уже заданный в рабочих ключах',
+        modelHelp: 'o5-adapter.providerModel, добавляется к адресу подключения как ?model= (если в адресе уже есть model=, используется он), по умолчанию qwen3.8-omni-flash-realtime',
+        voiceHelp: 'o5-adapter.providerVoice, по умолчанию Tina; впишите другой голос, поддерживаемый моделью; изменения вступают в силу при следующем подключении',
       },
     },
     presets: {

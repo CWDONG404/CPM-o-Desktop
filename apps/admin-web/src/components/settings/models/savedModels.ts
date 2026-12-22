@@ -47,11 +47,10 @@ import {
   GPT_LIVE_DEFAULT_MODEL,
   GPT_LIVE_DEFAULT_VOICE,
   O5_AUDIO_PATH_FIELDS,
+  VOICE_PROVIDERS,
   defaultDialectOf,
   inferVoiceProvider,
-  isGptLiveDialect,
   isBase64SemanticDialect,
-  isMossLiveDialect,
   voiceProviderById,
   voiceProviderOfDialect,
   type VoiceProviderId,
@@ -115,7 +114,7 @@ export const V4_STANDALONE_DEFAULT = true;
 export interface SavedVoiceEndpoint {
   id: string;
   label: string;
-  /** voiceProviders 预设 id（omni / gpt-live）；旧条目没有，读取时按 WS 地址反推（inferVoiceProvider）。 */
+  /** voiceProviders 预设 id（omni / gpt-live / moss-live / gemini-live / qwen-omni-realtime）；旧条目没有，读取时按协议 / WS 地址反推（inferVoiceProvider）。 */
   provider?: string;
   backendWsUrl: string;
   /** 明文（本地单机库；导出脱敏）。 */
@@ -137,9 +136,9 @@ export interface SavedVoiceEndpoint {
   unitPolicy?: Record<string, unknown>;
   /** 解码策略快照（「使用」写 decodingPolicy；semantic-v4 与 semantic-v5 读）。 */
   decodingPolicy?: DecodingPolicy;
-  /** GPT-Live 的模型名（「使用」写 liveModel；没填 = gpt-live-1）；MiniCPM-o 5.5 条目没有。 */
+  /** 前台第三方服务商的模型名（GPT-Live「使用」写 liveModel；gemini-live / qwen-omni-realtime 写 providerModel；没填用各自默认）；MiniCPM-o 5.5 条目没有。 */
   model?: string;
-  /** GPT-Live 的音色（「使用」写 liveVoice；没填 = marin）；MiniCPM-o 5.5 条目没有。 */
+  /** 前台第三方服务商的音色（GPT-Live「使用」写 liveVoice；gemini-live / qwen-omni-realtime 写 providerVoice；没填用各自默认）；MiniCPM-o 5.5 条目没有。 */
   voice?: string;
   note?: string;
   createdAt: number;
@@ -240,11 +239,17 @@ export const MOSS_ONLY_VOICE_FIELDS: readonly string[] = [
 export function advancedExcludeOf(role: ModelRole, descriptor: ConfigNamespaceDescriptor | undefined): readonly string[] {
   if (role === 'brain') return ROLE_ENTRY_MANAGED_FIELDS.brain;
   const dialect = fieldText(descriptor, 'dialect');
-  const dialectOnly = isGptLiveDialect(dialect)
-    ? [...O5_ONLY_VOICE_FIELDS, ...MOSS_ONLY_VOICE_FIELDS]
-    : isMossLiveDialect(dialect)
-      ? [...O5_ONLY_VOICE_FIELDS, ...GPT_LIVE_ONLY_VOICE_FIELDS]
-      : [...GPT_LIVE_ONLY_VOICE_FIELDS, ...MOSS_ONLY_VOICE_FIELDS];
+  const provider = voiceProviderOfDialect(dialect);
+  const dialectOnly =
+    provider === 'gpt-live'
+      ? [...O5_ONLY_VOICE_FIELDS, ...MOSS_ONLY_VOICE_FIELDS]
+      : provider === 'moss-live'
+        ? [...O5_ONLY_VOICE_FIELDS, ...GPT_LIVE_ONLY_VOICE_FIELDS]
+        : provider === 'gemini-live'
+          ? [...O5_ONLY_VOICE_FIELDS, ...GPT_LIVE_ONLY_VOICE_FIELDS, ...MOSS_ONLY_VOICE_FIELDS]
+          : provider === 'qwen-omni-realtime'
+            ? [...O5_ONLY_VOICE_FIELDS, ...GPT_LIVE_ONLY_VOICE_FIELDS, ...MOSS_ONLY_VOICE_FIELDS, 'geminiNonBlockingTools']
+            : [...GPT_LIVE_ONLY_VOICE_FIELDS, ...MOSS_ONLY_VOICE_FIELDS];
   return [...ROLE_ENTRY_MANAGED_FIELDS.voice, ...dialectOnly];
 }
 
@@ -322,12 +327,13 @@ export function parseSavedList(role: ModelRole, raw: unknown): SavedEntry[] {
       const systemRefAudioPath = nonEmpty(record.systemRefAudioPath);
       const model = nonEmpty(record.model);
       const voice = nonEmpty(record.voice);
+      const dialect = isVoiceDialect(record.dialect) ? record.dialect : undefined;
       out.push({
         ...base,
-        provider: nonEmpty(record.provider) ?? inferVoiceProvider({ backendWsUrl }),
+        provider: nonEmpty(record.provider) ?? inferVoiceProvider({ backendWsUrl, ...(dialect !== undefined ? { dialect } : {}) }),
         backendWsUrl,
         ...(backendToken !== undefined ? { backendToken } : {}),
-        ...(isVoiceDialect(record.dialect) ? { dialect: record.dialect } : {}),
+        ...(dialect !== undefined ? { dialect } : {}),
         ...(refAudioLang !== undefined ? { refAudioLang } : {}),
         ...(checkpointProfileId !== undefined ? { checkpointProfileId } : {}),
         ...(ttsPromptAudioPath !== undefined ? { ttsPromptAudioPath } : {}),
@@ -462,6 +468,9 @@ export interface VoiceRuntime {
   /** o5-adapter.liveModel / liveVoice（旧核心没有这两个键 → 空串）。 */
   liveModel: string;
   liveVoice: string;
+  /** o5-adapter.providerModel / providerVoice（第三方前台模型 gemini / qwen；旧核心没有这两个键 → 空串）。 */
+  providerModel: string;
+  providerVoice: string;
   tokenSet: boolean;
   /** 五项「有没有这个键」的运行键现值（描述符里没有该键或类型不对 → 不带；「记下当前配方」/ 首次迁移就不快照它）。 */
   tlsInsecureSkipVerify?: boolean;
@@ -527,6 +536,8 @@ export function voiceRuntimeOf(descriptor: ConfigNamespaceDescriptor | undefined
     systemRefAudioPath: fieldText(descriptor, 'systemRefAudioPath').trim(),
     liveModel: fieldText(descriptor, 'liveModel').trim(),
     liveVoice: fieldText(descriptor, 'liveVoice').trim(),
+    providerModel: fieldText(descriptor, 'providerModel').trim(),
+    providerVoice: fieldText(descriptor, 'providerVoice').trim(),
     tokenSet: fieldSecretSet(descriptor, 'backendToken'),
     ...endpointSettingsOf(Object.fromEntries(ENTRY_SETTING_FIELDS.map((key) => [key, fieldValue(descriptor, key)]))),
   };
@@ -602,9 +613,12 @@ export function matchesRuntime(role: ModelRole, entry: SavedEntry, descriptor: C
     if (runtime.backendWsUrl === '' || !sameEndpointUrl(entry.backendWsUrl, runtime.backendWsUrl)) return false;
     const provider = voiceProviderOfEntry(entry);
     if (provider !== voiceProviderOfDialect(runtime.dialect)) return false;
-    if (provider !== 'gpt-live' || !strict) return true;
-    const sameModel = runtime.liveModel === '' || entryLiveModel(entry) === runtime.liveModel;
-    const sameVoice = runtime.liveVoice === '' || entryLiveVoice(entry) === runtime.liveVoice;
+    const preset = voiceProviderById(provider);
+    if (!strict || (preset.models.length === 0 && preset.voices.length === 0)) return true;
+    const runtimeModel = provider === 'gpt-live' ? runtime.liveModel : runtime.providerModel;
+    const runtimeVoice = provider === 'gpt-live' ? runtime.liveVoice : runtime.providerVoice;
+    const sameModel = runtimeModel === '' || entryModelOf(entry) === runtimeModel;
+    const sameVoice = runtimeVoice === '' || entryVoiceOf(entry) === runtimeVoice;
     return sameModel && sameVoice;
   }
   if (isVoiceEntry(entry)) return false;
@@ -820,6 +834,26 @@ export function settleEntrySettings(entry: SavedVoiceEndpoint): SavedVoiceEndpoi
   return rest;
 }
 
+/** 条目所属服务商的默认模型名（预设 models[0]；该服务商没有模型预设 → undefined）。 */
+export function providerDefaultModelOf(entry: Pick<SavedVoiceEndpoint, 'provider' | 'backendWsUrl' | 'dialect'>): string | undefined {
+  return voiceProviderById(inferVoiceProvider(entry)).models[0];
+}
+
+/** 条目所属服务商的默认音色（预设 voices[0]；该服务商没有音色预设 → undefined）。 */
+export function providerDefaultVoiceOf(entry: Pick<SavedVoiceEndpoint, 'provider' | 'backendWsUrl' | 'dialect'>): string | undefined {
+  return voiceProviderById(inferVoiceProvider(entry)).voices[0];
+}
+
+/** 条目的模型名（去首尾空白；没填 → 所属服务商默认；该服务商没有模型预设 → 空串）。 */
+export function entryModelOf(entry: SavedVoiceEndpoint): string {
+  return nonEmpty(entry.model)?.trim() ?? providerDefaultModelOf(entry) ?? '';
+}
+
+/** 条目的音色（去首尾空白；没填 → 所属服务商默认；该服务商没有音色预设 → 空串）。 */
+export function entryVoiceOf(entry: SavedVoiceEndpoint): string {
+  return nonEmpty(entry.voice)?.trim() ?? providerDefaultVoiceOf(entry) ?? '';
+}
+
 /** GPT-Live 条目的模型名（去首尾空白；没填 → gpt-live-1）。 */
 export function entryLiveModel(entry: SavedVoiceEndpoint): string {
   return nonEmpty(entry.model)?.trim() ?? GPT_LIVE_DEFAULT_MODEL;
@@ -854,12 +888,19 @@ export function activationPayload(role: ModelRole, entry: SavedEntry): Record<st
     payload.dialect = entryWireDialect(entry);
     // TLS 是端点属性（两种服务商的 WS 客户端都读）：存了才写，false 也写
     if (typeof entry.tlsInsecureSkipVerify === 'boolean') payload.tlsInsecureSkipVerify = entry.tlsInsecureSkipVerify;
-    if (voiceProviderOfEntry(entry) === 'gpt-live') {
+    const provider = voiceProviderOfEntry(entry);
+    if (provider === 'gpt-live') {
       payload.liveModel = entryLiveModel(entry);
       payload.liveVoice = entryLiveVoice(entry);
       return payload;
     }
-    if (voiceProviderOfEntry(entry) === 'moss-live') return payload;
+    if (provider === 'gemini-live' || provider === 'qwen-omni-realtime') {
+      // 第三方前台模型：模型名 / 音色分别写 providerModel / providerVoice（留空按服务商默认值写）
+      payload.providerModel = entryModelOf(entry);
+      payload.providerVoice = entryVoiceOf(entry);
+      return payload;
+    }
+    if (provider === 'moss-live') return payload;
     // profile 每次都写：没钉 = 空串 = 跟随部署，不能沿用上一个端点的（部署注册了别的 profile 会直接拒掉 init）
     payload.checkpointProfileId = entryProfileId(entry) ?? '';
     const semanticV5 = entryWireDialect(entry) === 'semantic-v5';
@@ -909,7 +950,7 @@ export function activationWithActiveId(role: ModelRole, entry: SavedEntry, descr
  * （运行协议留空 = core 默认 semantic-v5）；gpt-live 不读这两个键 → undefined（看不出现值是按哪种口径填的）。
  */
 export function audioPathSemanticsOf(dialect: string | undefined): 'local' | 'server' | undefined {
-  if (isGptLiveDialect(dialect) || isMossLiveDialect(dialect) || dialect === 'semantic-v5') return undefined;
+  if (voiceProviderOfDialect(dialect) !== 'omni' || dialect === 'semantic-v5') return undefined;
   return isBase64SemanticDialect(dialect) ? 'local' : 'server';
 }
 
@@ -922,7 +963,7 @@ export function audioPathSemanticsOf(dialect: string | undefined): 'local' | 'se
  * GPT-Live 条目 / 当前运行协议是 gpt-live（这两键不生效，看不出口径）且现值不是 builtin: → 不提示。
  */
 export function staleAudioFieldsOnUse(entry: SavedVoiceEndpoint, runtime: Pick<VoiceRuntime, 'dialect' | 'ttsPromptAudioPath' | 'systemRefAudioPath'>): string[] {
-  if (voiceProviderOfEntry(entry) === 'gpt-live') return [];
+  if (!isO5Entry(entry)) return [];
   const target = audioPathSemanticsOf(entryWireDialect(entry));
   const current = audioPathSemanticsOf(runtime.dialect);
   if (target === undefined) return [];
@@ -977,7 +1018,7 @@ export interface RecipeSwitch {
  * GPT-Live 条目（配方不生效）/ 协议没变 / 配方都存了 → undefined。runtime 必须取「使用」之前的配置面（写进去以后协议已经变了）。
  */
 export function recipeSwitchOf(entry: SavedEntry, runtime: Pick<VoiceRuntime, 'dialect'>): RecipeSwitch | undefined {
-  if (!isVoiceEntry(entry) || voiceProviderOfEntry(entry) === 'gpt-live') return undefined;
+  if (!isVoiceEntry(entry) || !isO5Entry(entry)) return undefined;
   const current = runtime.dialect.trim();
   const from = current !== '' ? current : DEFAULT_O5_DIALECT;
   const to = entryWireDialect(entry);
@@ -1022,21 +1063,26 @@ export function importRuntimeEntry(role: ModelRole, descriptor: ConfigNamespaceD
   const base = { id, label: options.label, createdAt: options.now, updatedAt: options.now };
   if (role === 'voice') {
     const runtime = voiceRuntimeOf(descriptor);
-    // TLS 是端点属性：两种条目都快照现值（描述符没有该键 → 不带）
+    // TLS 是端点属性：各种条目都快照现值（描述符没有该键 → 不带）
     const tls = runtime.tlsInsecureSkipVerify !== undefined ? { tlsInsecureSkipVerify: runtime.tlsInsecureSkipVerify } : {};
-    if (isGptLiveDialect(runtime.dialect)) {
-      // 运行协议是 gpt-live：导成 GPT-Live 条目（模型名 / 音色取运行键，旧核心没有就用默认）
+    const dialect = isVoiceDialect(runtime.dialect) ? runtime.dialect : undefined;
+    const provider = voiceProviderOfDialect(runtime.dialect);
+    if (provider !== 'omni') {
+      // 运行协议是第三方前台模型（gpt-live / gemini-live / qwen-omni-realtime / moss-live）：导成对应服务商条目；
+      // 模型名 / 音色取运行键（gpt-live 读 liveModel / liveVoice，gemini / qwen 读 providerModel / providerVoice），旧核心没有就用默认
+      const preset = voiceProviderById(provider);
+      const model = provider === 'gpt-live' ? runtime.liveModel : runtime.providerModel;
+      const voice = provider === 'gpt-live' ? runtime.liveVoice : runtime.providerVoice;
       return {
         ...base,
-        provider: 'gpt-live',
+        provider,
         backendWsUrl: runtime.backendWsUrl,
-        dialect: 'gpt-live',
+        ...(dialect !== undefined ? { dialect } : {}),
         ...tls,
-        model: runtime.liveModel !== '' ? runtime.liveModel : GPT_LIVE_DEFAULT_MODEL,
-        voice: runtime.liveVoice !== '' ? runtime.liveVoice : GPT_LIVE_DEFAULT_VOICE,
+        ...(preset.models.length > 0 ? { model: model !== '' ? model : preset.models[0]! } : {}),
+        ...(preset.voices.length > 0 ? { voice: voice !== '' ? voice : preset.voices[0]! } : {}),
       };
     }
-    const dialect = isVoiceDialect(runtime.dialect) ? runtime.dialect : undefined;
     const v4 = isBase64SemanticDialect(dialect);
     return {
       ...base,
@@ -1184,8 +1230,8 @@ export function voiceProviderOfEntry(entry: SavedVoiceEndpoint): VoiceProviderId
  * （新预设没有地址时清空——上一个预设的官方地址对新服务商没意义；手改过的不覆盖）；协议在新服务商不支持时清掉、
  * 不在其词表里时改成它的默认协议；新服务商不支持配方时清掉配方快照与 MiniCPM-o 5.5 专属项（profile / 两个音频 / standalone / 壳 / unit 策略 / 解码策略），
  * TLS 是端点属性、两边都读，保留；
- * 模型名 / 音色只对有预设候选的服务商（GPT-Live）保留，
- * 没填时预填默认（gpt-live-1 / marin），换到 MiniCPM-o 5.5 时清掉。
+ * 模型名 / 音色只对有预设候选的服务商（GPT-Live / Gemini Live / Qwen-Omni Realtime）保留：没填或还是某个预设的默认候选值时
+ * 预填新服务商默认，手改过的其它值保留；换到没有模型 / 音色候选的服务商（MiniCPM-o 5.5 / MOSS Live）时清掉。
  */
 /** 本机 / 回环地址：不拿来推 GPT-Live 网关。 */
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
@@ -1237,10 +1283,15 @@ export function applyVoiceProviderPreset(entry: SavedVoiceEndpoint, next: VoiceP
     // standalone / 壳 / unit 策略 / 解码策略只对 MiniCPM-o 5.5：换到 GPT-Live 清掉，留在 MiniCPM-o 5.5 原样保留
     Object.assign(out, endpointSettingsOf({ standaloneEnabled, systemSegments, unitPolicy, decodingPolicy }));
   }
+  const sameProvider = previous.id === preset.id;
+  const presetDefault = (value: string | undefined, key: 'models' | 'voices'): boolean => {
+    const trimmed = value?.trim() ?? '';
+    return trimmed === '' || (!sameProvider && VOICE_PROVIDERS.some((candidate) => candidate[key].includes(trimmed)));
+  };
   const defaultModel = preset.models[0];
-  if (defaultModel !== undefined) out.model = model !== undefined && model.trim() !== '' ? model : defaultModel;
+  if (defaultModel !== undefined) out.model = model !== undefined && !presetDefault(model, 'models') ? model : defaultModel;
   const defaultVoice = preset.voices[0];
-  if (defaultVoice !== undefined) out.voice = voice !== undefined && voice.trim() !== '' ? voice : defaultVoice;
+  if (defaultVoice !== undefined) out.voice = voice !== undefined && !presetDefault(voice, 'voices') ? voice : defaultVoice;
   return out;
 }
 

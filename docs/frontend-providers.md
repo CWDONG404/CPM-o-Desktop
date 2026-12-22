@@ -116,7 +116,7 @@ bridge 只认内部 semantic 事件，各家的差异都在 codec 里处理掉�
 - **用户字幕**：委派原文由前台模型自己写进 `delegate_task.message`（function calling），不依赖服务端转写；`providerInputTranscription` 只用于留痕。
 - **用量指标**：各家的 usage 帧（`response.done.usage` / `usageMetadata`）只落 wire 台账，没有换算成 `model_metrics` 里的秒数。
 - **上下文估计 / `/v1/info` 探测、音色库、原生配方**：这些是 MiniCPM-o 5.5 专属，对三家不生效。
-- **设置页**：已保存端点的词表认这三个方言（MOSS 默认端点为 ruiyu，旧 `api.mosi.cn` 地址仍可反推识别）；MOSS 有服务商预设卡片和专用表单，gemini / qwen 按通用（Omni）样式显示。provider 在配置里或「后端方言」下拉里选。
+- **设置页**：已保存端点的词表认这三个方言（MOSS 默认端点为 ruiyu，旧 `api.mosi.cn` 地址仍可反推识别）；「前台语音模型」编辑器的服务商下拉内置 `omni` / `gpt-live` / `moss-live` / `gemini-live` / `qwen-omni-realtime` 五个预设：选中 Gemini Live / Qwen-Omni Realtime 后预填官方地址、对应协议、默认模型与音色（Gemini Live：`models/gemini-4-live` / `Zephyr`；Qwen-Omni Realtime：`qwen3.8-omni-flash-realtime` / `Tina`），保存条目时模型名 / 音色分别写进 `o5-adapter.providerModel` / `providerVoice`。provider 在配置里或「后端方言」下拉里选。
 
 ## 测试
 

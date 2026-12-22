@@ -36,6 +36,8 @@ import {
   entryHasSecret,
   entryLiveModel,
   entryLiveVoice,
+  entryModelOf,
+  entryVoiceOf,
   entryProfileId,
   entryValid,
   formatStamp,
@@ -47,6 +49,7 @@ import {
   parseSavedList,
   providerOfEntry,
   removeEntry,
+  recipeSwitchOf,
   runtimeConfigured,
   savedEntriesOf,
   savedListState,
@@ -65,9 +68,9 @@ function field(key: string, value: unknown, extra: Partial<ConfigFieldDescriptor
 const secret = (set: boolean): unknown => ({ set, masked: set ? 'sk-***abc' : '' });
 
 function voiceDescriptor(
-  overrides: { url?: string; list?: unknown; listSource?: ConfigFieldDescriptor['source']; withList?: boolean; dialect?: string; checkpoint?: string; liveModel?: string; liveVoice?: string } = {},
+  overrides: { url?: string; list?: unknown; listSource?: ConfigFieldDescriptor['source']; withList?: boolean; dialect?: string; checkpoint?: string; liveModel?: string; liveVoice?: string; providerModel?: string; providerVoice?: string } = {},
 ): ConfigNamespaceDescriptor {
-  const { url = '', list = [], listSource, withList = true, dialect = 'semantic-v3', checkpoint = '', liveModel, liveVoice } = overrides;
+  const { url = '', list = [], listSource, withList = true, dialect = 'semantic-v3', checkpoint = '', liveModel, liveVoice, providerModel, providerVoice } = overrides;
   return {
     namespace: 'o5-adapter',
     label: 'Voice',
@@ -81,6 +84,8 @@ function voiceDescriptor(
       // liveModel / liveVoice：旧核心没有（不给 = 不出这两个字段）
       ...(liveModel !== undefined ? [field('liveModel', liveModel)] : []),
       ...(liveVoice !== undefined ? [field('liveVoice', liveVoice)] : []),
+      ...(providerModel !== undefined ? [field('providerModel', providerModel)] : []),
+      ...(providerVoice !== undefined ? [field('providerVoice', providerVoice)] : []),
       ...(withList ? [field('savedEndpoints', list, { kind: 'json', defaultValue: [], ...(listSource !== undefined ? { source: listSource, sourceFile: '/x/config.json' } : {}) })] : []),
     ],
   };
@@ -622,5 +627,118 @@ describe('条目音频快照（systemRefAudioPath）与「使用」时的音频�
     expect(staleAudioNotice({ ...V4_BARE, ttsPromptAudioPath: BUILTIN, systemRefAudioPath: BUILTIN }, before, panel.list)).toBeUndefined();
     expect(staleAudioNotice(BRAIN_A, before, panel.list)).toBeUndefined();
     expect(AUDIO_NOTICE_SECONDS).toBeGreaterThan(3);
+  });
+});
+
+
+// 第三方前台模型（Gemini Live / Qwen-Omni Realtime）：预设、字段映射、预填与清理
+describe('第三方前台模型 gemini-live / qwen-omni-realtime', () => {
+  const GEMINI_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+  const QWEN_URL = 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime';
+  const GEMINI: SavedVoiceEndpoint = { id: 've_g', label: 'Gemini', provider: 'gemini-live', backendWsUrl: GEMINI_URL, dialect: 'gemini-live', createdAt: 1, updatedAt: 1 };
+  const QWEN: SavedVoiceEndpoint = { id: 've_q', label: 'Qwen', provider: 'qwen-omni-realtime', backendWsUrl: QWEN_URL, dialect: 'qwen-omni-realtime', createdAt: 1, updatedAt: 1 };
+
+  it('parseSavedList / normalizeEntry：provider 缺失时 dialect=gemini-live / qwen-omni-realtime 归到新服务商（不当成 omni）；显式 provider 原样保留', () => {
+    const parsed = parseSavedList('voice', [
+      { id: 've_1', label: 'gemini gateway', backendWsUrl: 'wss://gw.example/v1/realtime', dialect: 'gemini-live' },
+      { id: 've_2', label: 'qwen gateway', backendWsUrl: 'wss://gw.example/v1/realtime', dialect: 'qwen-omni-realtime' },
+      { id: 've_3', label: 'explicit', provider: 'omni', backendWsUrl: QWEN_URL, dialect: 'qwen-omni-realtime' },
+    ]) as SavedVoiceEndpoint[];
+    expect(parsed.map((entry) => entry.provider)).toEqual(['gemini-live', 'qwen-omni-realtime', 'omni']);
+    expect(parsed.map((entry) => voiceProviderOfEntry(entry))).toEqual(['gemini-live', 'qwen-omni-realtime', 'omni']);
+    expect(normalizeEntry({ id: 've_n', label: ' g ', backendWsUrl: ` ${QWEN_URL} `, dialect: 'qwen-omni-realtime', createdAt: 1, updatedAt: 1 }, 9)).toMatchObject({ provider: 'qwen-omni-realtime', backendWsUrl: QWEN_URL });
+  });
+
+  it('activationPayload：dialect 写固定方言，模型 / 音色写 providerModel / providerVoice（没填用默认），不写 MiniCPM-o 5.5 配方键', () => {
+    expect(activationPayload('voice', GEMINI)).toEqual({
+      backendWsUrl: GEMINI_URL,
+      dialect: 'gemini-live',
+      providerModel: 'models/gemini-4-live',
+      providerVoice: 'Zephyr',
+    });
+    expect(activationPayload('voice', QWEN)).toEqual({
+      backendWsUrl: QWEN_URL,
+      dialect: 'qwen-omni-realtime',
+      providerModel: 'qwen3.8-omni-flash-realtime',
+      providerVoice: 'Tina',
+    });
+    const custom = activationPayload('voice', { ...QWEN, backendToken: 'sk-qwen-0123456789', dialect: 'semantic-v3', model: 'qwen-custom', voice: 'Ethan', tlsInsecureSkipVerify: true, checkpointProfileId: 'cp1', refAudioLang: 'en', systemSegments: ['壳'], unitPolicy: { a: 1 } });
+    expect(custom).toEqual({
+      backendWsUrl: QWEN_URL,
+      backendToken: 'sk-qwen-0123456789',
+      dialect: 'qwen-omni-realtime',
+      tlsInsecureSkipVerify: true,
+      providerModel: 'qwen-custom',
+      providerVoice: 'Ethan',
+    });
+    // 没存协议 / 存了别家协议（脏数据）也按服务商写固定方言
+    expect(entryWireDialect({ ...GEMINI, dialect: undefined })).toBe('gemini-live');
+    expect(entryWireDialect({ ...GEMINI, dialect: 'semantic-v3' })).toBe('gemini-live');
+    expect(entryModelOf({ ...GEMINI, model: undefined })).toBe('models/gemini-4-live');
+    expect(entryVoiceOf({ ...QWEN, voice: undefined })).toBe('Tina');
+  });
+
+  it('使用中判定：同地址的 gemini / qwen 条目按服务商与模型 / 音色区分，不互相点亮', () => {
+    const geminiRuntime = voiceDescriptor({ url: GEMINI_URL, dialect: 'gemini-live', providerModel: 'models/gemini-4-live', providerVoice: 'Zephyr' });
+    expect(activeEntryOf('voice', [GEMINI, QWEN], geminiRuntime)?.id).toBe('ve_g');
+    expect(isActiveEntry('voice', GEMINI, geminiRuntime)).toBe(true);
+    expect(isActiveEntry('voice', QWEN, geminiRuntime)).toBe(false);
+    // 运行键的模型 / 音色与条目不同 → 不算使用中
+    expect(isActiveEntry('voice', { ...GEMINI, model: 'models/other' }, geminiRuntime)).toBe(false);
+    expect(isActiveEntry('voice', { ...GEMINI, voice: 'Puck' }, geminiRuntime)).toBe(false);
+    // 旧核心没有 providerModel / providerVoice（空串）→ 不比模型 / 音色
+    expect(isActiveEntry('voice', GEMINI, voiceDescriptor({ url: GEMINI_URL, dialect: 'gemini-live' }))).toBe(true);
+    const qwenRuntime = voiceDescriptor({ url: QWEN_URL, dialect: 'qwen-omni-realtime', providerModel: 'qwen3.8-omni-flash-realtime', providerVoice: 'Tina' });
+    expect(activeEntryOf('voice', [GEMINI, QWEN], qwenRuntime)?.id).toBe('ve_q');
+  });
+
+  it('首次迁移：运行协议 gemini-live / qwen-omni-realtime → 对应服务商条目带运行键里的模型 / 音色（缺省用默认），不快照配方', () => {
+    const imported = importRuntimeEntry('voice', voiceDescriptor({ url: GEMINI_URL, dialect: 'gemini-live', providerModel: 'models/gemini-4-live', providerVoice: 'Zephyr' }), { label: '当前配置', now: 5, id: 've_gim' });
+    expect(imported).toEqual({ id: 've_gim', label: '当前配置', provider: 'gemini-live', backendWsUrl: GEMINI_URL, dialect: 'gemini-live', model: 'models/gemini-4-live', voice: 'Zephyr', createdAt: 5, updatedAt: 5 });
+    const qwen = importRuntimeEntry('voice', voiceDescriptor({ url: QWEN_URL, dialect: 'qwen-omni-realtime', checkpoint: 'cp1' }), { label: '当前配置', now: 5, id: 've_qwen' });
+    expect(qwen).toEqual({ id: 've_qwen', label: '当前配置', provider: 'qwen-omni-realtime', backendWsUrl: QWEN_URL, dialect: 'qwen-omni-realtime', model: 'qwen3.8-omni-flash-realtime', voice: 'Tina', createdAt: 5, updatedAt: 5 });
+  });
+
+  it('换服务商：omni → gemini → qwen 预填官方地址 / 协议 / 默认模型 / 默认音色；手改过的保留；不支持配方时清掉配方与 omni 专属字段', () => {
+    const blank = blankEntry('voice', 've_n', 1) as SavedVoiceEndpoint;
+    const gemini = applyVoiceProviderPreset({ ...blank, checkpointProfileId: 'cp1', ttsPromptAudioPath: '/p.wav', systemSegments: ['x'], unitPolicy: { a: 1 } }, 'gemini-live');
+    expect(gemini).toEqual({ id: 've_n', label: '', provider: 'gemini-live', backendWsUrl: GEMINI_URL, dialect: 'gemini-live', tlsInsecureSkipVerify: false, model: 'models/gemini-4-live', voice: 'Zephyr', createdAt: 1, updatedAt: 1 });
+    // 上一家的官方地址 / 默认模型 / 默认音色跟着换成新服务商的
+    const qwen = applyVoiceProviderPreset(gemini, 'qwen-omni-realtime');
+    expect(qwen).toMatchObject({ provider: 'qwen-omni-realtime', backendWsUrl: QWEN_URL, dialect: 'qwen-omni-realtime', model: 'qwen3.8-omni-flash-realtime', voice: 'Tina' });
+    // 手改过的地址 / 模型名 / 音色不覆盖
+    const custom = applyVoiceProviderPreset({ ...gemini, backendWsUrl: 'wss://gw.example/v1/realtime', model: 'my-model', voice: 'my-voice' }, 'qwen-omni-realtime');
+    expect(custom).toMatchObject({ backendWsUrl: 'wss://gw.example/v1/realtime', model: 'my-model', voice: 'my-voice', dialect: 'qwen-omni-realtime' });
+    // 换回 omni：官方地址是上一预设填的 → 清空；模型 / 音色清掉；协议 semantic-v5 + 参考音频语言
+    const back = applyVoiceProviderPreset(qwen, 'omni');
+    expect(back).toMatchObject({ provider: 'omni', backendWsUrl: '', dialect: 'semantic-v5', refAudioLang: 'zh' });
+    expect(back).not.toHaveProperty('model');
+    expect(back).not.toHaveProperty('voice');
+    // 同服务商重复选：手填的模型 / 音色保留
+    expect(applyVoiceProviderPreset({ ...gemini, model: 'my-model', voice: 'my-voice' }, 'gemini-live')).toMatchObject({ model: 'my-model', voice: 'my-voice' });
+  });
+
+  it('advancedExcludeOf：gemini / qwen 扣掉 MiniCPM-o 5.5 与其它第三方专用键；qwen 另扣 geminiNonBlockingTools', () => {
+    const gemini = advancedExcludeOf('voice', voiceDescriptor({ dialect: 'gemini-live' }));
+    expect(gemini).toContain('decodingPolicy');
+    expect(gemini).toContain('liveModel');
+    expect(gemini).toContain('mossModel');
+    expect(gemini).not.toContain('providerModel');
+    expect(gemini).not.toContain('providerVoice');
+    expect(gemini).not.toContain('geminiNonBlockingTools');
+    const qwen = advancedExcludeOf('voice', voiceDescriptor({ dialect: 'qwen-omni-realtime' }));
+    expect(qwen).toContain('decodingPolicy');
+    expect(qwen).toContain('liveModel');
+    expect(qwen).toContain('mossModel');
+    expect(qwen).toContain('geminiNonBlockingTools');
+    expect(qwen).not.toContain('providerModel');
+  });
+
+  it('音频口径 / 配方推荐：gemini / qwen 不读两个音频键，也不提示配方', () => {
+    expect(audioPathSemanticsOf('gemini-live')).toBeUndefined();
+    expect(audioPathSemanticsOf('qwen-omni-realtime')).toBeUndefined();
+    expect(staleAudioFieldsOnUse(GEMINI, voiceRuntimeOf(voiceDescriptor({ dialect: 'semantic-v3' })))).toEqual([]);
+    expect(recipeSwitchOf(GEMINI, { dialect: 'semantic-v3' })).toBeUndefined();
+    expect(recipeSwitchOf(QWEN, { dialect: 'semantic-v3' })).toBeUndefined();
   });
 });

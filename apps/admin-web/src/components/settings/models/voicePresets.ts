@@ -89,8 +89,8 @@ export function presetDraft(preset: VoicePreset, id: string, now: number, label:
 /** 同地址判定的口径与「使用中」回退比对统一，定义挪到 savedModels（这里转出，老调用方不用改）。 */
 export { endpointKey, sameEndpointUrl };
 
-/** 服务商大类（GPT-Live / MiniCPM-o 5.5）：同一个地址存了 MiniCPM-o 5.5 又存了 GPT-Live 不算重复（isActiveEntry 同口径）。 */
-const familyOf = (entry: Pick<SavedVoiceEndpoint, 'provider' | 'backendWsUrl'>): 'gpt-live' | 'o5' => (inferVoiceProvider(entry) === 'gpt-live' ? 'gpt-live' : 'o5');
+/** 服务商大类（按 voiceProviders 预设分组）：同一个地址存了不同服务商不算重复（如 MiniCPM-o 5.5 与 GPT-Live；isActiveEntry 同口径）。 */
+const familyOf = (entry: Pick<SavedVoiceEndpoint, 'provider' | 'backendWsUrl' | 'dialect'>): string => inferVoiceProvider(entry);
 
 /** 列表里与草稿同地址、同大类的另一条（编辑器新增时的重复提示；没有 → undefined）。 */
 export function duplicateVoiceEntry(entries: readonly SavedEntry[], draft: SavedVoiceEndpoint): SavedVoiceEndpoint | undefined {

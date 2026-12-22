@@ -197,6 +197,8 @@ describe('服务商标记与地址摘要', () => {
     expect(providerShortName('MiniCPM-o (Omni / MiniCPM-o 5.5)')).toBe('MiniCPM-o');
     expect(providerShortName('OpenAI GPT-Live')).toBe('OpenAI GPT-Live');
     expect(providerMonogram('omni')).toBe('MiniCPM-o 5.5');
+    expect(providerMonogram('gemini-live')).toBe('Ge');
+    expect(providerMonogram('qwen-omni-realtime')).toBe('Qw');
     expect(render(<ProviderMark role="brain" provider="deepseek" />)).toContain('>D<');
     expect(render(<ProviderMark role="voice" provider="unknown" />)).toContain('anticon-audio');
     expect(render(<ProviderMark role="brain" provider="runtime" />)).toContain('anticon-cloud-server');
@@ -209,6 +211,8 @@ describe('服务商标记与地址摘要', () => {
     expect(entryWhere({ ...o5, dialect: 'semantic-v4' })).toBe('wss://h:1/v1/realtime · semantic-v5');
     expect(entryWhere({ ...o5, provider: 'gpt-live', backendWsUrl: 'wss://gw.example/v1/live/sessions', voice: 'cedar' })).toBe('gw.example · gpt-live-1 · cedar');
     expect(entryWhere({ ...o5, provider: 'moss-live', backendWsUrl: 'wss://ruiyumaas.com/v1/realtime' })).toBe('ruiyumaas.com');
+    expect(entryWhere({ ...o5, provider: 'gemini-live', backendWsUrl: 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent', model: 'models/gemini-4-live', voice: 'Zephyr' })).toBe('generativelanguage.googleapis.com · models/gemini-4-live · Zephyr');
+    expect(entryWhere({ ...o5, provider: 'qwen-omni-realtime', backendWsUrl: 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime' })).toBe('dashscope.aliyuncs.com · qwen3.8-omni-flash-realtime · Tina');
     expect(entryWhere(brain(1))).toBe('m-1 · api.deepseek.com');
   });
 });

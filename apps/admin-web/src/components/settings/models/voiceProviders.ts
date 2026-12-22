@@ -6,14 +6,20 @@
  *
  * - omni：MiniCPM-o（Omni / MiniCPM-o 5.5），经 FC duplex 网关接入；WS 地址不预填，协议固定为 semantic-v5，支持配方快照；
  * - gpt-live：OpenAI GPT-Live（模型 gpt-live-1，`wss://<host>/v1/live/sessions` + Bearer token）。10-12 起 core 以 o5-adapter 的
- *   第三个 wire 协议 `gpt-live` 实现（GPT-Live 规范）：协议固定（编辑器不出协议行），「使用」写 dialect=gpt-live +
+ *   wire 协议 `gpt-live` 实现（GPT-Live 规范）：协议固定（编辑器不出协议行），「使用」写 dialect=gpt-live +
  *   liveModel / liveVoice；不支持配方 / 视频，会话按分钟计费。
- * 「开源中性默认」口径同 brainProviders：只内置官方地址，不内置任何自建网关；兼容网关同为 /v1/live/sessions 路径，由用户自填
- * （帮助文案里给自建网关示例）。显示名在文案包 settings.modelsPanel.voice.providers.<id>（六语），这里不放文字。
+ * - gemini-live：Google Gemini Live API（BidiGenerateContent，默认模型 models/gemini-4-live、默认音色 Zephyr，x-goog-api-key 鉴权）；
+ *   协议固定为 gemini-live，「使用」写 dialect=gemini-live + providerModel / providerVoice；不支持配方 / 视频。
+ * - qwen-omni-realtime：Qwen-Omni Realtime（DashScope Realtime API，默认模型 qwen3.8-omni-flash-realtime、默认音色 Tina，
+ *   Bearer 鉴权）；协议固定为 qwen-omni-realtime，「使用」写 dialect=qwen-omni-realtime + providerModel / providerVoice；
+ *   不支持配方 / 视频。
+ * - moss-live：MOSS Live（直连官方端点 wss://ruiyumaas.com/v1/realtime，Bearer 鉴权）；协议固定为 moss-live，不支持配方。
+ * 「开源中性默认」口径同 brainProviders：只内置官方地址，不内置任何自建网关；兼容网关由用户自填（帮助文案里给网关占位示例）。
+ * 显示名在文案包 settings.modelsPanel.voice.providers.<id>（六语），这里不放文字。
  */
 import type { VoiceDialect } from './savedModels';
 
-export type VoiceProviderId = 'omni' | 'gpt-live' | 'moss-live';
+export type VoiceProviderId = 'omni' | 'gpt-live' | 'moss-live' | 'gemini-live' | 'qwen-omni-realtime';
 
 export interface VoiceProviderPreset {
   id: VoiceProviderId;
@@ -41,6 +47,10 @@ export const GPT_LIVE_SESSIONS_PATH = '/v1/live/sessions';
 export const GPT_LIVE_DIALECT = 'gpt-live' as const;
 /** o5-adapter.dialect 里 MOSS Live 的取值（core WIRE_DIALECTS 同名）。 */
 export const MOSS_LIVE_DIALECT = 'moss-live' as const;
+/** o5-adapter.dialect 里 Gemini Live 的取值（core WIRE_DIALECTS 同名）。 */
+export const GEMINI_LIVE_DIALECT = 'gemini-live' as const;
+/** o5-adapter.dialect 里 Qwen-Omni Realtime 的取值（core WIRE_DIALECTS 同名）。 */
+export const QWEN_OMNI_REALTIME_DIALECT = 'qwen-omni-realtime' as const;
 /** MOSS 实时端点（直连 ruiyu 官方接口 ruiyumaas.com，上游 api.mosi.cn）。路径 /v1/realtime 与 MiniCPM-o 5.5 部署相同，反推服务商认这两个主机。 */
 export const MOSS_REALTIME_HOST = 'ruiyumaas.com';
 /** 旧默认主机（历史保存的存量端点仍按 moss-live 反推，避免升级后被误认成 omni）。 */
@@ -51,6 +61,22 @@ export const GPT_LIVE_DEFAULT_MODEL = 'gpt-live-1';
 export const GPT_LIVE_DEFAULT_VOICE = 'marin';
 /** GPT-Live 音色常见值（官方文档列出的内置音色；网关可能另有，允许自填）。 */
 export const GPT_LIVE_VOICES: readonly string[] = [GPT_LIVE_DEFAULT_VOICE, 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'];
+/** Gemini Live 官方 WebSocket 地址、主机与路径后缀（按地址反推服务商用）。 */
+export const GEMINI_LIVE_HOST = 'generativelanguage.googleapis.com';
+export const GEMINI_LIVE_ENDPOINT_PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+export const GEMINI_LIVE_DEFAULT_ENDPOINT = `wss://${GEMINI_LIVE_HOST}${GEMINI_LIVE_ENDPOINT_PATH}`;
+/** o5-adapter.providerModel / providerVoice 的 Gemini Live 默认值（与 core 配置面默认值一致）。 */
+export const GEMINI_LIVE_DEFAULT_MODEL = 'models/gemini-4-live';
+export const GEMINI_LIVE_DEFAULT_VOICE = 'Zephyr';
+export const GEMINI_LIVE_VOICES: readonly string[] = [GEMINI_LIVE_DEFAULT_VOICE];
+/** Qwen-Omni Realtime（DashScope Realtime API）官方 WebSocket 地址、主机与路径（按地址反推服务商用）。 */
+export const QWEN_OMNI_REALTIME_HOST = 'dashscope.aliyuncs.com';
+export const QWEN_OMNI_REALTIME_PATH = '/api-ws/v1/realtime';
+export const QWEN_OMNI_REALTIME_DEFAULT_ENDPOINT = `wss://${QWEN_OMNI_REALTIME_HOST}${QWEN_OMNI_REALTIME_PATH}`;
+/** o5-adapter.providerModel / providerVoice 的 Qwen-Omni Realtime 默认值（与 core 配置面默认值一致）。 */
+export const QWEN_OMNI_REALTIME_DEFAULT_MODEL = 'qwen3.8-omni-flash-realtime';
+export const QWEN_OMNI_REALTIME_DEFAULT_VOICE = 'Tina';
+export const QWEN_OMNI_REALTIME_VOICES: readonly string[] = [QWEN_OMNI_REALTIME_DEFAULT_VOICE];
 
 export const VOICE_PROVIDERS: readonly VoiceProviderPreset[] = [
   { id: 'omni', endpoint: '', dialects: ['semantic-v5'], supportsRecipe: true, needsToken: false, models: [], voices: [] },
@@ -71,6 +97,24 @@ export const VOICE_PROVIDERS: readonly VoiceProviderPreset[] = [
     needsToken: true,
     models: [],
     voices: [],
+  },
+  {
+    id: 'gemini-live',
+    endpoint: GEMINI_LIVE_DEFAULT_ENDPOINT,
+    dialects: [GEMINI_LIVE_DIALECT],
+    supportsRecipe: false,
+    needsToken: true,
+    models: [GEMINI_LIVE_DEFAULT_MODEL],
+    voices: GEMINI_LIVE_VOICES,
+  },
+  {
+    id: 'qwen-omni-realtime',
+    endpoint: QWEN_OMNI_REALTIME_DEFAULT_ENDPOINT,
+    dialects: [QWEN_OMNI_REALTIME_DIALECT],
+    supportsRecipe: false,
+    needsToken: true,
+    models: [QWEN_OMNI_REALTIME_DEFAULT_MODEL],
+    voices: QWEN_OMNI_REALTIME_VOICES,
   },
 ];
 
@@ -106,18 +150,33 @@ function hostOf(url: string): string {
   }
 }
 
-/** 按 WS 地址反推服务商：路径以 /v1/live/sessions 结尾 → gpt-live；MOSS 主机（ruiyumaas.com 或旧 api.mosi.cn）→ moss-live；否则 omni（含空串）。 */
+/**
+ * 按 WS 地址反推服务商：路径以 /v1/live/sessions 结尾 → gpt-live；MOSS 主机（ruiyumaas.com 或旧 api.mosi.cn）→ moss-live；
+ * Gemini Live 官方主机 / BidiGenerateContent 路径 → gemini-live；Qwen-Omni Realtime 官方主机 / DashScope Realtime 路径 → qwen-omni-realtime；
+ * 否则 omni（含空串）。兼容网关填同协议的地址也能按路径认出来。
+ */
 export function inferVoiceProviderFromUrl(url: string): VoiceProviderId {
   const path = pathOf(url);
   if (path.endsWith(GPT_LIVE_SESSIONS_PATH)) return 'gpt-live';
   const host = hostOf(url);
   if (host === MOSS_REALTIME_HOST || host === MOSS_LEGACY_REALTIME_HOST) return 'moss-live';
+  if (host === GEMINI_LIVE_HOST || path.endsWith('bidigeneratecontent')) return 'gemini-live';
+  if (host === QWEN_OMNI_REALTIME_HOST || path.endsWith(QWEN_OMNI_REALTIME_PATH)) return 'qwen-omni-realtime';
   return 'omni';
 }
 
-/** 条目当前对应的服务商：存的 provider 认识就用它，不认识 / 缺失按 WS 地址反推。 */
-export function inferVoiceProvider(entry: { provider?: string; backendWsUrl: string }): VoiceProviderId {
-  return isVoiceProviderId(entry.provider) ? entry.provider : inferVoiceProviderFromUrl(entry.backendWsUrl);
+/**
+ * 条目当前对应的服务商：存的 provider 认识就用它；不认识 / 缺失时按 WS 地址反推，反推不出来再看已存协议
+ * （dialect=gemini-live/qwen-omni-realtime 的存量条目归到对应服务商，别当成 omni）。
+ */
+export function inferVoiceProvider(entry: { provider?: string; backendWsUrl: string; dialect?: string }): VoiceProviderId {
+  if (isVoiceProviderId(entry.provider)) return entry.provider;
+  const byUrl = inferVoiceProviderFromUrl(entry.backendWsUrl);
+  if (byUrl !== 'omni') return byUrl;
+  const byDialect = voiceProviderOfDialect(entry.dialect);
+  // 第三方前台模型（gemini-live / qwen-omni-realtime）的存量条目可能只存了协议、地址是兼容网关：按协议归位，别当成 omni
+  if (byDialect === 'gemini-live' || byDialect === 'qwen-omni-realtime') return byDialect;
+  return 'omni';
 }
 
 /** 服务商的默认协议（没有协议 → undefined）。 */
@@ -140,10 +199,22 @@ export function isMossLiveDialect(dialect: string | undefined): boolean {
   return (dialect ?? '').trim() === MOSS_LIVE_DIALECT;
 }
 
-/** 运行协议 → 服务商（gpt-live / moss-live 各自归位；其余含空串 → omni）。 */
+/** o5-adapter.dialect 的运行值是否是 Gemini Live。 */
+export function isGeminiLiveDialect(dialect: string | undefined): boolean {
+  return (dialect ?? '').trim() === GEMINI_LIVE_DIALECT;
+}
+
+/** o5-adapter.dialect 的运行值是否是 Qwen-Omni Realtime。 */
+export function isQwenOmniRealtimeDialect(dialect: string | undefined): boolean {
+  return (dialect ?? '').trim() === QWEN_OMNI_REALTIME_DIALECT;
+}
+
+/** 运行协议 → 服务商（gpt-live / moss-live / gemini-live / qwen-omni-realtime 各自归位；其余含空串 → omni）。 */
 export function voiceProviderOfDialect(dialect: string | undefined): VoiceProviderId {
   if (isGptLiveDialect(dialect)) return 'gpt-live';
   if (isMossLiveDialect(dialect)) return 'moss-live';
+  if (isGeminiLiveDialect(dialect)) return 'gemini-live';
+  if (isQwenOmniRealtimeDialect(dialect)) return 'qwen-omni-realtime';
   return 'omni';
 }
 

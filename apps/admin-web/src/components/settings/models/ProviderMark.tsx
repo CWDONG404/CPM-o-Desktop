@@ -10,6 +10,8 @@ const MONOGRAM: Readonly<Record<string, string>> = {
   omni: 'MiniCPM-o 5.5',
   'gpt-live': 'G',
   'moss-live': 'M',
+  'gemini-live': 'Ge',
+  'qwen-omni-realtime': 'Qw',
   anthropic: 'A',
   openai: 'AI',
   dashscope: 'Q',

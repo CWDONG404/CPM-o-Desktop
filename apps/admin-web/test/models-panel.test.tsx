@@ -280,9 +280,9 @@ describe('ModelEntryEditorView · 前台语音模型', () => {
     expect(html).not.toContain('cpm-model-delete');
     expect((html.slice(html.indexOf('cpm-model-editor-foot')).match(/disabled=""/g) ?? []).length).toBe(0);
   });
-  it('服务商选项：MiniCPM-o / OpenAI GPT-Live / MOSS Live 都可选，没有「即将支持」Tag', () => {
+  it('服务商选项：MiniCPM-o / OpenAI GPT-Live / MOSS Live / Gemini Live / Qwen-Omni Realtime 都可选，没有「即将支持」Tag', () => {
     const options = voiceProviderOptions(zh);
-    expect(options.map((option) => option.value)).toEqual(['omni', 'gpt-live', 'moss-live']);
+    expect(options.map((option) => option.value)).toEqual(['omni', 'gpt-live', 'moss-live', 'gemini-live', 'qwen-omni-realtime']);
     for (const option of options) expect(option).not.toHaveProperty('disabled');
     const omni = render(<>{options[0]!.label}</>);
     expect(omni).toContain('data-option="omni"');
@@ -293,6 +293,34 @@ describe('ModelEntryEditorView · 前台语音模型', () => {
     const moss = render(<>{options[2]!.label}</>);
     expect(moss).toContain('data-option="moss-live"');
     expect(moss).toContain(zh.voice.providers['moss-live']);
+    const gemini = render(<>{options[3]!.label}</>);
+    expect(gemini).toContain('data-option="gemini-live"');
+    expect(gemini).toContain('Gemini Live');
+    const qwen = render(<>{options[4]!.label}</>);
+    expect(qwen).toContain('data-option="qwen-omni-realtime"');
+    expect(qwen).toContain('Qwen-Omni Realtime');
+  });
+  it('选中 Gemini Live / Qwen-Omni Realtime：预填官方地址占位 / 模型 / 音色，无配方 / 参考音频语言 / 独立文本通道行；模型音色说明按服务商', () => {
+    const gemini: SavedVoiceEndpoint = { id: 've_g', label: 'Gemini', provider: 'gemini-live', backendWsUrl: '', createdAt: 1, updatedAt: 1 };
+    const g = render(<ModelEntryEditorView {...editorProps({ role: 'voice', title: zh.editor.newVoice, draft: gemini })} />);
+    expect(keysOf(g)).toEqual(['label', 'provider', 'backendWsUrl', 'backendToken', 'tlsInsecureSkipVerify', 'model', 'voice', 'note']);
+    expect(rowOf(g, 'provider')).toContain('data-option="gemini-live"');
+    expect(rowOf(g, 'backendWsUrl')).toContain('placeholder="wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"');
+    expect(rowOf(g, 'model')).toContain('ant-select-selection-placeholder">models/gemini-4-live<');
+    expect(rowOf(g, 'voice')).toContain('ant-select-selection-placeholder">Zephyr<');
+    expect(g).not.toContain(zh.voice.geminiLive.voiceHelp);
+    const qwen: SavedVoiceEndpoint = { id: 've_q', label: 'Qwen', provider: 'qwen-omni-realtime', backendWsUrl: '', createdAt: 1, updatedAt: 1 };
+    const q = render(<ModelEntryEditorView {...editorProps({ role: 'voice', title: zh.editor.newVoice, draft: qwen })} />);
+    expect(rowOf(q, 'provider')).toContain('data-option="qwen-omni-realtime"');
+    expect(rowOf(q, 'backendWsUrl')).toContain('placeholder="wss://dashscope.aliyuncs.com/api-ws/v1/realtime"');
+    expect(rowOf(q, 'model')).toContain('ant-select-selection-placeholder">qwen3.8-omni-flash-realtime<');
+    expect(rowOf(q, 'voice')).toContain('ant-select-selection-placeholder">Tina<');
+    expect(q).not.toContain(zh.voice.qwenOmni.voiceHelp);
+    // 按地址反推的 Gemini（没存 provider）：同样显示 Gemini 的字段行与默认占位
+    const inferred = render(<ModelEntryEditorView {...editorProps({ role: 'voice', title: zh.editor.newVoice, draft: { ...VOICE, provider: undefined, backendWsUrl: 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent' } })} />);
+    expect(rowOf(inferred, 'provider')).toContain('data-option="gemini-live"');
+    expect(inferred).not.toContain('data-key="recipe"');
+    expect(inferred).not.toContain('data-key="refAudioLang"');
   });
   it('选中 GPT-Live：名称 / 服务商 / WS 地址 / Token / 跳过 TLS 证书校验 / 模型名 / 音色 / 备注；无参考音频语言 / 独立文本通道 / 配方行；行尾「按分钟计费 · 不支持视频」；「保存并使用」可用；空地址占位为官方地址', () => {
     const live: SavedVoiceEndpoint = { id: 've_l', label: 'Live', provider: 'gpt-live', backendWsUrl: '', createdAt: 1, updatedAt: 1 };
@@ -367,6 +395,11 @@ describe('六语', () => {
       expect(live).toContain(esc(t.voice.gptLive.providerNote));
       expect(live).toContain(esc(t.voice.gptLive.voice));
       if (locale === 'en' || locale === 'fr' || locale === 'ru') expect(CJK.test(live), locale).toBe(false);
+      const gemini = render(<ModelEntryEditorView {...editorProps({ role: 'voice', title: t.editor.newVoice, draft: { id: 've_g', label: 'Gemini', provider: 'gemini-live', backendWsUrl: '', createdAt: 1, updatedAt: 1 } })} />, locale);
+      expect(gemini.replace(/undefined_list/g, '')).not.toContain('undefined');
+      expect(gemini).toContain(esc(t.voice.providers['gemini-live']));
+      expect(gemini).toContain(esc(t.voice.gptLive.voice));
+      if (locale === 'en' || locale === 'fr' || locale === 'ru') expect(CJK.test(gemini), locale).toBe(false);
     });
   }
 });

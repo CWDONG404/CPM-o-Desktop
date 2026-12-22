@@ -661,12 +661,14 @@ export const settings: Shape<typeof zh> = {
     voice: {
       title: '음성 모델(전면)',
       description: '듣고 말하는 역할. 사용자 지정 음성 모델 엔드포인트는 이 컴퓨터에 저장되며, 클릭하면 사용합니다',
-      providers: { omni: 'MiniCPM-o(Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
-      providerHelp: 'MiniCPM-o(Omni / MiniCPM-o 5.5): 전이중 실시간 음성 모델로 FC duplex 게이트웨이를 통해 연결하며, 배포가 노출한 WS 주소를 입력합니다. 프로토콜과 레시피는 이 제공자에만 적용됩니다. OpenAI GPT-Live(gpt-live-1): OpenAI의 실시간 음성 모델로 Bearer 인증을 쓰며 공식 엔드포인트나 호환 게이트웨이로 연결합니다. 세션은 분 단위로 과금되고 비디오는 지원하지 않으며, 자료 조회·작업 실행은 그대로 백그라운드에 맡깁니다',
+      providers: { omni: 'MiniCPM-o(Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live', 'gemini-live': 'Gemini Live', 'qwen-omni-realtime': 'Qwen-Omni Realtime' },
+      providerHelp: 'MiniCPM-o(Omni / MiniCPM-o 5.5): 전이중 실시간 음성 모델로 FC duplex 게이트웨이를 통해 연결하며, 배포가 노출한 WS 주소를 입력합니다. 프로토콜과 레시피는 이 제공자에만 적용됩니다. OpenAI GPT-Live(gpt-live-1): OpenAI의 실시간 음성 모델로 Bearer 인증을 쓰며 공식 엔드포인트나 호환 게이트웨이로 연결합니다. 세션은 분 단위로 과금되고 비디오는 지원하지 않으며, 자료 조회·작업 실행은 그대로 백그라운드에 맡깁니다. Gemini Live: Google의 실시간 음성 모델로 기본 모델은 models/gemini-4-live, 기본 음색은 Zephyr이며 x-goog-api-key 인증을 쓰고 도구 호출을 지원하며 비디오는 지원하지 않습니다. Qwen-Omni Realtime: Alibaba Qwen의 실시간 음성 모델로 기본 모델은 qwen3.8-omni-flash-realtime, 기본 음색은 Tina이며 Bearer 인증을 쓰고 도구 호출을 지원하며 비디오는 지원하지 않습니다',
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend WebSocket 주소이며 ws:// 또는 wss://로 시작해야 합니다. 배포 포트는 바뀔 수 있으니 연결이 안 되면 먼저 배포 생존을 확인한 뒤 포트를 확인하세요. MiniCPM-o 5.5 Realtime API v4 배포는 wss://<호스트>:<포트>/e/<엔드포인트>/v1/realtime 형식입니다(프로토콜은 semantic-v4 선택, 자체 서명 인증서라면 아래 "TLS 인증서 검증 건너뛰기"를 "건너뛰기"로 고르세요)',
         'gpt-live': 'GPT-Live 세션 WebSocket 주소: 공식 wss://api.openai.com/v1/live/sessions 또는 호환 게이트웨이의 같은 경로(예: wss://<게이트웨이>/v1/live/sessions)',
         'moss-live': 'MOSS Live ruiyu 직결 WebSocket 주소: wss://ruiyumaas.com/v1/realtime. model 쿼리 기본값은 moss-live-1.0이며, 주소에 model=이 있으면 그 값을 사용합니다',
+        'gemini-live': 'Gemini Live 공식 WebSocket 주소: wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent. 모델 이름은 setup.model에 들어갑니다(아래 "모델 이름", 기본값 models/gemini-4-live). 기본 음색은 Zephyr입니다',
+        'qwen-omni-realtime': 'Qwen-Omni Realtime의 DashScope WebSocket 주소: wss://dashscope.aliyuncs.com/api-ws/v1/realtime. 호환 게이트웨이는 같은 프로토콜로 경로가 /api-ws/v1/realtime로 끝나는 주소를 입력합니다. 모델 이름은 주소의 ?model=에 추가됩니다(아래 "모델 이름", 기본값 qwen3.8-omni-flash-realtime). 기본 음색은 Tina입니다',
       },
       recipe: '레시피',
       gptLive: {
@@ -676,6 +678,16 @@ export const settings: Shape<typeof zh> = {
         voice: '음색',
         voiceHelp: 'AI가 말할 때 쓰는 음색(session.start의 audio.output.voice)이며 기본값은 marin입니다. 자주 쓰는 값에서 고르거나 게이트웨이가 지원하는 다른 음색을 입력하세요. 세션 중에는 바꿀 수 없고 다음 세션부터 적용됩니다',
         voicePlaceholder: '음색 입력 또는 선택',
+      },
+      geminiLive: {
+        tokenHelp: 'Google Gemini API 키로 x-goog-api-key 요청 헤더에 실어 보냅니다(환경 변수 GEMINI_API_KEY / GOOGLE_API_KEY도 가능). 로컬 단일 DB에 평문 저장(내보내기 시 마스킹). 비워 두면 ‘사용’ 시 실행 키의 기존 Token을 바꾸지 않습니다',
+        modelHelp: 'o5-adapter.providerModel로 setup.model에 기록되며 기본값은 models/gemini-4-live입니다. models/ 접두사가 없으면 자동으로 붙습니다',
+        voiceHelp: 'o5-adapter.providerVoice로 기본값은 Zephyr입니다. 모델이 지원하는 다른 음색을 입력할 수 있으며 변경은 다음 연결부터 적용됩니다',
+      },
+      qwenOmni: {
+        tokenHelp: 'DashScope API 키로 Bearer로 전송합니다(환경 변수 DASHSCOPE_API_KEY도 가능). 로컬 단일 DB에 평문 저장(내보내기 시 마스킹). 비워 두면 ‘사용’ 시 실행 키의 기존 Token을 바꾸지 않습니다',
+        modelHelp: 'o5-adapter.providerModel로 연결 주소의 ?model=에 추가됩니다(주소에 model=이 있으면 그 값을 사용). 기본값은 qwen3.8-omni-flash-realtime입니다',
+        voiceHelp: 'o5-adapter.providerVoice로 기본값은 Tina입니다. 모델이 지원하는 다른 음색을 입력할 수 있으며 변경은 다음 연결부터 적용됩니다',
       },
     },
     presets: {

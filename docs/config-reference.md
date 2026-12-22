@@ -92,7 +92,7 @@ include 路径相对声明它的文件解析，可嵌套；按数组顺序合并
 
 ## `asr`
 
-**语音转写（ASR）** — 用户语音段收段后异步转写回填 utterances.text：本机自启（sherpa-onnx 离线模型，默认，首次启用时下载模型）或配置的外部服务（OpenAI-compatible / 阿里云 DashScope）。
+**语音转写（ASR）** — 用户语音段收段后异步转写回填 utterances.text：本机自启（sherpa-onnx 离线模型，默认，首次启用时下载模型）或配置的外部服务（OpenAI-compatible / 阿里云 DashScope / 自定义 HTTP）。
 
 | 键 | 类型 | 默认值 | 档位 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -104,9 +104,9 @@ include 路径相对声明它的文件解析，可嵌套；按数组顺序合并
 | `localIdleMinutes` | number | `5` | 高级 | 空闲释放（分钟）：没有进行中的会话且空闲这么久后释放本机模型、归还内存（默认 5）；0＝不自动释放。下次说话时自动重新加载（约 0.4 秒，在后台线程里，不阻塞对话）。 |
 | `modelsDir` | string | `""` | 高级 | 模型目录（留空＝自动）：留空时使用 <数据根>/models/asr（模型缺失时后台自动下载）；填了就用这个目录下的 <上游模型名>/ 子目录（sensevoice-small 目录 sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17，paraformer 目录 sherpa-onnx-paraformer-zh-small-2024-03-09，流式目录 sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01），不自动下载；判定「已下载」只看文件大小，加载前和点模型行「校验」时按 SHA256 核对——自己放的模型校验不过会如实说明哪个文件不对。环境变量 CPM_ASR_MODELS_DIR 在留空时仍可覆盖默认目录。 |
 | `streaming` | boolean | `true` | 常用 | 边说边出字：默认开：说话期间用流式小模型（Zipformer 流式 CTC 中文，约 25MB，随本机转写自动下载）实时出临时字，对话页弱化显示；这一段说完后照旧用上面的本机模型定稿，原位替换。两个模型都下好后才生效；会话期间多常驻约 130MB 内存、约单核 3% CPU，识别在后台线程里，不影响对话。外部服务方式不做边说边出字。 |
-| `remoteProvider` | enum(openai-compatible / dashscope / dashscope-ws) | `"openai-compatible"` | 常用 | 外部服务协议：openai-compatible：POST {endpoint}/audio/transcriptions；dashscope：阿里云百炼 REST（qwen-audio-asr 等）；dashscope-ws：Fun-ASR 实时 WS（fun-asr-realtime 等，与 Go 版 Agent 服务端的 ASR 同路）。 |
-| `endpoint` | string | `""` | 常用 | 转写端点：openai-compatible：基地址（不含 /audio/transcriptions）；dashscope：https://dashscope.aliyuncs.com/api/v1 或百炼 compatible-mode 地址（自动补 generation 路径）；dashscope-ws：可留空（按 workspace/region 推导），或粘贴 HTTP/WS 地址自动改写。 |
-| `model` | string | `"whisper-1"` | 常用 | 模型名：openai-compatible 如 whisper-1；dashscope 如 qwen-audio-asr；dashscope-ws 如 fun-asr-realtime。 |
+| `remoteProvider` | enum(openai-compatible / dashscope / dashscope-ws / custom-http) | `"openai-compatible"` | 常用 | 外部服务协议：openai-compatible：POST {endpoint}/audio/transcriptions；dashscope：阿里云百炼 REST（qwen-audio-asr 等）；dashscope-ws：Fun-ASR 实时 WS（fun-asr-realtime 等，与 Go 版 Agent 服务端的 ASR 同路）；custom-http：自定义 HTTP 转写（POST {endpoint}/api/v1/asr/transcriptions，multipart 字段 audio，Bearer Key）。 |
+| `endpoint` | string | `""` | 常用 | 转写端点：openai-compatible：基地址（不含 /audio/transcriptions）；dashscope：https://dashscope.aliyuncs.com/api/v1 或百炼 compatible-mode 地址（自动补 generation 路径）；dashscope-ws：可留空（按 workspace/region 推导），或粘贴 HTTP/WS 地址自动改写；custom-http：用户自填基地址（不含 /api/v1/asr/transcriptions）。 |
+| `model` | string | `"whisper-1"` | 常用 | 模型名：openai-compatible 如 whisper-1；dashscope 如 qwen-audio-asr；dashscope-ws 如 fun-asr-realtime；custom-http 不发送模型名。 |
 | `apiKey` | secret | `""`（密钥） | 常用 | API Key：明文存本地 SQLite（单机库）；留空回退环境变量 ASR_API_KEY。 |
 | `language` | string | `"zh"` | 高级 | 语言：ISO 语言码（如 zh）；留空由服务端自检（仅外部服务 openai-compatible 生效；本机模型自动识别语种）。 |
 | `wsUrl` | string | `""` | 高级 | Fun-ASR WS 地址：dashscope-ws 显式 WS 地址（优先级最高）；留空按转写端点 / workspace / 区域推导。 |

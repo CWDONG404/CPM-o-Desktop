@@ -833,13 +833,15 @@ export const settings = {
       /** 卡片标题下的一句说明。 */
       description: '负责听和说。自定义的语音模型端点保存在本机，点一条即可使用',
       /** 服务商显示名（键 = voiceProviders.ts 的 id）。 */
-      providers: { omni: 'MiniCPM-o（Omni / MiniCPM-o 5.5）', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
-      providerHelp: 'MiniCPM-o（Omni / MiniCPM-o 5.5）：双工实时语音模型，经 FC duplex 网关接入，填部署暴露的 WS 地址；协议与配方只对它生效。OpenAI GPT-Live（gpt-live-1）：OpenAI 的实时语音模型，Bearer 鉴权，官方端点或兼容网关均可；会话按分钟计费，不支持视频，查资料 / 执行操作照常交给后台。MOSS Live：MOSS 官方实时语音，默认 wss://api.mosi.cn/v1/realtime，Bearer 鉴权，协议固定',
+      providers: { omni: 'MiniCPM-o（Omni / MiniCPM-o 5.5）', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live', 'gemini-live': 'Gemini Live', 'qwen-omni-realtime': 'Qwen-Omni Realtime' },
+      providerHelp: 'MiniCPM-o（Omni / MiniCPM-o 5.5）：双工实时语音模型，经 FC duplex 网关接入，填部署暴露的 WS 地址；协议与配方只对它生效。OpenAI GPT-Live（gpt-live-1）：OpenAI 的实时语音模型，Bearer 鉴权，官方端点或兼容网关均可；会话按分钟计费，不支持视频，查资料 / 执行操作照常交给后台。MOSS Live：MOSS 官方实时语音，默认 wss://api.mosi.cn/v1/realtime，Bearer 鉴权，协议固定。Gemini Live：Google 的实时语音模型，默认模型 models/gemini-4-live、默认音色 Zephyr，x-goog-api-key 鉴权，支持工具调用，不支持视频。Qwen-Omni Realtime：通义千问的实时语音模型，默认模型 qwen3.8-omni-flash-realtime、默认音色 Tina，Bearer 鉴权，支持工具调用，不支持视频',
       /** WS 地址行的说明（按服务商）。 */
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend WebSocket 地址，须以 ws:// 或 wss:// 开头。部署端口会漂，连不通先确认部署存活再核对端口。MiniCPM-o 5.5 Realtime API v4 部署形如 wss://<主机>:<端口>/e/<端点>/v1/realtime（协议选 semantic-v4；自签证书把下方「跳过 TLS 证书校验」选成「跳过」）',
         'gpt-live': 'GPT-Live 会话 WebSocket 地址：官方 wss://api.openai.com/v1/live/sessions，或兼容网关的同路径地址（如 wss://<你的网关>/v1/live/sessions）',
         'moss-live': 'MOSS Live 的 ruiyu 直连 WebSocket 地址：wss://ruiyumaas.com/v1/realtime。model 查询参数默认 moss-live-1.0，地址里已经写了 model= 时以地址为准',
+        'gemini-live': 'Gemini Live 的官方 WebSocket 地址：wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent。模型名写进 setup.model（下方「模型名」，默认 models/gemini-4-live），音色默认 Zephyr',
+        'qwen-omni-realtime': 'Qwen-Omni Realtime 的 DashScope WebSocket 地址：wss://dashscope.aliyuncs.com/api-ws/v1/realtime；自建 / 兼容网关填同协议（路径以 /api-ws/v1/realtime 结尾）的地址。模型名拼进地址的 ?model= 参数（下方「模型名」，默认 qwen3.8-omni-flash-realtime），音色默认 Tina',
       },
       recipe: '配方',
       /** GPT-Live 条目的编辑器字段与提示（服务商行尾一句、Token / 模型名 / 音色的说明）。 */
@@ -850,6 +852,17 @@ export const settings = {
         voice: '音色',
         voiceHelp: 'AI 说话用的音色（session.start 的 audio.output.voice），默认 marin；可从常见值里选，也可填网关支持的其它音色。会话中途改不了，下次会话生效',
         voicePlaceholder: '输入或选择音色',
+      },
+      /** Gemini Live / Qwen-Omni Realtime 条目的编辑器字段说明（模型名 / 音色 / Token）。 */
+      geminiLive: {
+        tokenHelp: 'Google Gemini 的 API Key，经请求头 x-goog-api-key 发送（也可用环境变量 GEMINI_API_KEY / GOOGLE_API_KEY），明文存本地单机库（导出配置时脱敏）；留空则「使用」时不改运行键里已有的 Token',
+        modelHelp: 'o5-adapter.providerModel，写进 setup.model，默认 models/gemini-4-live；不带 models/ 前缀时会自动补上',
+        voiceHelp: 'o5-adapter.providerVoice，默认 Zephyr；可自填模型支持的其他音色，改动下次连接生效',
+      },
+      qwenOmni: {
+        tokenHelp: 'DashScope 的 API Key，按 Bearer 发送（也可用环境变量 DASHSCOPE_API_KEY），明文存本地单机库（导出配置时脱敏）；留空则「使用」时不改运行键里已有的 Token',
+        modelHelp: 'o5-adapter.providerModel，拼进连接地址的 ?model= 参数（地址里已写 model= 时以地址为准），默认 qwen3.8-omni-flash-realtime',
+        voiceHelp: 'o5-adapter.providerVoice，默认 Tina；可自填模型支持的其他音色，改动下次连接生效',
       },
     },
     /**

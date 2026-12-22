@@ -286,6 +286,22 @@ describe('runPrecheck action / off', () => {
     expect(asr.status).toBe('ok');
   });
 
+  it('语音转写 · 自定义 HTTP（custom-http）：端点与 Key 都必填', () => {
+    const check = (values: Record<string, unknown>) =>
+      byKey(
+        runPrecheck({
+          config: gateway({ asr: { enabled: true, provider: 'remote', remoteProvider: 'custom-http', ...values } }),
+          env: {},
+          dbFile: path.join(tmp, 'custom-http.db'),
+          dataDir: tmp,
+        }),
+        'asr',
+      );
+    expect(check({ endpoint: '', apiKey: SECRET_SET }).status).toBe('warn');
+    expect(check({ endpoint: 'https://asr.example/v1', apiKey: SECRET_EMPTY }).status).toBe('warn');
+    expect(check({ endpoint: 'https://asr.example/v1', apiKey: SECRET_SET }).status).toBe('ok');
+  });
+
   it('语音模型开了生成音频但缺 TTS Prompt 音频：warn 且入口落到该字段', () => {
     const items = runPrecheck({
       config: gateway({ 'o5-adapter': { backendWsUrl: 'wss://o5.example', dialect: '', generateAudio: true, ttsPromptAudioPath: '' } }),
