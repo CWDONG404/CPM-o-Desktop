@@ -130,13 +130,13 @@ https://github.com/user-attachments/assets/6e38e0f3-2389-4067-b491-9018fe88b89b
   <tr>
     <td width="50%" valign="top">
 
-https://github.com/user-attachments/assets/e142edab-a506-4c7b-94f1-8673a843a9ce
+https://github.com/user-attachments/assets/3d8695e7-1332-4d69-96ff-feec76f5e4ef
 
 <p><b>手势控制扫地机</b>：视频模式下连续手势识别，按设定手势自动控制扫地机。</p>
 </td>
 <td width="50%" valign="top">
 
-https://github.com/user-attachments/assets/326567ab-4231-4b19-8c14-aa6ac8b88ba4
+https://github.com/user-attachments/assets/85f3a71b-4f54-4479-89cb-bbce8528ce3e
 
 <p><b>宇树机器人：前进与后退</b>：与 MiniCPM-o 5.5 全双工语音对话，控制机器人前进与后退。</p>
 </td>

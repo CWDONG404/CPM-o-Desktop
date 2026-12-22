@@ -130,13 +130,13 @@ The hardware versions below evolved from CPM-o Desktop to showcase the capabilit
   <tr>
     <td width="50%" valign="top">
 
-https://github.com/user-attachments/assets/e142edab-a506-4c7b-94f1-8673a843a9ce
+https://github.com/user-attachments/assets/3d8695e7-1332-4d69-96ff-feec76f5e4ef
 
 <p><b>Gesture-controlled robot vacuum</b> — continuous gesture recognition in video mode; the robot vacuum follows the configured hand gestures.</p>
 </td>
 <td width="50%" valign="top">
 
-https://github.com/user-attachments/assets/326567ab-4231-4b19-8c14-aa6ac8b88ba4
+https://github.com/user-attachments/assets/85f3a71b-4f54-4479-89cb-bbce8528ce3e
 
 <p><b>Unitree robot in full duplex</b> — talking with MiniCPM-o 5.5 in full duplex while the robot walks forward and backward.</p>
 </td>
