@@ -86,11 +86,11 @@ Screenshots use sample data and have been translated from Chinese. You can also 
 </details>
 
 <details>
-<summary><b>Voice model support</b> · MiniCPM-o 5.5, GPT-Live and MOSS Live</summary>
+<summary><b>Voice model support</b> · MiniCPM-o 5.5, GPT-Live, MOSS Live, Gemini Live and Qwen-Omni Realtime</summary>
 
 The foreground adapter translates each provider's protocol into the same internal events. Switch voice models for the next session without changing the task model.
 
-<img src="docs/assets/readme/duplex-models-en.png" width="100%" alt="Voice endpoints with MiniCPM-o selected" />
+<img src="docs/assets/readme/duplex-models-en.png" width="100%" alt="MOSS Live voice endpoint editor with the provider dropdown open: MiniCPM-o, OpenAI GPT-Live, MOSS Live, Gemini Live and Qwen-Omni Realtime" />
 
 | Provider | Protocol | Tools and delegation | Video |
 | --- | --- | --- | --- |
@@ -98,6 +98,8 @@ The foreground adapter translates each provider's protocol into the same interna
 | MiniCPM-o | `realtime-plain` | None | Yes |
 | OpenAI GPT-Live | `gpt-live` | Delegation only | No |
 | MOSS Live | `moss-live` | Foreground tools and delegation | Yes |
+| Gemini Live | `gemini-live` | Foreground tools and delegation | No |
+| Qwen-Omni Realtime | `qwen-omni-realtime` | Foreground tools and delegation | No |
 
 </details>
 

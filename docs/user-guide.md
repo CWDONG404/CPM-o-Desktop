@@ -218,6 +218,8 @@ The first field is the provider:
 | **MiniCPM-o** | the WebSocket address your own deployment exposes (`ws://` or `wss://`) | foreground tools plus handing work to the background (`realtime-plain` has no tool channel) | yes |
 | **OpenAI GPT-Live** | the official endpoint or a compatible gateway (`wss://<host>/v1/live/sessions`), Bearer auth | delegation only: its own client-delegation event is mapped onto the same hand-off; foreground tools do not apply | no |
 | **MOSS Live** | ruiyu `wss://ruiyumaas.com/v1/realtime`, Bearer auth | foreground tools + `delegate_task` (the frontend model calls tools and results are backfilled) | yes |
+| **Gemini Live** | the official endpoint `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`, x-goog-api-key auth | foreground tools + `delegate_task` (the frontend model calls tools and results are backfilled) | no |
+| **Qwen-Omni Realtime** | DashScope `wss://dashscope.aliyuncs.com/api-ws/v1/realtime`, Bearer auth | foreground tools + `delegate_task` (the frontend model calls tools and results are backfilled) | no |
 
 Then these fields:
 
@@ -238,7 +240,7 @@ Then these fields:
 | `semantic-v4` | v4 Realtime API deployments | a local WAV path (absolute or starting with `~/`), or the bundled `builtin:ref_minicpm_signature_fix.wav` |
 | `semantic-v5` | v5 deployments (a newer Realtime API protocol) | same as v4 |
 | `realtime-plain` | simple realtime deployments | same as v3; no text channel and no tools |
-| `gpt-live` / `moss-live` | fixed when you pick those two providers | not needed |
+| `gpt-live` / `moss-live` / `gemini-live` / `qwen-omni-realtime` | fixed when you pick those providers | not needed |
 
 The reference audio is literally what it sounds like: change the clip and the timbre changes. If you do not
 have a suitable clip yet, start with the bundled one to prove the link, then swap in your own.

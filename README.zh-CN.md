@@ -86,11 +86,11 @@ CPM-o Desktop 通过异步消息总线将实时对话与任务执行分开。后
 </details>
 
 <details>
-<summary><b>前台模型支持</b> · MiniCPM-o 5.5、GPT-Live 和 MOSS Live</summary>
+<summary><b>前台模型支持</b> · MiniCPM-o 5.5、GPT-Live、MOSS Live、Gemini Live 和 Qwen-Omni Realtime</summary>
 
 适配层将各家的协议转换成统一的内部事件。前台模型切换后在下一次会话生效，后台模型无需重新配置。
 
-<img src="docs/assets/readme/duplex-models-zh.png" width="100%" alt="语音模型端点列表，当前选用 MiniCPM-o" />
+<img src="docs/assets/readme/duplex-models-zh.png" width="100%" alt="MOSS Live 语音模型端点编辑页，服务商下拉展开：MiniCPM-o、OpenAI GPT-Live、MOSS Live、Gemini Live 和 Qwen-Omni Realtime" />
 
 | 服务商 | 协议 | 工具与委派 | 视频 |
 | --- | --- | --- | --- |
@@ -98,6 +98,8 @@ CPM-o Desktop 通过异步消息总线将实时对话与任务执行分开。后
 | MiniCPM-o | `realtime-plain` | 不支持 | 支持 |
 | OpenAI GPT-Live | `gpt-live` | 仅支持任务委派 | 不支持 |
 | MOSS Live | `moss-live` | 前台工具与任务委派 | 支持 |
+| Gemini Live | `gemini-live` | 前台工具与任务委派 | 不支持 |
+| Qwen-Omni Realtime | `qwen-omni-realtime` | 前台工具与任务委派 | 不支持 |
 
 </details>
 

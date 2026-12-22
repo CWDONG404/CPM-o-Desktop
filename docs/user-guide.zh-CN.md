@@ -202,6 +202,8 @@ Snap）管理，浏览器里打开界面时还要过浏览器自己那一关。
 | **MiniCPM-o** | 填你自己部署暴露的 WS 地址（`ws://` 或 `wss://`） | 前台工具 + 交给后台（`realtime-plain` 方言没有工具通道） | 支持 |
 | **OpenAI GPT-Live** | 官方端点或兼容网关（`wss://<host>/v1/live/sessions`），Bearer 鉴权 | 只有委派：它自带的 client 委派事件会被翻译成同一个「交给后台」；前台工具不生效 | 不支持 |
 | **MOSS Live** | ruiyu `wss://ruiyumaas.com/v1/realtime`，Bearer 鉴权 | 前台工具 + `delegate_task`（前台模型自己调工具并回填结果） | 支持 |
+| **Gemini Live** | 官方端点 `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`，x-goog-api-key 鉴权 | 前台工具 + `delegate_task`（前台模型自己调工具并回填结果） | 不支持 |
+| **Qwen-Omni Realtime** | DashScope `wss://dashscope.aliyuncs.com/api-ws/v1/realtime`，Bearer 鉴权 | 前台工具 + `delegate_task`（前台模型自己调工具并回填结果） | 不支持 |
 
 接着是这几个字段：
 
@@ -222,7 +224,7 @@ Snap）管理，浏览器里打开界面时还要过浏览器自己那一关。
 | `semantic-v4` | v4 Realtime API 部署 | 本机 WAV 的完整路径（或 `~/` 开头），也可填随包的 `builtin:ref_minicpm_signature_fix.wav` |
 | `semantic-v5` | v5 部署（较新的 Realtime API 协议） | 同 v4 |
 | `realtime-plain` | 简单实时协议部署 | 同 v3；没有文字通道，也没有工具 |
-| `gpt-live` / `moss-live` | 选上面两个服务商时自动固定 | 不需要 |
+| `gpt-live` / `moss-live` / `gemini-live` / `qwen-omni-realtime` | 选上面这些服务商时自动固定 | 不需要 |
 
 参考音频就是「它说话的声音」：换一段参考音频，音色会跟着变。找不到合适的素材时，先用随包那份把链路
 跑通，再换自己的。
