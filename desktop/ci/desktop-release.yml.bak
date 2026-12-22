@@ -1,0 +1,588 @@
+name: CPM-o Desktop release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version, for example 0.2.59. Leave empty to use the checked-out source version.'
+        required: false
+        type: string
+      adhoc:
+        description: 'Build an ad-hoc signed, unnotarized macOS preview instead of the official signed build. Never used for tag releases.'
+        required: false
+        default: false
+        type: boolean
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: cpmo-desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '22.23.3'
+  PNPM_VERSION: '11.7.0'
+  BUILD_IMAGE: 'cpmo-desktop-build:${{ github.sha }}'
+
+jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      tag: ${{ steps.metadata.outputs.tag }}
+      publish: ${{ steps.metadata.outputs.publish }}
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Confirm repository privacy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/${GITHUB_REPOSITORY}" --jq .private)" = true
+
+      - name: Validate version and release mode
+        id: metadata
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          source_version="$(python3 - <<'PY'
+          import json
+          from pathlib import Path
+          print(json.loads(Path('desktop/package.json').read_text())['version'])
+          PY
+          )"
+
+          python3 - "$source_version" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          expected = sys.argv[1]
+          package_version = json.loads(Path('desktop/package.json').read_text())['version']
+          tauri_version = json.loads(Path('desktop/src-tauri/tauri.conf.json').read_text())['version']
+          lock_version = json.loads(Path('desktop/package-lock.json').read_text())['version']
+          lock_root_version = json.loads(Path('desktop/package-lock.json').read_text())['packages']['']['version']
+          cargo_text = Path('desktop/src-tauri/Cargo.toml').read_text()
+          cargo_match = re.search(r'(?ms)^\[package\]\s*(.*?)(?=^\[)', cargo_text)
+          if not cargo_match:
+              raise SystemExit('desktop/src-tauri/Cargo.toml has no [package] section')
+          cargo_version_match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', cargo_match.group(1))
+          if not cargo_version_match:
+              raise SystemExit('desktop/src-tauri/Cargo.toml has no package version')
+          cargo_version = cargo_version_match.group(1)
+          lock_text = Path('desktop/src-tauri/Cargo.lock').read_text()
+          lock_match = re.search(r'(?ms)^name\s*=\s*"cpmo-desktop-shell"\s*\nversion\s*=\s*"([^"]+)"', lock_text)
+          if not lock_match:
+              raise SystemExit('desktop/src-tauri/Cargo.lock has no cpmo-desktop-shell package')
+          cargo_lock_version = lock_match.group(1)
+          values = {
+              'desktop/package.json': package_version,
+              'desktop/src-tauri/tauri.conf.json': tauri_version,
+              'desktop/package-lock.json': lock_version,
+              'desktop/package-lock.json packages[""]': lock_root_version,
+              'desktop/src-tauri/Cargo.toml': cargo_version,
+              'desktop/src-tauri/Cargo.lock': cargo_lock_version,
+          }
+          mismatches = {name: value for name, value in values.items() if value != expected}
+          if mismatches:
+              raise SystemExit('release source version mismatch: ' + repr(mismatches) + ', expected ' + expected)
+          if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?', expected):
+              raise SystemExit('source version is not a supported semver: ' + expected)
+          print('validated source version', expected)
+          PY
+
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            tag="${REF_NAME}"
+            version="${tag#v}"
+            publish=true
+          else
+            version="${INPUT_VERSION#v}"
+            if [[ -z "${version}" ]]; then
+              version="${source_version}"
+            fi
+            tag="v${version}"
+            publish=false
+          fi
+
+          [[ "${tag}" == "v${version}" ]] || {
+            echo "tag must be v<version>, got ${tag} for ${version}" >&2
+            exit 1
+          }
+          [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || {
+            echo "version is not a supported semver: ${version}" >&2
+            exit 1
+          }
+          [[ "${version}" == "${source_version}" ]] || {
+            echo "release version ${version} must match the checked-out source version ${source_version}" >&2
+            echo "Bump the desktop versions in a commit before creating the tag." >&2
+            exit 1
+          }
+
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "publish=${publish}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Release metadata: ${tag} at ${GITHUB_SHA}; create_release=${publish}"
+
+  build-macos:
+    name: Build macOS ${{ matrix.target }}
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - darwin-arm64
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      # 发行方署名也从仓库 Variables 注入，不写死：
+      # 这两个值进 macOS bundle 的 publisher / copyright 与 Windows 安装器的 CompanyName /
+      # LegalCopyright，而这个 job 在 adhoc 路径上不需要任何 secret——写死就等于谁 fork 谁都能
+      # 打出带原发行方署名的包。没配 = 不带署名，这正是第三方构建该有的样子，不是错误。
+      CPM_PUBLISHER: ${{ vars.CPM_PUBLISHER }}
+      CPM_COPYRIGHT: ${{ vars.CPM_COPYRIGHT }}
+      # 官方签名口径：build.sh 读这三个变量决定签名身份、Team ID 与公证配置名。
+      # 公证一律走 --keychain-profile（lib.sh 只认这一种），Apple ID 与密码永不进命令行。
+      # 三条都从仓库 Variables 注入，不写死：Team ID 与钥匙串配置名属于发行方专属配置，
+      # 而本文件会随开源导出进公开仓——写死既会把它们带出去，也会让导出门禁命中禁用词。
+      CPM_SIGN_IDENTITY: ${{ vars.CPM_SIGN_IDENTITY }}
+      CPM_TEAM_ID: ${{ vars.CPM_TEAM_ID }}
+      CPM_NOTARY_PROFILE: ${{ vars.CPM_NOTARY_PROFILE }}
+      # 只有手动触发并显式勾选 adhoc 时才出未签名预览包；tag 发版恒为 0。
+      ADHOC_BUILD: ${{ inputs.adhoc == true && '1' || '0' }}
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # 署名没配不是错误（第三方构建本来就不该带），但官方发版时漏配会静默出一批没有署名的
+      # 包——所以在这里把实际取值说出来，日志里一眼看得到走的是哪条路。
+      - name: Report distributor attribution
+        shell: bash
+        run: |
+          if [ -n "${CPM_PUBLISHER:-}" ] || [ -n "${CPM_COPYRIGHT:-}" ]; then
+            echo "Distributor attribution: injected from repository variables."
+          else
+            echo "::notice::CPM_PUBLISHER / CPM_COPYRIGHT are not set; building without distributor attribution (expected for third-party builds)."
+          fi
+
+      - name: Assert Apple Silicon runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "arm64"
+          xcode-select -p
+          xcrun --find codesign
+          xcrun --find notarytool
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install pnpm
+        run: npm install --global pnpm@${PNPM_VERSION}
+
+      - name: Set up Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$(xcrun --find clang)" >> "${GITHUB_ENV}"
+          rustc -vV
+
+      - name: Install Apple signing and notary credentials
+        if: env.ADHOC_BUILD != '1'
+        shell: bash
+        env:
+          CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          CERT_P12_PASSWORD: ${{ secrets.APPLE_CERT_P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.APPLE_CI_KEYCHAIN_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          for name in CERT_P12_BASE64 CERT_P12_PASSWORD KEYCHAIN_PASSWORD NOTARY_APPLE_ID NOTARY_APP_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::missing repository secret or variable: ${name}" >&2
+              exit 1
+            fi
+          done
+
+          # 签名口径来自仓库 Variables。空值会让 build.sh 在很后面才报「没有签名身份」，
+          # 这里先拦一次，把「哪个 variable 没配」直接说出来。
+          for name in CPM_SIGN_IDENTITY CPM_TEAM_ID CPM_NOTARY_PROFILE; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::missing repository variable: ${name}" >&2
+              exit 1
+            fi
+          done
+
+          keychain="${RUNNER_TEMP}/cpm-signing.keychain-db"
+          p12="${RUNNER_TEMP}/devid.p12"
+          echo "CPM_SIGNING_KEYCHAIN=${keychain}" >> "${GITHUB_ENV}"
+
+          printf '%s' "${CERT_P12_BASE64}" | base64 --decode > "${p12}"
+          chmod 600 "${p12}"
+
+          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${keychain}"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${keychain}"
+          # 不带参数：关掉自动重锁。签 universal app 可能超过默认锁定时限，
+          # 中途重锁会让 codesign 卡在一个无人能应答的 GUI 解锁对话框上。
+          security set-keychain-settings "${keychain}"
+          security list-keychains -d user -s "${keychain}" login.keychain-db
+          security import "${p12}" -k "${keychain}" -P "${CERT_P12_PASSWORD}" -T /usr/bin/codesign
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${keychain}" >/dev/null
+
+          # 建出 lib.sh 期望的钥匙串配置。只有这一条命令会接触 App 专用密码；
+          # 之后 build.sh 的 submit / info / log / history 一律只传配置名，密码不再出现。
+          # 注意：这一步密码在本进程 argv 里短暂可见。托管 runner 是一次性虚拟机、
+          # 没有其他用户进程，且该步骤不开 set -x，GitHub 也会遮蔽 secret —— 可接受。
+          # 拿到 App Store Connect Team API Key 后应换成 --key/--key-id/--issuer 形式。
+          xcrun notarytool store-credentials "${CPM_NOTARY_PROFILE}" \
+            --apple-id "${NOTARY_APPLE_ID}" \
+            --team-id "${CPM_TEAM_ID}" \
+            --password "${NOTARY_APP_PASSWORD}"
+
+          rm -f "${p12}"
+
+          security find-identity -v -p codesigning | grep -F "${CPM_SIGN_IDENTITY}"
+
+      - name: Build the macOS package
+        shell: bash
+        run: |
+          set -euo pipefail
+          out_dir="${RUNNER_TEMP}/cpm-desktop-out"
+          cache_dir="${RUNNER_TEMP}/cpm-desktop-cache"
+          export CPM_DESKTOP_OUT="${out_dir}" CPM_DESKTOP_CACHE="${cache_dir}"
+          mkdir -p "${out_dir}" "${cache_dir}"
+
+          args=(--version "${VERSION}" --target "${{ matrix.target }}")
+          if [ "${ADHOC_BUILD}" = "1" ]; then
+            echo "::warning::building an ad-hoc signed, unnotarized preview package"
+            args+=(--adhoc)
+          fi
+          bash desktop/scripts/build.sh "${args[@]}"
+          find "${CPM_DESKTOP_OUT}" -maxdepth 1 -type f -print -exec shasum -a 256 {} \; | sort
+
+      - name: Remove the signing keychain
+        if: ${{ always() && env.CPM_SIGNING_KEYCHAIN != '' }}
+        shell: bash
+        run: |
+          security delete-keychain "${CPM_SIGNING_KEYCHAIN}" 2>/dev/null || true
+          rm -f "${CPM_SIGNING_KEYCHAIN}" || true
+
+      - name: Upload macOS packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.target }}-${{ needs.prepare.outputs.version }}
+          path: |
+            ${{ runner.temp }}/cpm-desktop-out/*.dmg
+            ${{ runner.temp }}/cpm-desktop-out/*.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  build-portable:
+    name: Build ${{ matrix.target }} in the pinned Linux image
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        target:
+          - linux-amd64
+          - windows-amd64
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      # 同 build-macos：署名走 Variables，没配就不带。这个 job 一个 secret 都不用
+      # （公开 runner、不签名），所以写死署名等于零门槛让 fork 的包挂上原发行方的名字。
+      CPM_PUBLISHER: ${{ vars.CPM_PUBLISHER }}
+      CPM_COPYRIGHT: ${{ vars.CPM_COPYRIGHT }}
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # 署名没配不是错误（第三方构建本来就不该带），但官方发版时漏配会静默出一批没有署名的
+      # 包——所以在这里把实际取值说出来，日志里一眼看得到走的是哪条路。
+      - name: Report distributor attribution
+        shell: bash
+        run: |
+          if [ -n "${CPM_PUBLISHER:-}" ] || [ -n "${CPM_COPYRIGHT:-}" ]; then
+            echo "Distributor attribution: injected from repository variables."
+          else
+            echo "::notice::CPM_PUBLISHER / CPM_COPYRIGHT are not set; building without distributor attribution (expected for third-party builds)."
+          fi
+
+      - name: Build the pinned Linux and Windows toolchain image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build \
+            --file desktop/ci/linux-build.Dockerfile \
+            --tag "${BUILD_IMAGE}" \
+            desktop/ci
+
+      - name: Build the portable package
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="${RUNNER_TEMP}/cpm-desktop-out/${TARGET}"
+          cache_dir="${RUNNER_TEMP}/cpm-desktop-cache/${TARGET}"
+          mkdir -p "${output_dir}" "${cache_dir}"
+          docker run --rm \
+            --volume "${GITHUB_WORKSPACE}:/src" \
+            --volume "${output_dir}:/out" \
+            --volume "${cache_dir}:/cpm-cache" \
+            --workdir /src \
+            --env "VERSION=${VERSION}" \
+            --env "TARGET=${TARGET}" \
+            --env "CPM_DESKTOP_OUT=/out" \
+            --env "CPM_DESKTOP_CACHE=/cpm-cache" \
+            --env "CPM_PUBLISHER=${CPM_PUBLISHER}" \
+            --env "CPM_COPYRIGHT=${CPM_COPYRIGHT}" \
+            "${BUILD_IMAGE}" \
+            bash -lc 'git config --global --add safe.directory /src && bash desktop/scripts/build.sh --version "${VERSION}" --target "${TARGET}" --require-smoke'
+          find "${output_dir}" -maxdepth 1 -type f -print -exec sha256sum {} \; | sort
+
+      - name: Check expected package names
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="${RUNNER_TEMP}/cpm-desktop-out/${TARGET}"
+          case "${TARGET}" in
+            linux-amd64)
+              expected=(
+                "cpm-o-desktop-${VERSION}-linux-amd64.deb"
+                "cpm-o-desktop-${VERSION}-linux-amd64.deb.sha256"
+                "cpm-o-desktop-${VERSION}-linux-amd64.tar.gz"
+                "cpm-o-desktop-${VERSION}-linux-amd64.tar.gz.sha256"
+              )
+              ;;
+            windows-amd64)
+              expected=(
+                "cpm-o-desktop-${VERSION}-windows-amd64-setup.exe"
+                "cpm-o-desktop-${VERSION}-windows-amd64-setup.exe.sha256"
+              )
+              ;;
+            *)
+              echo "unsupported target ${TARGET}" >&2
+              exit 1
+              ;;
+          esac
+          for file in "${expected[@]}"; do
+            test -f "${output_dir}/${file}" || {
+              echo "missing expected package ${output_dir}/${file}" >&2
+              exit 1
+            }
+          done
+
+      - name: Upload portable packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.target }}-${{ needs.prepare.outputs.version }}
+          path: ${{ runner.temp }}/cpm-desktop-out/${{ matrix.target }}/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  verify:
+    name: Verify all release artifacts
+    needs:
+      - prepare
+      - build-macos
+      - build-portable
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Download platform artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*-${{ needs.prepare.outputs.version }}
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify names, checksums, and package layout
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RELEASE_DIR="${GITHUB_WORKSPACE}/release-assets"
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import pathlib
+          import tarfile
+
+          root = pathlib.Path(os.environ['RELEASE_DIR'])
+          version = os.environ['VERSION']
+          expected = {
+              f'cpm-o-desktop-{version}-darwin-arm64.dmg',
+              f'cpm-o-desktop-{version}-darwin-arm64.dmg.sha256',
+              f'cpm-o-desktop-{version}-linux-amd64.deb',
+              f'cpm-o-desktop-{version}-linux-amd64.deb.sha256',
+              f'cpm-o-desktop-{version}-linux-amd64.tar.gz',
+              f'cpm-o-desktop-{version}-linux-amd64.tar.gz.sha256',
+              f'cpm-o-desktop-{version}-windows-amd64-setup.exe',
+              f'cpm-o-desktop-{version}-windows-amd64-setup.exe.sha256',
+          }
+          actual = {p.name for p in root.iterdir() if p.is_file()}
+          checksum_files = {p.name for p in root.glob('*.sha256')}
+          actual_packages = actual - checksum_files
+          expected_packages = {name for name in expected if not name.endswith('.sha256')}
+          if actual_packages != expected_packages:
+              raise SystemExit(f'package set mismatch: actual={sorted(actual_packages)!r}, expected={sorted(expected_packages)!r}')
+
+          for checksum_file in sorted(root.glob('*.sha256')):
+              lines = checksum_file.read_text().splitlines()
+              if len(lines) != 1:
+                  raise SystemExit(f'{checksum_file.name} must contain one checksum line')
+              digest, name = lines[0].split(maxsplit=1)
+              if name != checksum_file.name[:-len('.sha256')]:
+                  raise SystemExit(f'{checksum_file.name} points to {name!r}')
+              target = root / name
+              if not target.is_file():
+                  raise SystemExit(f'{checksum_file.name} points to missing {name}')
+              actual_digest = hashlib.sha256(target.read_bytes()).hexdigest()
+              if actual_digest != digest:
+                  raise SystemExit(f'checksum mismatch for {name}: {actual_digest} != {digest}')
+
+          linux_tar = root / f'cpm-o-desktop-{version}-linux-amd64.tar.gz'
+          with tarfile.open(linux_tar, 'r:gz') as archive:
+              names = archive.getnames()
+              required = {
+                  'cpmo-desktop/cpm-harness',
+                  'cpmo-desktop/cpm-node',
+                  'cpmo-desktop/resources/app/app-version.json',
+              }
+              missing = sorted(required - set(names))
+              if missing:
+                  raise SystemExit(f'Linux archive is missing {missing}')
+
+          sums = root / 'SHA256SUMS'
+          with sums.open('w') as handle:
+              for name in sorted(expected_packages):
+                  digest = hashlib.sha256((root / name).read_bytes()).hexdigest()
+                  handle.write(f'{digest}  {name}\n')
+          print(f'Verified {len(expected_packages)} packages and {len(checksum_files)} package checksums')
+          PY
+          (cd "${RELEASE_DIR}" && sha256sum -c SHA256SUMS)
+          find "${RELEASE_DIR}" -maxdepth 1 -type f -print | sort
+
+      - name: Upload the verified release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-release-assets-${{ needs.prepare.outputs.version }}
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    name: Create private GitHub Release
+    needs:
+      - prepare
+      - verify
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download the verified release bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-release-assets-${{ needs.prepare.outputs.version }}
+          path: release-assets
+
+      - name: Confirm repository privacy before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/${GITHUB_REPOSITORY}" --jq .private)" = true
+
+      - name: Create or update the draft release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="${RUNNER_TEMP}/release-notes.md"
+          cat > "${notes}" <<EOF
+          CPM-o Desktop ${VERSION}
+
+          This release was built by the repository workflow from commit ${GITHUB_SHA}.
+
+          - macOS packages are signed with the official Developer ID, notarized by Apple, and have the notarization ticket stapled.
+          - Linux and Windows packages are unsigned.
+          - Verify downloaded files with SHA256SUMS before installing.
+          - Windows runtime validation is static in this workflow and still needs a Windows hardware smoke test.
+
+          ---
+
+          CPM-o Desktop ${VERSION}（中文）
+
+          本版本由仓库工作流从提交 ${GITHUB_SHA} 构建。
+
+          - macOS 安装包使用官方 Developer ID 签名，经 Apple 公证并已装订公证票据。
+          - Linux 与 Windows 安装包未签名。
+          - 安装前请用 SHA256SUMS 校验下载文件。
+          - Windows 运行时验证在本工作流中为静态验证，仍需在 Windows 真机上冒烟测试。
+          EOF
+
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --clobber
+            gh release edit "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "CPM-o Desktop ${VERSION}" \
+              --notes-file "${notes}" \
+              --draft=false
+          else
+            gh release create "${TAG}" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --verify-tag \
+              --draft \
+              --title "CPM-o Desktop ${VERSION}" \
+              --notes-file "${notes}"
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false
+          fi

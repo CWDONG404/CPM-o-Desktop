@@ -101,7 +101,7 @@ docker run --rm -v "$PWD":/src -w /src cpmod-desktop-build:local \
 Linux / Windows 的构建镜像和包内门禁：
 
 - `workflow_dispatch`：按当前检出的版本构建制品，但不自动创建 Release，适合先验收流水线；也可以填版本号，必须与检出源码中的版本一致；
-- 推送 `vX.Y.Z` tag：构建 macOS Apple 芯片、Linux x86_64、Windows x64 三组制品，校验版本、文件名、SHA-256 和 Linux 压缩包布局后，再创建或更新同名 GitHub Release；Intel Mac 仍可按上面的本机构建命令单独生成；
+- 推送 `vX.Y.Z` tag：构建 macOS Apple 芯片、Linux x86_64、Windows x64 三组制品，先创建或重置同名 draft GitHub Release、由各构建 job 直接上传产物，verify 从 draft 下载并校验版本、文件名、SHA-256 和 Linux 压缩包布局后上传 SHA256SUMS，最后把 draft 发布为正式 Release；Intel Mac 仍可按上面的本机构建命令单独生成；
 - macOS 使用 GitHub-hosted Apple Silicon runner，当前产物是 ad-hoc 签名、未公证 DMG；Linux / Windows 通过 `desktop/ci/linux-build.Dockerfile` 构建，均未做代码签名；
 - Release job 在发布前再次确认 GitHub 仓库仍是私有仓库。正式 Developer ID 签名、公证和 Windows 代码签名不放进普通临时 runner，需另行接入受控的签名环境。
 

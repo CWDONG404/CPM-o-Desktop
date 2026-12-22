@@ -32,6 +32,8 @@ jobs:
   prepare:
     name: Prepare release metadata
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.metadata.outputs.version }}
       tag: ${{ steps.metadata.outputs.tag }}
@@ -142,11 +144,42 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
           echo "Release metadata: ${tag} at ${GITHUB_SHA}; create_release=${publish}"
 
+      - name: Create or reset the draft release
+        if: steps.metadata.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+          TAG: ${{ steps.metadata.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if release_json="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft,assets 2>/dev/null)"; then
+            if [ "$(jq -r '.isDraft' <<<"${release_json}")" != "true" ]; then
+              echo "release ${TAG} already exists and is published; refusing to modify it" >&2
+              exit 1
+            fi
+            while IFS= read -r asset; do
+              [ -n "${asset}" ] || continue
+              gh release delete-asset "${TAG}" "${asset}" \
+                --repo "${GITHUB_REPOSITORY}" \
+                --yes
+            done < <(jq -r '.assets[]?.name' <<<"${release_json}")
+          else
+            gh release create "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --draft \
+              --verify-tag \
+              --title "CPM-o Desktop ${VERSION}" \
+              --notes ""
+          fi
+
   build-macos:
     name: Build macOS ${{ matrix.target }}
     needs: prepare
     runs-on: macos-latest
     timeout-minutes: 120
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -299,22 +332,31 @@ jobs:
           security delete-keychain "${CPM_SIGNING_KEYCHAIN}" 2>/dev/null || true
           rm -f "${CPM_SIGNING_KEYCHAIN}" || true
 
-      - name: Upload macOS packages
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-${{ matrix.target }}-${{ needs.prepare.outputs.version }}
-          path: |
-            ${{ runner.temp }}/cpm-desktop-out/*.dmg
-            ${{ runner.temp }}/cpm-desktop-out/*.dmg.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
+      - name: Upload macOS packages to the draft release
+        if: needs.prepare.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("${RUNNER_TEMP}"/cpm-desktop-out/*.dmg "${RUNNER_TEMP}"/cpm-desktop-out/*.dmg.sha256)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "no macOS packages found in ${RUNNER_TEMP}/cpm-desktop-out" >&2
+            exit 1
+          fi
+          gh release upload "${TAG}" "${files[@]}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --clobber
 
   build-portable:
     name: Build ${{ matrix.target }} in the pinned Linux image
     needs: prepare
     runs-on: ubuntu-22.04
     timeout-minutes: 180
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -411,14 +453,23 @@ jobs:
             }
           done
 
-      - name: Upload portable packages
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-${{ matrix.target }}-${{ needs.prepare.outputs.version }}
-          path: ${{ runner.temp }}/cpm-desktop-out/${{ matrix.target }}/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
+      - name: Upload portable packages to the draft release
+        if: needs.prepare.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("${RUNNER_TEMP}/cpm-desktop-out/${TARGET}"/*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "no portable packages found in ${RUNNER_TEMP}/cpm-desktop-out/${TARGET}" >&2
+            exit 1
+          fi
+          gh release upload "${TAG}" "${files[@]}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --clobber
 
   verify:
     name: Verify all release artifacts
@@ -426,15 +477,27 @@ jobs:
       - prepare
       - build-macos
       - build-portable
+    if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
-      - name: Download platform artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: desktop-*-${{ needs.prepare.outputs.version }}
-          path: release-assets
-          merge-multiple: true
+      - name: Download draft release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf release-assets
+          mkdir -p release-assets
+          # gh resolves draft releases by tag through its GraphQL fallback; REST /releases/tags
+          # returns 404 for drafts, so the token needs contents: write (set on this job).
+          gh release download "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --dir release-assets \
+            --clobber
 
       - name: Verify names, checksums, and package layout
         env:
@@ -467,6 +530,8 @@ jobs:
           expected_packages = {name for name in expected if not name.endswith('.sha256')}
           if actual_packages != expected_packages:
               raise SystemExit(f'package set mismatch: actual={sorted(actual_packages)!r}, expected={sorted(expected_packages)!r}')
+          if actual != expected:
+              raise SystemExit(f'release asset set mismatch: actual={sorted(actual)!r}, expected={sorted(expected)!r}')
 
           for checksum_file in sorted(root.glob('*.sha256')):
               lines = checksum_file.read_text().splitlines()
@@ -504,14 +569,17 @@ jobs:
           (cd "${RELEASE_DIR}" && sha256sum -c SHA256SUMS)
           find "${RELEASE_DIR}" -maxdepth 1 -type f -print | sort
 
-      - name: Upload the verified release bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-release-assets-${{ needs.prepare.outputs.version }}
-          path: release-assets/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
+      - name: Upload SHA256SUMS to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f release-assets/SHA256SUMS
+          gh release upload "${TAG}" release-assets/SHA256SUMS \
+            --repo "${GITHUB_REPOSITORY}" \
+            --clobber
 
   release:
     name: Create private GitHub Release
@@ -524,12 +592,6 @@ jobs:
       actions: read
       contents: write
     steps:
-      - name: Download the verified release bundle
-        uses: actions/download-artifact@v8
-        with:
-          name: desktop-release-assets-${{ needs.prepare.outputs.version }}
-          path: release-assets
-
       - name: Confirm repository privacy before publishing
         env:
           GH_TOKEN: ${{ github.token }}
@@ -537,7 +599,7 @@ jobs:
           set -euo pipefail
           test "$(gh api "repos/${GITHUB_REPOSITORY}" --jq .private)" = true
 
-      - name: Create or update the draft release and upload assets
+      - name: Publish the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -568,21 +630,9 @@ jobs:
           - Windows 运行时验证在本工作流中为静态验证，仍需在 Windows 真机上冒烟测试。
           EOF
 
-          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" release-assets/* \
-              --repo "${GITHUB_REPOSITORY}" \
-              --clobber
-            gh release edit "${TAG}" \
-              --repo "${GITHUB_REPOSITORY}" \
-              --title "CPM-o Desktop ${VERSION}" \
-              --notes-file "${notes}" \
-              --draft=false
-          else
-            gh release create "${TAG}" release-assets/* \
-              --repo "${GITHUB_REPOSITORY}" \
-              --verify-tag \
-              --draft \
-              --title "CPM-o Desktop ${VERSION}" \
-              --notes-file "${notes}"
-            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false
-          fi
+          test "$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft)" = true
+          gh release edit "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "CPM-o Desktop ${VERSION}" \
+            --notes-file "${notes}" \
+            --draft=false
