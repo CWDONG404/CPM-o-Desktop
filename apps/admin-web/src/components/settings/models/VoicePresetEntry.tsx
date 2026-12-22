@@ -32,7 +32,7 @@ export interface VoicePresetEntryProps {
 }
 
 /**
- * 本发行带了预设才渲染入口；一条都没带（公开发行）直接 null。
+ * 本发行带了预设才渲染入口；一条都没带直接 null。
  * 判空放在外层、取文案的 hook 放在内层组件：这样「有没有预设」不会变成条件调用 hook。
  */
 export function VoicePresetEntry(props: VoicePresetEntryProps) {

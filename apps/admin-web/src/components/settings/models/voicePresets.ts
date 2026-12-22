@@ -6,7 +6,7 @@
  * 「把这个变成一份配置……在设置前台模型里提供一个小配置」。
  *
  * - **预设数据本身不在这里**：一条预设 = 一个具体服务商的现成接入口径，属于「本发行带不带」的东西，
- *   住在 ext/voice-presets 扩展点（自带预设在 ext/voice-presets/providers/，公开发行里那个目录不存在）。
+ *   住在 ext/voice-presets 扩展点（自带预设在 ext/voice-presets/providers/；2026-12-22 起对外发行同样随包）。
  *   本文件只提供与预设无关的纯函数，预设列表一律经 voicePresets() 读；一条都没有时入口自然消失。
  * - 每个预设 = 一条完整的已保存端点（字段名同 SavedVoiceEndpoint / o5-adapter 运行键名）；显示名与入口文案
  *   由预设自带（VoicePreset.words，六语），不进通用文案包；
@@ -31,7 +31,7 @@ import { voicePresets, type VoicePreset, type VoicePresetFields } from '../../..
 export { voicePresets, type VoicePreset, type VoicePresetFields, type VoicePresetWords } from '../../../ext/voice-presets';
 
 /**
- * 预设编号。**开放字符串**，不做联合收窄：公开发行一条预设都没有，内部发行可以有若干条，
+ * 预设编号。**开放字符串**，不做联合收窄：发行可以带零到若干条预设（对外发行现已带 MOSS Live），
  * 公共代码不许按 id 分支。保留这个别名只是为了让
  * 「这个 string 是个预设编号」在签名里看得出来。
  */
