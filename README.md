@@ -8,11 +8,7 @@
 
 <p><b>A desktop agent harness for MiniCPM-o 5.5, a full-duplex, omni-modal model.</b></p>
 
-![Platform](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-555?style=flat-square)
-![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)
-![TypeScript](https://img.shields.io/badge/lang-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
-![Tauri](https://img.shields.io/badge/shell-Tauri%202-24C8D8?style=flat-square&logo=tauri&logoColor=white)
-![SQLite](https://img.shields.io/badge/storage-SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
+[![Download installer](https://img.shields.io/badge/Download%20installer-2ea44f?style=flat-square&logo=github&logoColor=white)](https://github.com/OpenBMB/CPM-o-Desktop/releases)
 
 [Introduction](#introduction) · [Capabilities](#capabilities) · [Demo & Metric](#demo--metric) · [Quick start](#quick-start) · [FAQ](#faq) · [Community](#community) · [Citation](#citation) · [License](#license)
 

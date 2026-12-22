@@ -8,11 +8,7 @@
 
 <p><b>CPM-o Desktop 是面向全双工全模态模型 MiniCPM-o 5.5 的桌面端 Agent Harness。</b></p>
 
-![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-555?style=flat-square)
-![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-Apache--2.0-blue?style=flat-square)
-![TypeScript](https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
-![Tauri](https://img.shields.io/badge/%E6%A1%8C%E9%9D%A2%E7%AB%AF-Tauri%202-24C8D8?style=flat-square&logo=tauri&logoColor=white)
-![SQLite](https://img.shields.io/badge/%E5%AD%98%E5%82%A8-SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
+[![直接下载安装包](https://img.shields.io/badge/%E7%9B%B4%E6%8E%A5%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-2ea44f?style=flat-square&logo=github&logoColor=white)](https://github.com/OpenBMB/CPM-o-Desktop/releases)
 
 [项目简介](#项目简介) · [核心能力](#核心能力) · [演示与评测](#演示与评测) · [快速开始](#快速开始) · [常见问题](#常见问题) · [社区](#社区) · [引用](#引用) · [许可证](#许可证)
 
