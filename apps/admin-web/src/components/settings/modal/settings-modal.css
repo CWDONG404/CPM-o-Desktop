@@ -1,0 +1,517 @@
+/*
+ * 设置主弹窗（components/settings/modal）与独立观测页的样式。
+ * 颜色一律 var(--cpm-*（玻璃主题变量）, var(--cpm-pal-*（配色变量）, 原值))：标准档取配色变量、玻璃档由 glass.css 的 --cpm-* 覆盖，
+ * 暗色配色由 palettes.css 的 --cpm-pal-* 接管，这里不写死白底。左栏选中 / 非选中沿用 .cpm-settings-nav-on / .cpm-settings-nav-item
+ * （glass.css、glass-a2.css、palettes.css 已有玻璃与配色下的写法），下面只补标准档的选中底色与弹窗专属布局。
+ * 三栏：左导航 200 | 中内容 flex | 右解释面板 300（窄屏 ≤1100px 时收起主弹窗右栏；二级「高级设置」弹窗的右栏是同一个面板，不收）。
+ */
+.cpm-settings-modal .ant-modal-content {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.cpm-settings-modal .ant-modal-body {
+  padding: 0;
+}
+
+.cpm-settings-modal-body {
+  display: flex;
+  height: min(780px, 86vh);
+  min-height: 440px;
+  min-width: 0;
+}
+
+.cpm-settings-modal-loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ─── 左栏 ─────────────────────────────────────────────────────────────── */
+.cpm-settings-modal-nav {
+  width: 200px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 18px 10px 14px;
+  background: var(--cpm-surface-subtle, var(--cpm-pal-surface-subtle, #f0eee6));
+  border-right: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  min-width: 0;
+}
+
+.cpm-settings-modal-nav-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+.cpm-settings-modal-shortcut {
+  margin-left: auto;
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+  opacity: 0.8;
+  background: transparent;
+  border: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  border-radius: 5px;
+  padding: 0 5px;
+  line-height: 16px;
+}
+
+.cpm-settings-modal-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+  text-decoration: none;
+  min-width: 0;
+}
+
+.cpm-settings-modal-nav-icon {
+  display: inline-flex;
+  font-size: 16px;
+  width: 18px;
+  justify-content: center;
+  flex: none;
+}
+
+.cpm-settings-modal-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 标准档选中态（玻璃档由 glass.css / glass-a2.css 的 .cpm-settings-nav-on 覆盖） */
+.cpm-settings-modal-nav .cpm-settings-nav-on {
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+  background: var(--cpm-bg-container, var(--cpm-pal-bg-container, #faf9f5));
+  box-shadow: 0 0 0 1px var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  font-weight: 500;
+}
+
+.cpm-settings-modal-nav-foot {
+  margin-top: auto;
+  padding: 10px 10px 0;
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+  opacity: 0.8;
+}
+
+/* ─── 左栏顶部：全局搜索框（search/SettingsSearch） ───────────────────────── */
+.cpm-settings-search {
+  padding: 0 2px 10px;
+}
+
+.cpm-settings-search .cpm-settings-search-input {
+  border-radius: 8px;
+  background: var(--cpm-bg-container, var(--cpm-pal-bg-container, #faf9f5));
+}
+
+/* ─── 中栏：搜索结果（有搜索词时替换分组内容） ─────────────────────────────── */
+.cpm-settings-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cpm-settings-search-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-settings-search-keys {
+  margin-left: auto;
+  opacity: 0.8;
+}
+
+.cpm-settings-search-empty,
+.cpm-settings-search-more {
+  padding: 10px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-settings-search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cpm-settings-search-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  min-width: 0;
+  outline: none;
+}
+
+.cpm-settings-search-item-active {
+  background: var(--cpm-surface-subtle, var(--cpm-pal-surface-subtle, #f0eee6));
+  box-shadow: inset 2px 0 0 var(--cpm-pal-accent, #d97757);
+}
+
+.cpm-settings-search-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cpm-settings-search-item-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+.cpm-settings-search-item-path,
+.cpm-settings-search-item-help {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-settings-search-item-path code {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 11px;
+  background: transparent;
+  padding: 0;
+}
+
+/* ─── 中栏：分组头 + 滚动区 ───────────────────────────────────────────────── */
+.cpm-settings-modal-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cpm-settings-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 24px 12px;
+  border-bottom: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  flex: none;
+  min-width: 0;
+}
+
+.cpm-settings-modal-head-icon {
+  display: inline-flex;
+  font-size: 18px;
+  color: var(--cpm-pal-accent, #d97757);
+  flex: none;
+}
+
+.cpm-settings-modal-head-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+.cpm-settings-modal-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 28px;
+}
+
+.cpm-settings-modal-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+/* ─── 右栏：解释面板（SettingsHelpPanel；二级弹窗右栏同用）──────────────────────────
+   定宽、撑满所在栏的整个高度（底色与分隔线始终到底），说明过长在面板内部滚动：悬停换说明只换字，面板与弹窗都不伸缩。 */
+.cpm-settings-help {
+  width: 300px;
+  flex: none;
+  align-self: stretch;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 20px 24px;
+  border-left: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  background: var(--cpm-surface-subtle, var(--cpm-pal-surface-subtle, #f0eee6));
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+  min-width: 0;
+}
+
+.cpm-settings-help-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  margin-bottom: 10px;
+}
+
+.cpm-settings-help-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+  overflow-wrap: anywhere;
+}
+
+.cpm-settings-help-text,
+.cpm-settings-help-idle {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.cpm-settings-help-idle {
+  opacity: 0.85;
+}
+
+.cpm-settings-help-meta {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cpm-settings-help-meta-row {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  min-width: 0;
+}
+
+.cpm-settings-help-meta-row dt {
+  flex: none;
+  width: 52px;
+  opacity: 0.8;
+}
+
+.cpm-settings-help-meta-row dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .cpm-settings-help {
+    display: none;
+  }
+}
+
+/* ─── 分组内的 namespace 组（NamespaceGroupPane）：标题行是一条 SettingRow（名称 + 测试连接 + 高级设置 ›） ───── */
+.cpm-settings-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.cpm-settings-group + .cpm-settings-group {
+  border-top: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  padding-top: 16px;
+}
+
+.cpm-row.cpm-settings-group-head {
+  min-height: 28px;
+  padding: 0 10px;
+  margin-bottom: 4px;
+}
+
+.cpm-row.cpm-settings-group-head:hover,
+.cpm-row.cpm-settings-group-head:focus-within {
+  background: transparent;
+}
+
+.cpm-settings-group-head .cpm-row-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cpm-settings-group-head .cpm-row-ctl {
+  gap: 10px;
+}
+
+/* ─── 块（PaneBlock：外观两块 / 诊断四块）：标题行悬停发布块说明 ─────────────── */
+.cpm-settings-block {
+  min-width: 0;
+}
+
+.cpm-settings-block + .cpm-settings-block,
+.cpm-settings-groups + .cpm-settings-block {
+  border-top: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  padding-top: 16px;
+}
+
+.cpm-settings-block-head {
+  margin: 0 0 4px;
+  padding: 0 10px;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+}
+
+.cpm-settings-block-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+/* ─── 分组顶部的指引行（GuideRow：数据与隐私 → 记忆页、开发者 → 就绪中心） ───── */
+.cpm-settings-guide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  background: var(--cpm-surface-subtle, var(--cpm-pal-surface-subtle, #f0eee6));
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+  min-width: 0;
+}
+
+.cpm-settings-guide-icon {
+  color: var(--cpm-pal-accent, #d97757);
+  flex: none;
+}
+
+.cpm-settings-guide-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cpm-settings-guide-link.ant-btn {
+  padding: 0;
+  height: auto;
+  font-size: 12.5px;
+}
+
+/* 指引行里的站内链接（react-router Link，如数据与隐私「记忆参数在记忆页」）：与上面的 link 按钮同色同号 */
+a.cpm-settings-guide-link {
+  flex: none;
+  font-size: 12.5px;
+  white-space: nowrap;
+  color: var(--cpm-pal-accent, #d97757);
+  text-decoration: none;
+}
+
+a.cpm-settings-guide-link:hover,
+a.cpm-settings-guide-link:focus-visible {
+  color: rgb(var(--cpm-pal-accent-hover-rgb, 193, 95, 60));
+}
+
+/* 放在块（PaneBlock）里的指引行：与块标题、下方设置行拉开间距 */
+.cpm-settings-block-guide {
+  margin: 2px 0 10px;
+}
+
+/* ─── 开发者组：观测页链接行（SettingRow，整行可点） ───────────────────────── */
+.cpm-settings-observe-icon {
+  display: inline-flex;
+  width: 18px;
+  justify-content: center;
+  font-size: 15px;
+  margin-right: 8px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+  flex: none;
+  vertical-align: -2px;
+}
+
+.cpm-settings-observe-chevron {
+  font-size: 10px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+/* ─── 关于组追加的行（卡片里一列 SettingRow） ──────────────────────────────── */
+.cpm-settings-about-extras {
+  background: var(--cpm-bg-container, var(--cpm-pal-bg-container, #faf9f5));
+  border: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  border-radius: 14px;
+  padding: 6px 8px;
+}
+
+/* ─── 深链定位的闪烁高亮（块） ─────────────────────────────────────────── */
+.cpm-settings-flash {
+  box-shadow: 0 0 0 2px var(--cpm-pal-accent, #d97757) !important;
+  border-radius: 14px;
+  transition: box-shadow 0.4s ease;
+}
+
+/* ─── 玻璃主题：左右两栏用半透明浮层而不是实色 ──────────────────────────── */
+html[data-cpm-theme='glass'] .cpm-settings-modal-nav,
+html[data-cpm-theme='glass'] .cpm-settings-help {
+  background: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.04);
+}
+
+/* ─── 独立观测页（/diagnostics/<page>）──────────────────────────────────────
+   PageFrame 已给了本地化标题与说明；pages/dev/* 自带的 PageHeader（根 div › 头部 flex div › 第一个 div 装 h4 标题 + 说明）
+   只隐藏标题块，右侧动作区（演练模式等）保留。 */
+.cpm-diagnostics-page .cpm-settings-diagnostics > div > div:first-child > div:first-child > h4.ant-typography,
+.cpm-diagnostics-page .cpm-settings-diagnostics > div > div:first-child > div:first-child > h4.ant-typography + .ant-typography {
+  display: none;
+}
+
+.cpm-diagnostics-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-diagnostics-back:hover {
+  color: var(--cpm-pal-accent, #d97757);
+}

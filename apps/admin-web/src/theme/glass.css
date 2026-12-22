@@ -1,0 +1,520 @@
+/* =============================================================================
+ * 液态玻璃主题（只在 <html data-cpm-theme="glass"> 下生效；标准界面一条都不匹配，逐像素不变）。
+ * 由 theme/appearance.ts 写属性：data-cpm-theme / data-cpm-material(native|css) / data-cpm-refraction(on|off)。
+ *
+ * 资源纪律（backdrop-filter 很吃 GPU，每一层在其下方内容变化时都要重算）：
+ * - 模糊只给浮层：侧栏、对话页语音栏、会话舱（条 + 展开浮窗 + 授权/提问卡）、antd 弹窗/抽屉/下拉/气泡/
+ *   通知/全局提示；同屏常驻 ≤ 3 层，浮层打开时临时 +1~2。滚动区里的卡片只用半透明填充（本就叠在同一张背景上），
+ *   不层层叠 blur；对话页右栏是静态面板，也只用半透明。
+ * - 背景层 position:fixed、静态：不随滚动重绘；默认没有任何持续动画（持续动画会让所有 backdrop 层每帧重算）；
+ *   交互动画（按压回弹、高光跟随指针、分段指示器滑动）只在交互时发生；prefers-reduced-motion 时全部关掉。
+ * - 原生材质（data-cpm-material=native）下 html/body 透明，系统玻璃从窗口背后透出；侧栏背后只有均匀暖雾，
+ *   页内再模糊没有可糊的东西，所以侧栏在 native 下不再 backdrop-filter（浮在内容上的浮层照旧）。
+ * - -webkit-backdrop-filter 前缀一律写死数值（WebKit 不解析前缀声明里的 CSS 变量）。
+ *
+ * WebKit（WKWebView / Safari）与 Firefox 不支持 backdrop-filter: url(#svg)，且 @supports 会误报，
+ * 所以边缘折射只在 data-cpm-refraction=on（appearance.ts 按 UA 判定 Chromium）时启用，其余退化为「毛玻璃 + 高光」。
+ *
+ * 对比度（WCAG AA 正文 ≥ 4.5:1）：次要文字玻璃下改用 #5E5A4F——落在最暗处（陶土光斑中心 ≈ #E9CABB，
+ * 其上再叠 60% 暖白玻璃）仍 ≥ 5:1；主文字 #29261B ≥ 11:1。实测值见交付汇报。
+ *
+ * 配色：颜色一律读 --cpm-pal-*（theme/palettes.ts；首帧脚本写在 :root，两档都有），写法
+ * rgba(var(--cpm-pal-<键>-rgb, 原 r, g, b), 原 alpha) / var(--cpm-pal-<键>, 原值)——兜底 = 原值（陶土），陶土方案下逐字等价。
+ * 换色口径与演示台改写规则相同：暖墨（41,38,27）在阴影 / 滤镜 / 遮罩里 → shadow（暗色方案为黑），其余 → 主文字；
+ * 白色只换「白色半透明面」（background*，高光材质除外）→ surface-hi，描边 / 内高光留白；
+ * 环境光四团 → ambient-1..4（palettes.css 按方案写，第一团缺省跟强调色）；状态色浅底 → tint-*（只在暗色方案有值）。
+ * ============================================================================= */
+
+/* ─── 1. 变量：tokens.ts 的 var(--cpm-*) 在这里换值 ─────────────────────────── */
+[data-cpm-theme='glass'] {
+  --cpm-page-bg: transparent;
+  --cpm-bg-layout: transparent;
+  --cpm-bg-container: var(--cpm-pal-glass-fill, rgba(255, 253, 248, 0.56));
+  --cpm-text-primary: var(--cpm-pal-text-primary, #29261b);
+  --cpm-text-secondary: var(--cpm-pal-glass-text-secondary, #5e5a4f);
+  --cpm-border-subtle: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.09);
+  --cpm-surface-subtle: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.05);
+  --cpm-accent-soft-bg: rgba(var(--cpm-pal-accent-rgb, 217, 119, 87), 0.15);
+  --cpm-sidebar-line: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.1);
+  color-scheme: var(--cpm-pal-color-scheme, light);
+}
+
+/* ─── 2. 背景：CSS 环境光（css）/ 原生材质上的暖雾（native） ─────────────────── */
+html[data-cpm-theme='glass'] {
+  background: var(--cpm-pal-glass-base, #efebe2);
+}
+html[data-cpm-theme='glass'][data-cpm-material='native'] {
+  background: transparent;
+}
+[data-cpm-theme='glass'] body::before,
+[data-cpm-theme='glass'] body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transition:
+    opacity 0.3s ease,
+    visibility 0s linear 0.3s;
+}
+/* 暖色环境光：基底 #EFEBE2 + 四团大半径柔光（陶土 / 沙 / 鼠尾草 / 天青），固定、静态 */
+[data-cpm-theme='glass'] body::before {
+  background:
+    radial-gradient(52vmax 44vmax at 4% 6%, rgba(var(--cpm-pal-ambient-1-rgb, var(--cpm-pal-accent-rgb, 217, 119, 87)), 0.28), rgba(var(--cpm-pal-ambient-1-rgb, var(--cpm-pal-accent-rgb, 217, 119, 87)), 0) 70%),
+    radial-gradient(48vmax 40vmax at 96% 0%, rgba(var(--cpm-pal-ambient-2-rgb, 233, 196, 142), 0.3), rgba(var(--cpm-pal-ambient-2-rgb, 233, 196, 142), 0) 70%),
+    radial-gradient(46vmax 42vmax at 100% 100%, rgba(var(--cpm-pal-ambient-3-rgb, 126, 160, 142), 0.18), rgba(var(--cpm-pal-ambient-3-rgb, 126, 160, 142), 0) 70%),
+    radial-gradient(50vmax 40vmax at 30% 104%, rgba(var(--cpm-pal-ambient-4-rgb, 144, 181, 207), 0.18), rgba(var(--cpm-pal-ambient-4-rgb, 144, 181, 207), 0) 70%),
+    var(--cpm-pal-glass-base, #efebe2);
+}
+/* 原生材质：一层固定暖雾（任何壁纸下都保住文字对比度） */
+[data-cpm-theme='glass'] body::after {
+  background: rgba(var(--cpm-pal-bg-layout-rgb, 245, 244, 239), 0.34);
+  opacity: 0;
+  visibility: hidden;
+}
+[data-cpm-theme='glass'][data-cpm-material='native'] body::before {
+  opacity: 0;
+  visibility: hidden;
+}
+[data-cpm-theme='glass'][data-cpm-material='native'] body::after {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.3s ease,
+    visibility 0s;
+}
+
+/* overlay 标题栏（原生材质生效时壳把标题栏换成 overlay，原生标题栏不再接鼠标）：顶部让出区域是整条拖动条
+   ——硬依赖，没有它窗口拖不动。高于弹窗/抽屉（1000~1070），低于全局提示/通知（2010/2050） */
+.cpm-titlebar-drag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--cpm-titlebar-inset, 0px);
+  z-index: 2000;
+}
+/* 贴顶的抽屉从让出区下沿开始（否则关闭钮落在拖动条下面点不到）；浏览器/标准界面里该变量为 0px，与原样一致。
+   html 前缀抬一档优先级（antd 的 :where() 规则同优先级、且运行时后插入） */
+html .ant-drawer-right > .ant-drawer-content-wrapper,
+html .ant-drawer-left > .ant-drawer-content-wrapper {
+  top: var(--cpm-titlebar-inset, 0px);
+}
+
+/* ─── 3. 玻璃面：常驻浮层（侧栏 / 语音栏 / 会话舱 / 授权卡） ────────────────── */
+[data-cpm-theme='glass'] .cpm-glass-sidebar,
+[data-cpm-theme='glass'] .cpm-voicebar,
+[data-cpm-theme='glass'] .cpm-dock-bar,
+[data-cpm-theme='glass'] .cpm-dock-panel,
+[data-cpm-theme='glass'] .cpm-prompt-card.is-floating {
+  position: relative;
+  background-color: rgba(var(--cpm-pal-bg-container-rgb, 250, 249, 245), 0.6) !important;
+  background-image: linear-gradient(180deg, rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.34), rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0) 38%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.5) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.07),
+    0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.05),
+    0 12px 40px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.1) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+}
+/* 亮边：左上亮 → 右下暗（渐变描边 + mask 挖空，只描 1px） */
+[data-cpm-theme='glass'] .cpm-glass-sidebar::before,
+[data-cpm-theme='glass'] .cpm-voicebar::before,
+[data-cpm-theme='glass'] .cpm-dock-bar::before,
+[data-cpm-theme='glass'] .cpm-dock-panel::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(145deg, rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.85), rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.2) 38%, rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.12) 62%, rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.45));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+/* 原生材质：侧栏背后只有均匀暖雾（系统玻璃已经在窗口背后模糊过壁纸），页内再糊一次没有可糊的东西——省掉这一层。
+   语音栏不省：活动流会从它下面滚过去 */
+[data-cpm-theme='glass'][data-cpm-material='native'] .cpm-glass-sidebar {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: rgba(var(--cpm-pal-bg-container-rgb, 250, 249, 245), 0.42) !important;
+}
+
+/* ─── 4. 外壳：浮动玻璃侧栏 + 透明主区 ─────────────────────────────────────── */
+[data-cpm-theme='glass'] .cpm-glass-sidebar {
+  margin: 10px 0 10px 10px;
+  border-radius: 18px;
+}
+[data-cpm-theme='glass'] .cpm-shell-main {
+  background: transparent !important;
+}
+[data-cpm-theme='glass'] .cpm-side-row.is-active,
+[data-cpm-theme='glass'] .cpm-side-nav.active {
+  background: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.62) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.08),
+    0 1px 3px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+[data-cpm-theme='glass'] .cpm-side-nav:not(.active):hover,
+[data-cpm-theme='glass'] .cpm-side-row:not(.is-active):hover {
+  background: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.32) !important;
+}
+[data-cpm-theme='glass'] .cpm-side-status {
+  background: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.4) !important;
+}
+[data-cpm-theme='glass'] .cpm-side-status.is-warn {
+  background: rgba(var(--cpm-pal-tint-side-warn-rgb, 253, 236, 205), 0.62) !important;
+}
+
+/* ─── 5. 卡片与普通面（滚动区内：半透明填充，不模糊） ───────────────────────── */
+[data-cpm-theme='glass'] .ant-card {
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.06),
+    0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.04),
+    0 6px 20px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.05);
+}
+[data-cpm-theme='glass'] .ant-card .ant-card-head {
+  border-bottom-color: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.07);
+}
+[data-cpm-theme='glass'] .cpm-card {
+  border-color: rgba(255, 255, 255, 0.55) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.06),
+    0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.04),
+    0 6px 20px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.05);
+}
+[data-cpm-theme='glass'] .ant-table-wrapper .ant-table {
+  background: transparent;
+}
+[data-cpm-theme='glass'] .ant-alert {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-cpm-theme='glass'] .ant-alert-warning {
+  background: rgba(var(--cpm-pal-tint-warning-rgb, 255, 243, 214), 0.62);
+  border-color: rgba(225, 180, 90, 0.42);
+}
+[data-cpm-theme='glass'] .ant-alert-info {
+  background: rgba(var(--cpm-pal-accent-soft-bg-rgb, 251, 238, 231), 0.62);
+  border-color: rgba(var(--cpm-pal-accent-rgb, 217, 119, 87), 0.26);
+}
+[data-cpm-theme='glass'] .ant-alert-error {
+  background: rgba(var(--cpm-pal-tint-error-rgb, 254, 232, 232), 0.66);
+}
+[data-cpm-theme='glass'] .ant-alert-success {
+  background: rgba(var(--cpm-pal-tint-success-rgb, 233, 248, 238), 0.66);
+}
+[data-cpm-theme='glass'] .ant-empty-img-default,
+[data-cpm-theme='glass'] .ant-empty-img-simple {
+  opacity: 0.7;
+}
+
+/* 折叠文字的渐隐：玻璃下没有不透明底可渐变到，改用 mask 让文字本身淡出 */
+[data-cpm-theme='glass'] .cpm-fade-cover {
+  display: none;
+}
+[data-cpm-theme='glass'] .cpm-fade-text {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.6em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.6em), transparent);
+}
+
+/* 设置页左栏 / 组内 tab（index.css 的标准色在玻璃下换成半透明） */
+[data-cpm-theme='glass'] .cpm-settings-nav-item {
+  color: var(--cpm-pal-glass-text-secondary, #5e5a4f);
+}
+[data-cpm-theme='glass'] .cpm-settings-nav-item:hover {
+  background: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.38);
+  color: var(--cpm-pal-text-primary, #29261b);
+}
+[data-cpm-theme='glass'] .cpm-settings-tab-item {
+  color: var(--cpm-pal-glass-text-secondary, #5e5a4f);
+  background: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.05);
+}
+[data-cpm-theme='glass'] .cpm-settings-tab-item:hover {
+  background: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.085);
+  color: var(--cpm-pal-text-primary, #29261b);
+}
+[data-cpm-theme='glass'] .cpm-settings-nav-on {
+  background: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.62) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.08),
+    0 1px 3px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+/* ─── 6. 开始页：通道勾选 ────────────────────────────────────────────────── */
+/* 开始按钮在玻璃档是 StartMicButton 的玻璃胶囊（样式在 glass-a2.css 第 10 节）；原来的麦克风泡 .cpm-mic-orb 只在标准档渲染，
+   本文件整份只在玻璃档生效，所以这里不再有麦克风泡 / 辉光的规则 */
+/* 通道勾选：未选中态的边框在玻璃上换成暖墨低不透明度（选中态保留陶土描边） */
+[data-cpm-theme='glass'] .cpm-channel-toggle[aria-pressed='false'] {
+  border-color: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.14) !important;
+}
+[data-cpm-theme='glass'] .cpm-channel-toggle {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.05);
+  transition:
+    transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 0.2s ease;
+}
+[data-cpm-theme='glass'] .cpm-channel-toggle:not(:disabled):active {
+  transform: scale(0.96, 0.93);
+  transition: transform 0.1s ease-out;
+}
+
+/* ─── 7. 对话页：透明主区 + 浮动玻璃语音栏（活动流从栏下穿过） + 半透明右栏 ───── */
+[data-cpm-theme='glass'] .cpm-chat-header {
+  border-bottom-color: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.07) !important;
+}
+[data-cpm-theme='glass'] .cpm-voicebar {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  z-index: 6;
+  border-radius: 18px;
+}
+[data-cpm-theme='glass'] .cpm-activity-fill {
+  padding-bottom: calc(var(--cpm-voicebar-h, 112px) + 30px) !important;
+}
+[data-cpm-theme='glass'] .cpm-chat-aside {
+  margin: 10px 10px 10px 0;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.55) !important;
+  background: rgba(var(--cpm-pal-panel-rgb, 252, 251, 247), 0.46) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.06),
+    0 8px 30px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.07);
+  overflow: hidden;
+}
+[data-cpm-theme='glass'] .cpm-bubble-assistant {
+  background: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.58) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.07),
+    0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+[data-cpm-theme='glass'] .cpm-bubble-user {
+  background: rgba(var(--cpm-pal-accent-tint-rgb, 244, 204, 186), 0.5) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-accent-hover-rgb, 193, 95, 60), 0.12),
+    0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+[data-cpm-theme='glass'] .cpm-task-card {
+  background: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.46) !important;
+  border-color: rgba(255, 255, 255, 0.6) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.07),
+    0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.04);
+}
+[data-cpm-theme='glass'] .cpm-seg-btn[aria-pressed='true'] {
+  background: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.7) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.08),
+    0 1px 3px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.08);
+}
+
+/* ─── 8. 会话舱 + 授权/提问卡 ─────────────────────────────────────────────── */
+[data-cpm-theme='glass'] .cpm-dock-bar {
+  border-radius: 18px;
+}
+[data-cpm-theme='glass'] .cpm-dock-panel {
+  border-radius: 16px;
+}
+[data-cpm-theme='glass'] .cpm-dock-dot {
+  border-color: rgba(255, 255, 255, 0.85) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.14),
+    0 4px 14px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.22) !important;
+}
+[data-cpm-theme='glass'] .cpm-prompt-card.is-floating {
+  border-radius: 16px;
+}
+[data-cpm-theme='glass'] .cpm-prompt-card.is-floating.cpm-prompt-auth {
+  background-color: rgba(var(--cpm-pal-tint-auth-rgb, 255, 248, 230), 0.68) !important;
+}
+[data-cpm-theme='glass'] .cpm-prompt-card.is-floating.cpm-prompt-ask {
+  background-color: rgba(var(--cpm-pal-tint-ask-rgb, 240, 246, 251), 0.68) !important;
+}
+[data-cpm-theme='glass'] .cpm-prompt-card:not(.is-floating) {
+  background: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.42) !important;
+}
+/* 弹卡指向箭头：半透明玻璃卡配实心箭头会像贴上去的补丁，玻璃下去掉（卡与舱的上下关系已由间距表达） */
+[data-cpm-theme='glass'] .cpm-prompt-arrow {
+  display: none;
+}
+/* 玻璃层内部不留常驻动画（否则整层 backdrop 每帧重算）：录音脉冲定格为静态光圈（标准档的扩散环 ::after 不生成），
+   心跳灯不跳，处理中图标不转。红点 / 心跳灯按组件上的类名钩子认（SessionDock 的 DOCK_MOTION_CSS）。
+   光圈色 = 红点底色的 16%：红点把自己的底色写在 --cpm-rec-dot 上（RecordingBadge），这里不写色值——暗色方案的红点本身亮一档，
+   光圈跟着亮；静音（.is-muted 灰点）不出光圈。用 box-shadow（不用 ::after 叠一层）：浅色方案与改之前逐像素一致 */
+[data-cpm-theme='glass'] .cpm-dock-bar .cpm-dock-rec-dot {
+  animation: none !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cpm-rec-dot, transparent) 16%, transparent);
+}
+[data-cpm-theme='glass'] .cpm-dock-bar .cpm-dock-rec-dot.is-muted {
+  box-shadow: none;
+}
+[data-cpm-theme='glass'] .cpm-dock-bar .cpm-dock-rec-dot::after {
+  content: none;
+  animation: none !important;
+}
+[data-cpm-theme='glass'] .cpm-dock-bar .cpm-dock-heartbeat {
+  animation: none !important;
+}
+[data-cpm-theme='glass'] .cpm-dock-bar .anticon-spin,
+[data-cpm-theme='glass'] .cpm-dock-panel .anticon-spin,
+[data-cpm-theme='glass'] .cpm-prompt-card .anticon-spin {
+  animation: none !important;
+}
+[data-cpm-theme='glass'] .cpm-dock-float {
+  filter: none !important;
+}
+
+/* ─── 9. antd 控件：玻璃按钮（高光跟随指针 + 按压果冻回弹） ─────────────────── */
+[data-cpm-theme='glass'] .ant-btn {
+  transition:
+    transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+[data-cpm-theme='glass'] .ant-btn-variant-outlined,
+[data-cpm-theme='glass'] .ant-btn-variant-dashed {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.05);
+}
+[data-cpm-theme='glass'] .ant-btn-variant-solid.ant-btn-color-primary:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 8px rgba(var(--cpm-pal-accent-hover-rgb, 193, 95, 60), 0.28);
+}
+[data-cpm-theme='glass'] .ant-btn:not(:disabled):not(.ant-btn-variant-link):not(.ant-btn-variant-text):hover {
+  background-image: radial-gradient(circle at var(--mx, 50%) var(--my, 0%), rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.42), rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0) 68%);
+}
+[data-cpm-theme='glass'] .ant-btn:not(:disabled):active {
+  transform: scale(0.965, 0.93);
+  transition:
+    transform 0.1s ease-out,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+[data-cpm-theme='glass'] .ant-switch {
+  box-shadow: inset 0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.12);
+}
+[data-cpm-theme='glass'] .ant-input-outlined,
+[data-cpm-theme='glass'] .ant-input-number-outlined,
+[data-cpm-theme='glass'] .ant-select-outlined .ant-select-selector,
+[data-cpm-theme='glass'] .ant-input-affix-wrapper {
+  box-shadow: inset 0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.05);
+}
+/* Segmented / Tabs：指示器是一块小玻璃，切换时平滑滑动（antd 自带位移动画，这里只换质感与曲线） */
+[data-cpm-theme='glass'] .ant-segmented .ant-segmented-thumb,
+[data-cpm-theme='glass'] .ant-segmented .ant-segmented-item-selected {
+  box-shadow:
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.08),
+    0 1px 3px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+[data-cpm-theme='glass'] .ant-segmented .ant-segmented-thumb {
+  transition:
+    transform 0.34s cubic-bezier(0.34, 1.3, 0.64, 1),
+    width 0.34s cubic-bezier(0.34, 1.3, 0.64, 1) !important;
+}
+[data-cpm-theme='glass'] .ant-tabs-ink-bar {
+  transition:
+    left 0.34s cubic-bezier(0.34, 1.3, 0.64, 1),
+    width 0.34s cubic-bezier(0.34, 1.3, 0.64, 1),
+    transform 0.34s cubic-bezier(0.34, 1.3, 0.64, 1) !important;
+}
+
+/* ─── 10. antd 浮层统一玻璃化 ─────────────────────────────────────────────── */
+[data-cpm-theme='glass'] .ant-modal .ant-modal-content,
+[data-cpm-theme='glass'] .ant-drawer .ant-drawer-content,
+[data-cpm-theme='glass'] .ant-dropdown .ant-dropdown-menu,
+[data-cpm-theme='glass'] .ant-select-dropdown,
+[data-cpm-theme='glass'] .ant-popover .ant-popover-inner,
+[data-cpm-theme='glass'] .ant-picker-dropdown .ant-picker-panel-container,
+[data-cpm-theme='glass'] .ant-notification .ant-notification-notice,
+[data-cpm-theme='glass'] .ant-message .ant-message-notice-content {
+  background-color: rgba(var(--cpm-pal-glass-fill-elevated-rgb, 251, 250, 246), 0.72);
+  background-image: linear-gradient(180deg, rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.38), rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0) 42%);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 0 0 0.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.08),
+    0 2px 6px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.05),
+    0 18px 48px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.14);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+}
+[data-cpm-theme='glass'] .ant-drawer .ant-drawer-content {
+  border-width: 0 0 0 1px;
+  border-radius: 18px 0 0 18px;
+}
+[data-cpm-theme='glass'] .ant-drawer-right > .ant-drawer-content-wrapper {
+  box-shadow: none;
+}
+[data-cpm-theme='glass'] .ant-drawer .ant-drawer-header {
+  border-bottom-color: rgba(var(--cpm-pal-text-primary-rgb, 41, 38, 27), 0.07);
+}
+/* 遮罩只着色、不模糊（被遮住的内容无需再糊一层；弹窗本体已经是玻璃） */
+[data-cpm-theme='glass'] .ant-modal-mask,
+[data-cpm-theme='glass'] .ant-drawer-mask {
+  background-color: rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.2);
+}
+/* 气泡箭头：与半透明玻璃同色（不模糊，面积小看不出差） */
+[data-cpm-theme='glass'] .ant-popover .ant-popover-arrow::before {
+  background: rgba(var(--cpm-pal-glass-fill-elevated-rgb, 251, 250, 246), 0.9);
+}
+/* Tooltip：烟色深玻璃，白字（任何背景都读得清） */
+[data-cpm-theme='glass'] .ant-tooltip .ant-tooltip-inner {
+  background-color: rgba(var(--cpm-pal-smoke-rgb, 38, 36, 30), 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 20px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.18);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+}
+[data-cpm-theme='glass'] .ant-tooltip .ant-tooltip-arrow::before {
+  background: rgba(var(--cpm-pal-smoke-rgb, 38, 36, 30), 0.84);
+}
+[data-cpm-theme='glass'] .ant-dropdown-menu-item:hover,
+[data-cpm-theme='glass'] .ant-select-item-option-active:not(.ant-select-item-option-disabled) {
+  background-color: rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.55);
+}
+[data-cpm-theme='glass'] .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+  background-color: rgba(var(--cpm-pal-accent-rgb, 217, 119, 87), 0.14);
+}
+
+/* ─── 11. 边缘折射（仅 Chromium：data-cpm-refraction=on；滤镜由 GlassLayer 按元素尺寸生成） ─── */
+/* 滤镜自带「中间磨砂 + 边缘折射 + 色散」，这里只补饱和度 */
+[data-cpm-refraction='on'] [data-cpm-refract] {
+  backdrop-filter: var(--cpm-refract-filter) saturate(175%);
+}
+
+/* ─── 12. 系统偏好：减少动态效果 ─────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  [data-cpm-theme='glass'] *,
+  [data-cpm-theme='glass'] *::before,
+  [data-cpm-theme='glass'] *::after {
+    transition-duration: 0.01ms !important;
+  }
+  [data-cpm-theme='glass'] .ant-btn:active,
+  [data-cpm-theme='glass'] .cpm-channel-toggle:active {
+    transform: none !important;
+  }
+}

@@ -1,0 +1,1784 @@
+/* =============================================================================
+ * 液态玻璃 · 定稿方案 A2「克制 · 玻璃按钮」——只在 <html data-cpm-theme="glass"> 下生效；标准界面一条都不匹配，逐像素不变。
+ *
+ * 用户拍板的组合（docs/liquid-glass-demo/PRODUCTIZE.md）：A 的布局 + 侧栏去框 + iOS 26 / macOS 26 式玻璃按钮（透镜 + 随指针光反射），
+ *   按钮玻璃 = 通透（clear），着色主按钮 = 描边（outline），开始按钮 = 玻璃胶囊 · 通透光环（halo）。这些是定稿设计，不做成用户选项；
+ *   用户能选的只有「液态玻璃开关」（appearance.theme）和「配色」（appearance.palette → theme/palettes.css）。
+ *
+ * 来历：演示台 variants/a2-glass.css（全部）+ a2-buttons.css（outline 部分）+ a2-mic.css（capsule + halo 部分）合并而来。
+ *   演示台的子选项开关（<html> 上的 demo 属性）全部去掉：通透档数值定死、着色按钮一律 outline、胶囊一律 halo；regular 档、solid / soft 按钮、
+ *   其余胶囊样式与 composer / aurora / orb 形态不进产品。配方变量沿用演示台的 --a2g-* / --a2c-* / --a2b-* / --a2-* 命名
+ *   （A2 = 定稿方案代号，与演示台逐项对得上，方便回溯）；配色读 --cpm-pal-*（theme/palettes.ts 在首帧写到 <html>），全部带陶土回退值。
+ *
+ * 层叠：glass.css（方案 A）→ 本文件 → palettes.css（theme/GlassLayer.tsx 按这个顺序 import）。每条选择器以 html[data-cpm-theme='glass']
+ *   开头，比 glass.css 的 [data-cpm-theme='glass'] 前缀多一个类型选择器，同类数时稳赢；要压过内联样式 / antd 高优先级状态 /
+ *   glass.css 的 !important 时才写 !important。:not(#a2b) / :not(#a2-native) / :not(#a2b-native) 只为抬优先级（页面上没有这些 id）。
+ *   @property 是全局注册，本身不画任何东西。
+ *
+ * 选择器只认类名与语义属性（aria-pressed / aria-current / role / :disabled），不认文案和内联样式（界面是六语的，配色会改内联色值）；
+ *   组件上缺的钩子补成了类名：.cpm-side-group-label / .cpm-side-search / .cpm-side-logo / .cpm-side-badge /
+ *   .cpm-glass-sidebar.is-resizing / .cpm-btn-accent / .cpm-video-window / .cpm-channel-check / .cpm-channel-hint / .cpm-mic-* 等（见各节）。
+ *
+ * 开销：静态背景上的按钮不开 backdrop-filter（体色 + 边缘结构就是玻璃观感，0 个背景滤镜层）；Chromium 下只有指针下那一个控件临时挂透镜
+ *   （theme/glassInteractions.ts 按实际尺寸生成、按尺寸缓存）；空闲零动画（只有交互过渡；开始按钮「正在连接」那一两秒的声波起伏除外）。
+ *   macOS 26 WKWebView 开了系统外观时（第 13 节 @supports）玻璃控件预热一层 opacity 0 的原生 Liquid Glass，交互时淡入；
+ *   常驻可见的原生层只有侧栏「新会话」1 个。
+ * ============================================================================= */
+
+/* ─── 0. 注册属性：光斑位置 / 强度 / 按压光半径与强度能过渡（离开后缓回默认光位；按下光铺开） ─────────────── */
+@property --a2-lx {
+  syntax: '<length-percentage>';
+  inherits: true;
+  initial-value: 50%;
+}
+@property --a2-ly {
+  syntax: '<length-percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+@property --a2-li {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+@property --a2-pr {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+@property --a2-ro {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+/* 原生分支（第 11 节）的交叉淡化：CSS 模拟层强度（1 = 显示模拟，0 = 交给原生材质） */
+@property --a2-sim {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+/* ─── 1. 玻璃配方（通透 Clear 档，定稿：约 10% 白、σ≈2px；上下沿 1pt 白 .35–.45、侧沿 .2，字加一点白晕）─────────────
+   层号对应 SPEC §2.0：① 外暗边环 ② 上沿亮线 ③ 上部内侧 ④ 中部填充 ⑤ 下部焦散 ⑥ 两侧内暗带 ⑦ 投影 ⑧ 前景 */
+html[data-cpm-theme='glass'] {
+  /* ④ 材质：中性近白雾（玻璃本身无色，取色于背后；不要暖白）。静态背景上不模糊 */
+  --a2g-fill: rgba(255, 255, 255, 0.1);
+  --a2g-fill-hover: rgba(255, 255, 255, 0.18);
+  --a2g-fill-press: rgba(255, 255, 255, 0.28);
+  /* 下凹玻璃（输入框 / 搜索栏）：暖墨低不透明度 */
+  --a2g-fill-sunken: rgba(41, 38, 27, 0.035);
+  /* ②⑤ 体内光：上沿 .3 → 16% 处淡出 → 中部通透 → 下 16% 亮回 .34（上下对称的结构，不是斜向描边） */
+  --a2g-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0) 16%, rgba(255, 255, 255, 0) 84%, rgba(255, 255, 255, 0.34) 100%);
+  /* ⑤ 焦散：光从上沿进、在下沿内侧汇聚（再叠一层椭圆，下沿中段更亮） */
+  --a2g-caustic: radial-gradient(ellipse 62% 46% at 50% 108%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 72%);
+  /* 边缘高光环（::before 1px，mask 挖空）：静止只剩上下两道很淡的亮沿；悬停时近指针那段增强（见第 3b 节） */
+  --a2g-rim: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.45));
+  --a2g-rim-width: 1px;
+  /* ② 上沿 1pt 白 .42、⑤ 下沿最外亮线 .36、两侧 1px 白 .2（通透档没有内暗带） */
+  --a2g-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(255, 255, 255, 0.36), inset 1px 0 0 rgba(255, 255, 255, 0.2), inset -1px 0 0 rgba(255, 255, 255, 0.2);
+  /* ① 外暗边环（0.5px · .1） */
+  --a2g-edge: 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+  /* 悬停：暗边环加深一点（亮弧和暗环一起才看得出「水滴」的边） */
+  --a2g-edge-hover: 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  /* ⑦ 投影：小控件极淡、只在下方 */
+  --a2g-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+  --a2g-shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.035);
+  /* 指针光（SPEC §1.4 / §6.4）：跟随指针的柔和镜面高光 + 近指针的边缘高光 + 对侧焦散亮斑；强度乘 --a2-li（悬停 1、离开缓回 0）。
+     --a2g-spec / --a2g-caustic-hot 是空格分隔的 rgb 三元组：rgb(var(--a2g-spec) / α) */
+  --a2g-spec: 255 255 255;
+  --a2g-spec-alpha: 0.8;
+  --a2g-spec-size: 46px;
+  --a2g-rim-hot-size: 46px;
+  --a2g-caustic-hot: 255 250 242;
+  --a2g-caustic-alpha: 0.62;
+  /* 按下：从指针位置铺开的光（约 0.35s，ease-out），控件同时提亮 ~6% */
+  --a2g-ripple-alpha: 0.3;
+  --a2g-ripple-size: 170px;
+  /* 满色主色：开关打开态、选中的通道勾选圆（通透档 ~64%，背景透得出来）与其上的字色 */
+  --a2g-tint-fill: rgba(196, 72, 32, 0.64);
+  --a2g-tint-ink: #fff;
+  /* 浅着色（选中的通道胶囊：多个控件同时选中，不能都上满色——HIG「Refrain from adding color to the background of multiple controls」） */
+  --a2g-tint-soft: rgba(217, 119, 87, 0.15);
+  --a2g-tint-soft-hover: rgba(217, 119, 87, 0.27);
+  --a2g-tint-soft-edge: 0 0 0 0.5px rgba(160, 70, 40, 0.3);
+  --a2g-accent: #c15f3c;
+  /* 以下为配色方案（palettes.css）按方案改写的量：默认值 = 陶土 */
+  /* 浅着色（选中的通道胶囊）：先垫一层暖白「洗底」再上浅主色；投影带主色；按下更浓 */
+  --a2g-tint-soft-wash: rgba(250, 247, 243, 0.5);
+  --a2g-tint-soft-wash-hover: rgba(252, 250, 247, 0.56);
+  --a2g-tint-soft-wash-press: rgba(255, 253, 250, 0.62);
+  --a2g-tint-soft-glow: rgba(217, 119, 87, 0.14);
+  --a2g-tint-soft-glow-hover: rgba(217, 119, 87, 0.2);
+  --a2g-tint-soft-press: rgba(217, 119, 87, 0.32);
+  /* 勾选圆（满色小圆）的上下沿亮线；浅着色上的强调色小字（「必选」） */
+  --a2g-check-bevel: inset 0 1px 0 rgba(244, 184, 152, 0.9), inset 0 -1px 0 rgba(250, 204, 176, 0.9);
+  --a2g-accent-ink: #9c4526;
+  /* 侧栏拖拽把手、分组分隔线、搜索胶囊悬停；输入框焦点环 */
+  --a2g-grip: rgba(217, 119, 87, 0.55);
+  --a2g-hairline: rgba(41, 38, 27, 0.09);
+  --a2g-fill-sunken-hover: rgba(41, 38, 27, 0.075);
+  --a2g-focus-ring: rgba(217, 119, 87, 0.18);
+  /* 开关：关轨道 / 悬停、开轨道内阴影 / 悬停；按住时透镜里的副本色、暗边环、投影（开 / 关各一套） */
+  --a2g-switch-off: rgba(41, 38, 27, 0.14);
+  --a2g-switch-off-hover: rgba(41, 38, 27, 0.2);
+  --a2g-switch-on-shade: rgba(90, 24, 6, 0.2);
+  --a2g-switch-on-hover: rgba(186, 88, 54, 0.95);
+  --a2g-knob-on-core: rgba(214, 120, 88, 0.66);
+  --a2g-knob-on-rim: rgba(160, 70, 40, 0.45);
+  --a2g-knob-on-shadow: rgba(193, 95, 60, 0.36);
+  --a2g-knob-off-core: rgba(210, 205, 194, 0.5);
+  --a2g-knob-off-rim: rgba(90, 82, 68, 0.3);
+  --a2g-knob-off-shadow: rgba(60, 50, 34, 0.22);
+  /* 禁用字色；弹层里带字按钮的平涂胶囊、容器里的输入框底 */
+  --a2g-disabled-ink: rgba(41, 38, 27, 0.4);
+  --a2g-vib-fill: rgba(41, 38, 27, 0.06);
+  --a2g-vib-input: rgba(41, 38, 27, 0.045);
+  /* 红：危险按钮的字 / 描边色（outline）与「默认 + 危险」按钮的淡红雾 */
+  --a2g-danger-ink: #b42318;
+  --a2g-danger-soft: rgba(185, 28, 28, 0.08);
+  --a2g-danger-soft-hover: rgba(185, 28, 28, 0.14);
+  /* 选中态平涂（macOS 26 侧栏选中 8% 灰 / tab view 选中段 ≈ 10.5% 灰；暖墨色相） */
+  --a2g-select: rgba(41, 38, 27, 0.08);
+  --a2g-select-strong: rgba(41, 38, 27, 0.1);
+  --a2g-select-hover: rgba(41, 38, 27, 0.045);
+  /* 文字 */
+  --a2g-ink: #29261b;
+  --a2g-ink-2: #5e5a4f;
+  /* vibrancy：已在玻璃容器里的按钮（字形 + 淡填充，不再叠玻璃） */
+  --a2g-vib-rest: rgba(41, 38, 27, 0);
+  --a2g-vib-hover: rgba(41, 38, 27, 0.07);
+  --a2g-vib-press: rgba(41, 38, 27, 0.12);
+  /* 动效（SPEC §4）：按下放大（不是缩小）0.14s 快出；松手 0.3s 弹簧、约 1% 下冲；光斑追指针快、离开缓回慢 */
+  --a2g-press-scale: 1.03;
+  --a2g-press-scale-wide: 1.02;
+  --a2g-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --a2g-spring: linear(0, 0.42 14%, 0.82 30%, 1.012 48%, 1.004 64%, 1);
+  --a2g-dur-press: 0.14s;
+  --a2g-dur-release: 0.3s;
+  --a2g-follow: 90ms;
+  --a2g-return: 0.45s;
+  --a2g-text-shadow: 0 0 1px rgba(255, 255, 255, 0.7), 0 0 6px rgba(255, 255, 255, 0.45);
+}
+
+/* 1b. 描边主按钮（outline）的量：只由配色变量派生（--cpm-pal-accent、--a2g-danger-ink；回退 = 陶土）。
+   主色描边 85%；悬停 / 按下时玻璃里透一点主色（7% / 13%）；红：淡彩底 / 80% 描边；指针光与按压光的强度 */
+html[data-cpm-theme='glass'] {
+  --a2b-outline-line: color-mix(in srgb, var(--cpm-pal-accent, #d97757) 85%, transparent);
+  --a2b-outline-wash: color-mix(in srgb, var(--cpm-pal-accent, #d97757) 7%, transparent);
+  --a2b-outline-wash-press: color-mix(in srgb, var(--cpm-pal-accent, #d97757) 13%, transparent);
+  --a2b-danger-soft: color-mix(in srgb, var(--a2g-danger-ink, #b42318) 12%, transparent);
+  --a2b-danger-soft-hover: color-mix(in srgb, var(--a2g-danger-ink, #b42318) 18%, transparent);
+  --a2b-danger-outline-line: color-mix(in srgb, var(--a2g-danger-ink, #b42318) 80%, transparent);
+  --a2b-spec-outline: 0.5;
+  --a2b-outline-fill-hover: var(--a2g-fill-hover, rgba(255, 255, 255, 0.18));
+  --a2b-outline-fill-press: var(--a2g-fill-press, rgba(255, 255, 255, 0.28));
+  --a2b-ripple-outline: 0.26;
+}
+/* 暗色方案：白色高光减弱（暗底上白光发灰发雾），主色透得更浓一点 */
+html[data-cpm-theme='glass'][data-cpm-dark] {
+  --a2b-outline-wash: color-mix(in srgb, var(--cpm-pal-accent, #d97757) 10%, transparent);
+  --a2b-outline-wash-press: color-mix(in srgb, var(--cpm-pal-accent, #d97757) 18%, transparent);
+  --a2b-spec-outline: 0.14;
+  --a2b-outline-fill-hover: var(--a2g-fill, rgba(255, 255, 255, 0.06));
+  --a2b-outline-fill-press: var(--a2g-fill, rgba(255, 255, 255, 0.06));
+  --a2b-ripple-outline: 0.08;
+}
+
+/* 1c. 开始按钮（玻璃胶囊 · 通透光环）的量：玻璃体直接跟家族 --a2g-*（通透档）；颜色只从这里读 --cpm-pal-*（全部带陶土回退）。
+   accent-grad = 光环 / 声波 / 柔光的「颜色」（多彩方案是渐变，其余是纯色——只放在 background 简写最后一层）；ink / ink-2 = 主字 / 次字 */
+html[data-cpm-theme='glass'] {
+  /* 声波字形（5 根圆头竖条）：奇数根 / 偶数根两层（连接中两组反相起伏 = 均衡器） */
+  --a2m-wave-odd: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 18'%3E%3Crect x='.4' y='6' width='2.6' height='6' rx='1.3'/%3E%3Crect x='9.7' width='2.6' height='18' rx='1.3'/%3E%3Crect x='19' y='6.5' width='2.6' height='5' rx='1.3'/%3E%3C/svg%3E");
+  --a2m-wave-even: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 18'%3E%3Crect x='5.1' y='2.5' width='2.6' height='13' rx='1.3'/%3E%3Crect x='14.3' y='3.5' width='2.6' height='11' rx='1.3'/%3E%3C/svg%3E");
+  --a2c-accent-grad: var(--cpm-pal-accent-gradient, var(--cpm-pal-accent, #d97757));
+  --a2c-ink: var(--cpm-pal-text-primary, #29261b);
+  --a2c-ink-2: var(--cpm-pal-glass-text-secondary, #5e5a4f);
+  --a2c-focus: var(--cpm-pal-accent-hover, #c15f3c);
+  --a2c-scheme: light;
+  --a2c-fill: var(--a2g-fill);
+  --a2c-fill-hover: var(--a2g-fill-hover);
+  --a2c-fill-press: var(--a2g-fill-press);
+  --a2c-sheen: var(--a2g-sheen);
+  --a2c-caustic: var(--a2g-caustic);
+  --a2c-edge: var(--a2g-edge);
+  /* ⑦ 投影：开始按钮是页面上最大的一颗玻璃（SPEC：越大越「厚」、投影更深），比小按钮多一层很软的下方暖影 */
+  --a2c-shadow: 0 1px 1.5px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.05), 0 8px 22px -12px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.26);
+  --a2c-shadow-hover: 0 1px 2px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.06), 0 10px 26px -12px rgba(var(--cpm-pal-shadow-rgb, 41, 38, 27), 0.3);
+  --a2c-spec: var(--a2g-spec);
+  --a2c-spec-alpha: var(--a2g-spec-alpha);
+  --a2c-caustic-hot: var(--a2g-caustic-hot);
+  --a2c-caustic-alpha: var(--a2g-caustic-alpha);
+  --a2c-ripple: 255 255 255;
+  --a2c-ripple-alpha: 0.46;
+  --a2c-press-lift: 0.07;
+  --a2c-text-shadow: var(--a2g-text-shadow, none);
+  /* Chromium 透镜里只轻糊一点（通透档 σ≈2px） */
+  --a2c-lens-blur: 2px;
+  /* 光环：环上的「光从上来」（上沿 / 下沿叠白）、环外柔光强度；声波图标压暗一点（浅底上对比度够） */
+  --a2c-ring-top: rgb(255 255 255 / 0.3);
+  --a2c-ring-bottom: rgb(255 255 255 / 0.2);
+  --a2c-ring-alpha: 0.9;
+  --a2c-glow-alpha: 0.5;
+  --a2c-glow-alpha-hover: 0.75;
+  --a2c-wave-shade: rgb(0 0 0 / 0.1);
+  /* 胶囊高度（按钮、原生预热层、光环柔光同一个数；圆角 = 高 / 2 的统一值） */
+  --a2c-h: 54px;
+}
+/* 暗色方案：暗玻璃（约 6% 白雾、上下亮沿 ~.16 白、外暗线比底更暗、投影更深），字 / 光环 / 柔光按暗底提亮 */
+html[data-cpm-theme='glass'][data-cpm-dark] {
+  --a2c-ink: var(--cpm-pal-text-primary, #ece8df);
+  --a2c-ink-2: var(--cpm-pal-glass-text-secondary, #b9b3a6);
+  --a2c-focus: var(--cpm-pal-accent, #e38b6d);
+  --a2c-scheme: dark;
+  --a2c-fill: rgba(255, 255, 255, 0.06);
+  --a2c-fill-hover: rgba(255, 255, 255, 0.08);
+  --a2c-fill-press: rgba(255, 255, 255, 0.095);
+  --a2c-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 16%, rgba(255, 255, 255, 0) 84%, rgba(255, 255, 255, 0.12) 100%);
+  --a2c-caustic: radial-gradient(ellipse 62% 46% at 50% 108%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 72%);
+  --a2c-edge: 0 0 0 0.5px rgba(0, 0, 0, 0.6);
+  --a2c-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 10px 26px -12px rgba(0, 0, 0, 0.6);
+  --a2c-shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.36), 0 12px 30px -12px rgba(0, 0, 0, 0.66);
+  --a2c-spec: 255 255 255;
+  --a2c-spec-alpha: 0.2;
+  --a2c-caustic-hot: 255 255 255;
+  --a2c-caustic-alpha: 0.1;
+  --a2c-ripple-alpha: 0.08;
+  --a2c-press-lift: 0.025;
+  --a2c-text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+  --a2c-ring-top: rgb(255 255 255 / 0.24);
+  --a2c-ring-bottom: rgb(255 255 255 / 0.1);
+  --a2c-ring-alpha: 0.95;
+  --a2c-glow-alpha: 0.6;
+  --a2c-glow-alpha-hover: 0.85;
+  --a2c-wave-shade: rgb(255 255 255 / 0.08);
+}
+/* Mac App（原生材质，浅色方案）：页面透明、背后是系统玻璃（壁纸可深可浅）——胶囊的雾加实一档，深壁纸上字照样读得清 */
+html[data-cpm-theme='glass'][data-cpm-material='native']:not([data-cpm-dark]) {
+  --a2c-fill: rgba(250, 250, 248, 0.5);
+  --a2c-fill-hover: rgba(252, 252, 250, 0.56);
+  --a2c-fill-press: rgba(255, 255, 255, 0.64);
+}
+
+/* ─── 2. 左侧栏去框（浏览器 / Mac 两种环境同一套：内容直接落在窗口背景上） ──────────────────
+   [data-cpm-material] 抬一档，压过 glass.css 原生材质下那条带 !important 的侧栏填充 */
+html[data-cpm-theme='glass'][data-cpm-material] .cpm-glass-sidebar {
+  margin: 0;
+  border: 0 !important;
+  border-radius: 0;
+  background: none !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-cpm-theme='glass'][data-cpm-material] .cpm-glass-sidebar::before {
+  display: none;
+}
+/* 侧栏小字（分组名 .cpm-side-group-label）标准界面用半透明压暗——落到窗口背景上后去掉半透明，保住对比度 */
+html[data-cpm-theme='glass'] .cpm-glass-sidebar .cpm-side-group-label {
+  opacity: 1 !important;
+}
+/* 侧栏次要字（空态提示 / 分组名 / 搜索占位）：去框后直接压在环境光最浓的陶土角上（≈ #E0C7B9），
+   #5E5A4F 只有 ~4.3:1——侧栏范围内加深到 #524D44（≥ 5:1）；Mac 原生材质下再深一档（系统玻璃 + 暖雾比浏览器环境光暗） */
+html[data-cpm-theme='glass'] .cpm-glass-sidebar {
+  --cpm-text-secondary: #524d44;
+}
+html[data-cpm-theme='glass'][data-cpm-material='native'] .cpm-glass-sidebar {
+  --cpm-text-secondary: #4a463d;
+}
+html[data-cpm-theme='glass'] .cpm-glass-sidebar .ant-typography.ant-typography-secondary {
+  color: var(--cpm-text-secondary);
+}
+/* 侧栏导航字一律用主色（macOS 26 侧栏：条目是主标签色，选中只加灰底、文字不变色）——侧栏去框后直接压在窗口背景上，主色字才稳 */
+html[data-cpm-theme='glass'] .cpm-side-nav {
+  color: var(--a2g-ink) !important;
+}
+/* Mac App（原生材质）：侧栏没了自己的玻璃面板，窗口背后只剩系统玻璃 + A 的暖雾——暖雾加厚一档（.34 → .46），深色壁纸下侧栏 / 正文仍读得清 */
+html[data-cpm-theme='glass'][data-cpm-material='native'] body::after {
+  background: rgba(246, 244, 239, 0.46);
+}
+/* 拖拽调宽的把手：常态完全不可见（侧栏和主区之间不画竖线）；悬停 / 拖拽时才显一道 2px 细线 */
+html[data-cpm-theme='glass'] .cpm-glass-sidebar > [role='separator'] {
+  background: transparent !important;
+}
+html[data-cpm-theme='glass'] .cpm-glass-sidebar > [role='separator']::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--a2g-grip);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+html[data-cpm-theme='glass'] .cpm-glass-sidebar > [role='separator']:hover::after,
+html[data-cpm-theme='glass'] .cpm-glass-sidebar.is-resizing > [role='separator']::after {
+  opacity: 1;
+}
+/* 分组分隔线：保留极淡一条，并往里收、两端渐隐（不顶到两侧） */
+html[data-cpm-theme='glass'] .cpm-glass-sidebar > nav {
+  position: relative;
+  border-top-color: transparent !important;
+}
+html[data-cpm-theme='glass'] .cpm-glass-sidebar > nav::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 8px;
+  right: 8px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(41, 38, 27, 0), var(--a2g-hairline) 18%, var(--a2g-hairline) 82%, rgba(41, 38, 27, 0));
+}
+/* 搜索入口：一条下凹的搜索胶囊（macOS 26 侧栏 / 工具栏搜索框：平填充 + 细描边 + 上沿半透明灰） */
+html[data-cpm-theme='glass'] .cpm-glass-sidebar > .cpm-side-search {
+  border-radius: 999px !important;
+  background: var(--a2g-fill-sunken);
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.04),
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.05),
+    0 0.5px 0 rgba(255, 255, 255, 0.7);
+  transition: background-color 0.2s ease;
+}
+html[data-cpm-theme='glass'] .cpm-glass-sidebar > .cpm-side-search:hover {
+  background: var(--a2g-fill-sunken-hover);
+}
+/* 导航项 / 会话行：选中 = macOS 26 侧栏口径——平涂 8% 灰圆角矩形（圆角 ≈ 行高 0.2）、不凸起、无高光无投影；
+   图标着主色、文字不变色。悬停只出更淡的一层（跟指针的淡光斑） */
+html[data-cpm-theme='glass'] .cpm-side-nav,
+html[data-cpm-theme='glass'] .cpm-side-row {
+  position: relative;
+  border-radius: 7px !important;
+  box-shadow: none !important;
+  transition:
+    background-color 0.18s ease,
+    --a2-lx var(--a2g-return) var(--a2g-ease),
+    --a2-ly var(--a2g-return) var(--a2g-ease),
+    --a2-li 0.25s ease;
+}
+html[data-cpm-theme='glass'] .cpm-side-nav.active,
+html[data-cpm-theme='glass'] .cpm-side-row.is-active {
+  background-color: var(--a2g-select) !important;
+  background-image: none !important;
+  /* glass.css 的选中态带 !important 的凸起投影 + 上沿白内高光（优先级 (0,3,0)），上面 (0,2,1) 的 box-shadow:none 压不住——这里 (0,3,1) 再清一次 */
+  box-shadow: none !important;
+}
+html[data-cpm-theme='glass'] .cpm-side-nav.active .anticon {
+  color: var(--a2g-accent);
+}
+html[data-cpm-theme='glass'] .cpm-side-nav:not(.active):hover,
+html[data-cpm-theme='glass'] .cpm-side-row:not(.is-active):hover {
+  background-color: var(--a2g-select-hover) !important;
+  background-image: radial-gradient(var(--a2g-spec-size) circle at var(--a2-lx) var(--a2-ly), rgb(var(--a2g-spec) / calc(0.4 * var(--a2-li))), rgb(var(--a2g-spec) / 0) 70%) !important;
+}
+html[data-cpm-theme='glass'] :is(.cpm-side-nav, .cpm-side-row):hover {
+  --a2-lx: var(--mx, 50%);
+  --a2-ly: var(--my, 0%);
+  --a2-li: 1;
+  transition:
+    background-color 0.18s ease,
+    --a2-lx var(--a2g-follow) linear,
+    --a2-ly var(--a2g-follow) linear,
+    --a2-li 0.15s ease;
+}
+/* 设置页左栏：同一套侧栏选中口径 */
+html[data-cpm-theme='glass'] .cpm-settings-nav-item,
+html[data-cpm-theme='glass'] .cpm-settings-nav-on {
+  border-radius: 7px !important;
+}
+html[data-cpm-theme='glass'] .cpm-settings-nav-on {
+  background: var(--a2g-select) !important;
+  box-shadow: none !important;
+}
+html[data-cpm-theme='glass'] .cpm-settings-nav-item:hover {
+  background: var(--a2g-select-hover) !important;
+}
+/* 侧栏会话列表（components/sidebar：分组头 / 行尾与标题栏的小图标按钮）与收起态图标栏（.cpm-side-rail-btn，36×36）：
+   同一套 macOS 26 侧栏口径——平涂、无投影无高光；悬停 = --a2g-select-hover，选中 = --a2g-select；新会话 = 浅着色（开始页上也不满色：首页只留「开始说话」一个主操作）。
+   标准界面的同名规则在 components/sidebar/sidebar.css；这里的选择器都比那边高一档（html[…] 前缀），不靠加载顺序 */
+html[data-cpm-theme='glass'] .cpm-side-group-head {
+  transition: background-color 0.18s ease;
+}
+html[data-cpm-theme='glass'] .cpm-side-group-head:hover {
+  background: var(--a2g-select-hover);
+}
+html[data-cpm-theme='glass'] .cpm-side-mini-btn {
+  color: var(--a2g-ink-2);
+}
+html[data-cpm-theme='glass'] .cpm-side-mini-btn:hover {
+  background: var(--a2g-select);
+  color: var(--a2g-ink);
+}
+html[data-cpm-theme='glass'] .cpm-side-mini-btn.is-on {
+  background: var(--a2g-tint-soft);
+  color: var(--a2g-accent);
+}
+html[data-cpm-theme='glass'] .cpm-side-mini-btn.is-danger:hover {
+  background: var(--a2g-danger-soft);
+  color: var(--a2g-danger-ink);
+}
+html[data-cpm-theme='glass'] .cpm-side-rail-btn {
+  color: var(--a2g-ink);
+}
+/* 导航入口在收起态同时挂 .cpm-side-nav：上面那条 7px 圆角（!important）换成图标栏的 10px */
+html[data-cpm-theme='glass'] .cpm-side-nav.cpm-side-rail-btn {
+  border-radius: 10px !important;
+}
+html[data-cpm-theme='glass'] .cpm-side-rail-btn:not(.is-active):not(.active):not(.is-accent):hover {
+  background: var(--a2g-select-hover);
+}
+html[data-cpm-theme='glass'] .cpm-side-rail-btn:is(.is-active, .active):not(.is-accent) {
+  background: var(--a2g-select) !important;
+  box-shadow: none !important;
+}
+html[data-cpm-theme='glass'] .cpm-side-rail-btn:is(.is-active, .active):not(.is-accent) .anticon {
+  color: var(--a2g-accent);
+}
+html[data-cpm-theme='glass'] .cpm-side-rail-btn.is-accent {
+  background: var(--a2g-tint-soft);
+  box-shadow: var(--a2g-tint-soft-edge);
+  color: var(--a2g-accent);
+}
+html[data-cpm-theme='glass'] .cpm-side-rail-btn.is-accent:hover {
+  background: var(--a2g-tint-soft-hover);
+}
+html[data-cpm-theme='glass'] .cpm-side-rail-btn.is-accent.is-active {
+  background: var(--pal-grad, var(--a2g-tint-fill));
+  box-shadow: none;
+  /* 标准界面的字色是内联的 ON_ACCENT（暗色方案浅强调色上换深字），玻璃里统一用着色玻璃的字色 */
+  color: var(--a2g-tint-ink) !important;
+}
+/* 角标点 / 脉冲红点：玻璃侧栏没有实底可描边，去掉标准界面那圈侧栏底色的描边 */
+html[data-cpm-theme='glass'] :is(.cpm-side-rail-badge, .cpm-side-rail-live-dot) {
+  box-shadow: none;
+}
+
+/* ─── 3. antd 按钮：玻璃按钮族 ───────────────────────────────────────────────
+   3a. 共形：胶囊（方形图标按钮 = 正圆）；光斑 / 按压光的过渡；悬停不放大；按下放大 1.03 + 弹簧回弹 */
+html[data-cpm-theme='glass'] .ant-btn:not(.ant-btn-compact-item) {
+  border-radius: 999px;
+}
+html[data-cpm-theme='glass'] .ant-btn {
+  isolation: isolate;
+  transition:
+    transform var(--a2g-dur-release) var(--a2g-spring),
+    background-color 0.25s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.25s ease,
+    --a2-lx var(--a2g-return) var(--a2g-ease),
+    --a2-ly var(--a2g-return) var(--a2g-ease),
+    --a2-li 0.25s ease;
+}
+html[data-cpm-theme='glass'] .ant-btn:not(:disabled):not(.ant-btn-disabled):hover {
+  --a2-lx: var(--mx, 50%);
+  --a2-ly: var(--my, 0%);
+  --a2-li: 1;
+  transform: none;
+  transition:
+    transform var(--a2g-dur-release) var(--a2g-spring),
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    --a2-lx var(--a2g-follow) linear,
+    --a2-ly var(--a2g-follow) linear,
+    --a2-li 0.15s ease;
+}
+html[data-cpm-theme='glass'] .ant-btn:not(:disabled):not(.ant-btn-disabled):active {
+  transform: scale(var(--a2g-press-scale));
+  transition:
+    transform var(--a2g-dur-press) var(--a2g-ease),
+    background-color 0.08s ease-out,
+    border-color 0.08s ease-out,
+    color 0.08s ease-out,
+    box-shadow 0.08s ease-out,
+    --a2-lx var(--a2g-follow) linear,
+    --a2-ly var(--a2g-follow) linear,
+    --a2-li 0.15s ease;
+}
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-block:not(:disabled):not(.ant-btn-disabled):active {
+  transform: scale(var(--a2g-press-scale-wide));
+}
+/* antd 自带的点击水波换成下面的按压光 */
+html[data-cpm-theme='glass'] .ant-wave {
+  display: none !important;
+}
+
+/* 3b. 近指针的边缘高光（::before，1px 环，mask 挖空）+ 按压光（::after）——两层都在按钮底色之上、文字之下（isolation + z-index:-1） */
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed, .ant-btn-variant-solid, .ant-btn-variant-filled, .ant-btn-variant-text, .ant-btn-variant-link)::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  padding: var(--a2g-rim-width);
+  pointer-events: none;
+  background:
+    radial-gradient(var(--a2g-rim-hot-size) circle at var(--a2-lx) var(--a2-ly), rgb(var(--a2g-spec) / var(--a2-li)), rgb(var(--a2g-spec) / calc(0.4 * var(--a2-li))) 50%, rgb(var(--a2g-spec) / 0) 100%),
+    var(--a2g-rim);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  transition: opacity 0.2s ease;
+}
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed, .ant-btn-variant-solid, .ant-btn-variant-filled, .ant-btn-variant-text, .ant-btn-variant-link)::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(circle var(--a2-pr) at var(--mx, 50%) var(--my, 50%), rgb(255 255 255 / calc(var(--a2g-ripple-alpha) * var(--a2-ro))), rgb(255 255 255 / calc(0.12 * var(--a2-ro))) 62%, rgb(255 255 255 / 0));
+  transition:
+    --a2-ro 0.3s ease,
+    --a2-pr 0s linear 0.3s;
+}
+html[data-cpm-theme='glass'] .ant-btn:not(:disabled):not(.ant-btn-disabled):active::after {
+  --a2-pr: var(--a2g-ripple-size);
+  --a2-ro: 1;
+  transition:
+    --a2-ro 0.08s ease-out,
+    --a2-pr 0.35s ease-out;
+}
+/* 纯文字 / 链接按钮：亮边只在悬停时出现 */
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link)::before {
+  opacity: 0;
+}
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):not(:disabled):not(.ant-btn-disabled):hover::before {
+  opacity: 0.6;
+}
+
+/* 3c. 透明玻璃（default / dashed，SPEC §2.1 / §6.2）：④ 雾 + ②③⑤ 体内光 + ①②⑤⑥ 边缘 + ⑦ 投影；悬停：镜面光斑跟指针 + 对侧焦散 */
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(.ant-btn-dangerous):not(:disabled):not(.ant-btn-disabled) {
+  color: var(--a2g-ink);
+}
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(:disabled):not(.ant-btn-disabled) {
+  border-color: transparent !important;
+  background-color: var(--a2g-fill) !important;
+  background-image:
+    radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(var(--a2g-spec) / calc(var(--a2g-spec-alpha) * var(--a2-li))), rgb(var(--a2g-spec) / calc(0.3 * var(--a2g-spec-alpha) * var(--a2-li))) 45%, rgb(var(--a2g-spec) / 0) 100%),
+    radial-gradient(ellipse 46px 18px at calc(100% - var(--a2-lx)) calc(100% - var(--a2-ly) + 4px), rgb(var(--a2g-caustic-hot) / calc(var(--a2g-caustic-alpha) * var(--a2-li))), rgb(var(--a2g-caustic-hot) / 0) 100%),
+    var(--a2g-sheen),
+    var(--a2g-caustic) !important;
+  box-shadow: var(--a2g-edge), var(--a2g-bevel), var(--a2g-shadow) !important;
+  text-shadow: var(--a2g-text-shadow, none);
+}
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-dashed:not(:disabled):not(.ant-btn-disabled) {
+  border-color: rgba(0, 0, 0, 0.18) !important;
+}
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(:disabled):not(.ant-btn-disabled):hover {
+  background-color: var(--a2g-fill-hover) !important;
+  box-shadow: var(--a2g-edge-hover), var(--a2g-bevel), var(--a2g-shadow-hover) !important;
+}
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(:disabled):not(.ant-btn-disabled):active {
+  background-color: var(--a2g-fill-press) !important;
+}
+/* 危险（default + danger，如「结束会话」「断开」）：红字 + 极淡红雾（仍是透明玻璃） */
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed).ant-btn-dangerous:not(:disabled):not(.ant-btn-disabled) {
+  color: var(--a2g-danger-ink) !important;
+  background-color: var(--a2g-danger-soft) !important;
+}
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed).ant-btn-dangerous:not(:disabled):not(.ant-btn-disabled):hover {
+  background-color: var(--a2g-danger-soft-hover) !important;
+}
+
+/* 3d. 着色主按钮 = 通透描边（outline，定稿）：通透中性玻璃（--a2g-fill）+ 1px 主色描边 + 深主色字（600）；悬停时玻璃里透一点主色、
+   光斑跟指针；按下提亮一档（放大回弹与按压光沿用 3a / 3b）。
+   管哪些按钮：antd type=primary（.ant-btn-color-primary）与内联写了主色背景的危险主按钮（语音栏「打断」，组件上挂 .cpm-btn-accent）
+   按主色；其余实心危险按钮（弹窗「停止」、静音中的麦克风……）按红色描边。透明 / 文字 / 链接按钮归 3c / 3f。
+   :not(#a2b)（一个 ID）只为抬优先级：压过第 13 节原生分支里 CSS 模拟层的通用规则（同为一个 ID、类数更少）。 */
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid:is(.ant-btn-color-primary, .cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b) {
+  --a2g-ripple-alpha: var(--a2b-ripple-outline);
+  color: var(--a2g-accent-ink, #9c4526) !important;
+  font-weight: 600;
+  border-color: var(--a2b-outline-line) !important;
+  background-color: var(--a2g-fill, rgba(255, 255, 255, 0.1)) !important;
+  background-image:
+    radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(255 255 255 / calc(var(--a2b-spec-outline) * var(--a2-li))), rgb(255 255 255 / calc(0.28 * var(--a2b-spec-outline) * var(--a2-li))) 45%, rgb(255 255 255 / 0) 100%),
+    var(--a2g-sheen) !important;
+  box-shadow: var(--a2g-bevel), var(--a2g-shadow) !important;
+  text-shadow: none !important;
+}
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid:is(.ant-btn-color-primary, .cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b):hover {
+  background-color: var(--a2b-outline-fill-hover) !important;
+  background-image:
+    radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(255 255 255 / calc(1.1 * var(--a2b-spec-outline) * var(--a2-li))), rgb(255 255 255 / calc(0.32 * var(--a2b-spec-outline) * var(--a2-li))) 45%, rgb(255 255 255 / 0) 100%),
+    linear-gradient(var(--a2b-outline-wash), var(--a2b-outline-wash)),
+    var(--a2g-sheen) !important;
+  box-shadow: var(--a2g-bevel), var(--a2g-shadow-hover) !important;
+}
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid:is(.ant-btn-color-primary, .cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b):active {
+  background-color: var(--a2b-outline-fill-press) !important;
+  background-image:
+    linear-gradient(var(--a2b-outline-wash-press), var(--a2b-outline-wash-press)),
+    var(--a2g-sheen) !important;
+}
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid:is(.ant-btn-color-primary, .cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b)::before {
+  opacity: 0.8;
+}
+/* 红色描边（实心危险按钮；带 .cpm-btn-accent 的「打断」按主色，不在这里） */
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid.ant-btn-color-dangerous:not(.cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b) {
+  --a2g-ripple-alpha: var(--a2b-ripple-outline);
+  color: var(--a2g-danger-ink, #b42318) !important;
+  font-weight: 600;
+  border-color: var(--a2b-danger-outline-line) !important;
+  background-color: var(--a2g-fill, rgba(255, 255, 255, 0.1)) !important;
+  background-image:
+    radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(255 255 255 / calc(var(--a2b-spec-outline) * var(--a2-li))), rgb(255 255 255 / calc(0.28 * var(--a2b-spec-outline) * var(--a2-li))) 45%, rgb(255 255 255 / 0) 100%),
+    var(--a2g-sheen) !important;
+  box-shadow: var(--a2g-bevel), var(--a2g-shadow) !important;
+  text-shadow: none !important;
+}
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid.ant-btn-color-dangerous:not(.cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b):hover {
+  background-color: var(--a2b-outline-fill-hover) !important;
+  background-image:
+    linear-gradient(var(--a2b-danger-soft), var(--a2b-danger-soft)),
+    var(--a2g-sheen) !important;
+}
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid.ant-btn-color-dangerous:not(.cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b):active {
+  background-color: var(--a2b-outline-fill-press) !important;
+  background-image:
+    linear-gradient(var(--a2b-danger-soft-hover), var(--a2b-danger-soft-hover)),
+    var(--a2g-sheen) !important;
+}
+/* 已在玻璃容器里（语音栏 / 会话舱 / 授权 · 提问卡 / 弹层 / 提示条 / 表格 / 任务卡）：容器已经是玻璃——只留描边 + 字，
+   不再叠中性玻璃体色 / 倒角 / 投影（悬停仍出一层淡雾作反馈）。与上面同优先级、排在后面，所以生效 */
+html[data-cpm-theme='glass'] :where(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-alert, .ant-table, .cpm-task-card) .ant-btn.ant-btn-variant-solid:is(.ant-btn-color-primary, .cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b),
+html[data-cpm-theme='glass'] :where(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-alert, .ant-table, .cpm-task-card) .ant-btn.ant-btn-variant-solid.ant-btn-color-dangerous:not(.cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b) {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+html[data-cpm-theme='glass'] :where(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-alert, .ant-table, .cpm-task-card) .ant-btn.ant-btn-variant-solid:is(.ant-btn-color-primary, .cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b):is(:hover, :active),
+html[data-cpm-theme='glass'] :where(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-alert, .ant-table, .cpm-task-card) .ant-btn.ant-btn-variant-solid.ant-btn-color-dangerous:not(.cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b):is(:hover, :active) {
+  box-shadow: none !important;
+}
+/* 深色视频画面（对话页视频小窗 .cpm-video-window）：描边换暗底版——白字 + 主色 34% 压暗底 + 主色 70% 描边 */
+html[data-cpm-theme='glass'] .cpm-video-window .ant-btn.ant-btn-variant-solid:is(.ant-btn-color-primary, .cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(#a2b) {
+  color: #fff !important;
+  background-color: color-mix(in srgb, var(--cpm-pal-accent, #d97757) 34%, rgb(0 0 0 / 0.35)) !important;
+  border-color: color-mix(in srgb, var(--cpm-pal-accent, #d97757) 70%, transparent) !important;
+  background-image: none !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+
+/* 禁用：玻璃保留，内容降到 ~40%（SPEC §4） */
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed, .ant-btn-variant-solid):is(:disabled, .ant-btn-disabled) {
+  color: var(--a2g-disabled-ink) !important;
+  border-color: transparent !important;
+  background: rgba(246, 246, 246, 0.3) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+  text-shadow: none;
+}
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed, .ant-btn-variant-solid):is(:disabled, .ant-btn-disabled)::before {
+  opacity: 0;
+}
+
+/* 3f. 纯文字 / 链接按钮：平时就是字；悬停出一层淡玻璃（带跟指针的光斑），按下更亮一点 */
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):not(:disabled):not(.ant-btn-disabled) {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):not(:disabled):not(.ant-btn-disabled):hover {
+  background-color: rgba(246, 246, 246, 0.36) !important;
+  background-image:
+    radial-gradient(ellipse 72px 36px at var(--a2-lx) var(--a2-ly), rgb(var(--a2g-spec) / calc(0.4 * var(--a2-li))), rgb(var(--a2g-spec) / 0) 55%),
+    var(--a2g-sheen) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.55) !important;
+}
+html[data-cpm-theme='glass'] .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):not(:disabled):not(.ant-btn-disabled):active {
+  background-color: rgba(250, 250, 250, 0.5) !important;
+}
+html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-text.ant-btn-dangerous:not(:disabled):not(.ant-btn-disabled):hover {
+  background-color: var(--a2g-danger-soft) !important;
+}
+
+/* ─── 4. 开始页：通道胶囊（文本 / 语音 / 视频 / 工具调用）= 透明玻璃胶囊，选中 = 浅着色玻璃；勾选框换成圆 ─────── */
+html[data-cpm-theme='glass'] .cpm-channel-toggle {
+  position: relative;
+  isolation: isolate;
+  border-radius: 999px !important;
+  border-color: transparent !important;
+  color: var(--a2g-ink) !important;
+  background-color: var(--a2g-fill) !important;
+  background-image:
+    radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(var(--a2g-spec) / calc(var(--a2g-spec-alpha) * var(--a2-li))), rgb(var(--a2g-spec) / calc(0.3 * var(--a2g-spec-alpha) * var(--a2-li))) 45%, rgb(var(--a2g-spec) / 0) 100%),
+    radial-gradient(ellipse 46px 18px at calc(100% - var(--a2-lx)) calc(100% - var(--a2-ly) + 4px), rgb(var(--a2g-caustic-hot) / calc(var(--a2g-caustic-alpha) * var(--a2-li))), rgb(var(--a2g-caustic-hot) / 0) 100%),
+    var(--a2g-sheen),
+    var(--a2g-caustic) !important;
+  box-shadow: var(--a2g-edge), var(--a2g-bevel), var(--a2g-shadow) !important;
+  text-shadow: var(--a2g-text-shadow, none);
+  transition:
+    transform var(--a2g-dur-release) var(--a2g-spring),
+    background-color 0.25s ease,
+    box-shadow 0.25s ease,
+    --a2-lx var(--a2g-return) var(--a2g-ease),
+    --a2-ly var(--a2g-return) var(--a2g-ease),
+    --a2-li 0.25s ease !important;
+}
+/* 选中：白雾打底 + 一层浅主色（先把任意底色「洗」成暖白再上色——Mac 上压在蓝色壁纸 / 系统玻璃上也是桃色，不发灰紫） */
+html[data-cpm-theme='glass'] .cpm-channel-toggle[aria-pressed='true'] {
+  background-color: var(--a2g-tint-soft-wash) !important;
+  background-image:
+    radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(var(--a2g-spec) / calc(var(--a2g-spec-alpha) * var(--a2-li))), rgb(var(--a2g-spec) / calc(0.3 * var(--a2g-spec-alpha) * var(--a2-li))) 45%, rgb(var(--a2g-spec) / 0) 100%),
+    radial-gradient(ellipse 46px 18px at calc(100% - var(--a2-lx)) calc(100% - var(--a2-ly) + 4px), rgb(var(--a2g-caustic-hot) / calc(var(--a2g-caustic-alpha) * var(--a2-li))), rgb(var(--a2g-caustic-hot) / 0) 100%),
+    var(--a2g-sheen),
+    var(--a2g-caustic),
+    linear-gradient(var(--a2g-tint-soft), var(--a2g-tint-soft)) !important;
+  box-shadow: var(--a2g-tint-soft-edge), var(--a2g-bevel), 0 1px 2px rgba(0, 0, 0, 0.035), 0 4px 14px var(--a2g-tint-soft-glow) !important;
+}
+html[data-cpm-theme='glass'] .cpm-channel-toggle:not(:disabled):hover {
+  --a2-lx: var(--mx, 50%);
+  --a2-ly: var(--my, 0%);
+  --a2-li: 1;
+  background-color: var(--a2g-fill-hover) !important;
+  box-shadow: var(--a2g-edge-hover), var(--a2g-bevel), var(--a2g-shadow-hover) !important;
+  transition:
+    transform var(--a2g-dur-release) var(--a2g-spring),
+    background-color 0.15s ease,
+    box-shadow 0.15s ease,
+    --a2-lx var(--a2g-follow) linear,
+    --a2-ly var(--a2g-follow) linear,
+    --a2-li 0.15s ease !important;
+}
+html[data-cpm-theme='glass'] .cpm-channel-toggle[aria-pressed='true']:not(:disabled):hover {
+  --a2g-tint-soft: var(--a2g-tint-soft-hover);
+  background-color: var(--a2g-tint-soft-wash-hover) !important;
+  box-shadow: var(--a2g-tint-soft-edge), var(--a2g-bevel), 0 1px 2px rgba(0, 0, 0, 0.045), 0 5px 16px var(--a2g-tint-soft-glow-hover) !important;
+}
+html[data-cpm-theme='glass'] .cpm-channel-toggle:not(:disabled):active {
+  transform: scale(var(--a2g-press-scale));
+  background-color: var(--a2g-fill-press) !important;
+  transition:
+    transform var(--a2g-dur-press) var(--a2g-ease),
+    background-color 0.08s ease-out,
+    box-shadow 0.08s ease-out,
+    --a2-lx var(--a2g-follow) linear,
+    --a2-ly var(--a2g-follow) linear,
+    --a2-li 0.15s ease !important;
+}
+html[data-cpm-theme='glass'] .cpm-channel-toggle[aria-pressed='true']:not(:disabled):active {
+  --a2g-tint-soft: var(--a2g-tint-soft-press);
+  background-color: var(--a2g-tint-soft-wash-press) !important;
+}
+html[data-cpm-theme='glass'] .cpm-channel-toggle::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  padding: var(--a2g-rim-width);
+  pointer-events: none;
+  background:
+    radial-gradient(var(--a2g-rim-hot-size) circle at var(--a2-lx) var(--a2-ly), rgb(var(--a2g-spec) / var(--a2-li)), rgb(var(--a2g-spec) / calc(0.4 * var(--a2-li))) 50%, rgb(var(--a2g-spec) / 0) 100%),
+    var(--a2g-rim);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+html[data-cpm-theme='glass'] .cpm-channel-toggle::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(circle var(--a2-pr) at var(--mx, 50%) var(--my, 50%), rgb(255 255 255 / calc(var(--a2g-ripple-alpha) * var(--a2-ro))), rgb(255 255 255 / calc(0.12 * var(--a2-ro))) 62%, rgb(255 255 255 / 0));
+  transition:
+    --a2-ro 0.3s ease,
+    --a2-pr 0s linear 0.3s;
+}
+html[data-cpm-theme='glass'] .cpm-channel-toggle:not(:disabled):active::after {
+  --a2-pr: var(--a2g-ripple-size);
+  --a2-ro: 1;
+  transition:
+    --a2-ro 0.08s ease-out,
+    --a2-pr 0.35s ease-out;
+}
+/* 勾选框：圆形（iOS 勾选圈）；选中 = 满色主色小圆 + 白勾（只有这颗小圆上满色） */
+html[data-cpm-theme='glass'] .cpm-channel-toggle > .cpm-channel-check {
+  border-radius: 50% !important;
+  text-shadow: none;
+  transition:
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+html[data-cpm-theme='glass'] .cpm-channel-toggle[aria-pressed='true'] > .cpm-channel-check {
+  border-color: transparent !important;
+  background: var(--a2g-tint-fill) !important;
+  box-shadow:
+    var(--a2g-check-bevel),
+    0 0 0 0.5px rgba(0, 0, 0, 0.14);
+}
+html[data-cpm-theme='glass'] .cpm-channel-toggle[aria-pressed='false'] > .cpm-channel-check {
+  border-color: rgba(0, 0, 0, 0.22) !important;
+  background: rgba(255, 255, 255, 0.45) !important;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.06);
+}
+/* 选中胶囊里的强调色小字（「必选」）加深一档，保住对比度 */
+html[data-cpm-theme='glass'] .cpm-channel-toggle[aria-pressed='true'] > .cpm-channel-hint {
+  color: var(--a2g-accent-ink) !important;
+}
+
+/* ─── 5. 分段控件：页内 = Mac tab view 口径（SPEC §2.5）——轨道是一块玻璃胶囊，选中段是平涂灰胶囊（不凸起、不上玻璃）；
+   点另一段时滑块「升起」成透镜滑过去，按住拖动时是更大的交互透镜（6b 节） ───────────────── */
+html[data-cpm-theme='glass'] .ant-segmented {
+  padding: 2px;
+  border-radius: 999px;
+  background-color: var(--a2g-fill) !important;
+  background-image: var(--a2g-sheen), var(--a2g-caustic) !important;
+  box-shadow: var(--a2g-edge), var(--a2g-bevel), var(--a2g-shadow) !important;
+}
+html[data-cpm-theme='glass'] .ant-segmented .ant-segmented-item,
+html[data-cpm-theme='glass'] .ant-segmented .ant-segmented-item::after,
+html[data-cpm-theme='glass'] .ant-segmented .ant-segmented-thumb {
+  border-radius: 999px;
+}
+html[data-cpm-theme='glass'] .ant-segmented .ant-segmented-item-selected {
+  background-color: var(--a2g-select-strong) !important;
+  background-image: none;
+  box-shadow: none !important;
+  font-weight: 500;
+  transition: background-color 0.2s ease;
+}
+html[data-cpm-theme='glass'] .ant-segmented .ant-segmented-item:not(.ant-segmented-item-selected):hover:not(.ant-segmented-item-disabled)::after {
+  background-color: var(--a2g-select-hover) !important;
+}
+/* 滑块移动中：比格子大一圈、更透的透镜（上下超出轨道，SPEC §1.3 分段 1.22× 轨道高）；Chromium 另叠真折射（第 10 节） */
+html[data-cpm-theme='glass'] .ant-segmented .ant-segmented-thumb {
+  scale: 1.08 1.22;
+  background-color: rgba(250, 250, 250, 0.32) !important;
+  background-image:
+    radial-gradient(ellipse 60% 34% at 50% 104%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 72%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 18%, rgba(0, 0, 0, 0.025) 35%, rgba(0, 0, 0, 0) 60%);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.85),
+    inset 1px 0 0 rgba(0, 0, 0, 0.08),
+    inset -1px 0 0 rgba(0, 0, 0, 0.08),
+    0 6px 16px -4px rgba(0, 0, 0, 0.14) !important;
+}
+/* 自绘分段（对话页右栏「后台任务 / 画布」）与设置页组内 tab：未选中是字，选中是平涂灰胶囊 */
+html[data-cpm-theme='glass'] .cpm-seg-btn,
+html[data-cpm-theme='glass'] .cpm-settings-tab-item {
+  border-radius: 999px !important;
+}
+html[data-cpm-theme='glass'] .cpm-seg-btn[aria-pressed='true'] {
+  background-color: var(--a2g-select-strong) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-cpm-theme='glass'] .cpm-seg-btn[aria-pressed='false']:hover {
+  background-color: var(--a2g-select-hover) !important;
+}
+/* antd Radio.Button 组（同族：玻璃轨道 + 平涂选中段） */
+html[data-cpm-theme='glass'] .ant-radio-group:has(> .ant-radio-button-wrapper) {
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--a2g-fill);
+  box-shadow: var(--a2g-edge), var(--a2g-bevel);
+}
+html[data-cpm-theme='glass'] .ant-radio-button-wrapper {
+  border-color: transparent !important;
+  border-radius: 999px !important;
+  background: transparent;
+}
+html[data-cpm-theme='glass'] .ant-radio-button-wrapper::before {
+  display: none !important;
+}
+html[data-cpm-theme='glass'] .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) {
+  color: var(--a2g-ink) !important;
+  background: var(--a2g-select-strong) !important;
+  box-shadow: none !important;
+}
+
+/* ─── 6. 开关（SPEC §2.6）：默认尺寸改成 iOS 26 比例——轨道 51×22（2.33:1）、圆钮是 30×18 的横向白胶囊（内缩 2px）；
+   静止 = 白色实体、无玻璃（HIG：resting state stay visually quiet）；按住时圆钮「升起」成透明玻璃胶囊：
+   宽 ≈ 轨道宽、高 ≈ 轨道 1.4×（SPEC §1.3：升 0.13–0.18s、落 0.14–0.18s），透出底下轨道色，暗边环染轨道色；
+   Chromium 另叠真折射（第 10 节，glassInteractions.ts 读 --a2-knob-grow-*）。小号（表格里）尺寸不动，只换质感 ───── */
+html[data-cpm-theme='glass'] .ant-switch {
+  --a2-knob-grow-x: 10.5px;
+  --a2-knob-grow-y: 6.5px;
+  background: var(--a2g-switch-off);
+  box-shadow:
+    inset 0 1px 1.5px rgba(0, 0, 0, 0.1),
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+}
+html[data-cpm-theme='glass'] .ant-switch:not(.ant-switch-small) {
+  min-width: 51px;
+}
+html[data-cpm-theme='glass'] .ant-switch:not(.ant-switch-small) .ant-switch-handle {
+  width: 30px;
+}
+html[data-cpm-theme='glass'] .ant-switch.ant-switch-checked:not(.ant-switch-small) .ant-switch-handle {
+  inset-inline-start: calc(100% - 32px);
+}
+html[data-cpm-theme='glass'] .ant-switch:not(.ant-switch-small) .ant-switch-inner {
+  padding-inline-start: 34px;
+}
+html[data-cpm-theme='glass'] .ant-switch.ant-switch-checked:not(.ant-switch-small) .ant-switch-inner {
+  padding-inline-start: 9px;
+  padding-inline-end: 34px;
+}
+html[data-cpm-theme='glass'] .ant-switch.ant-switch-small {
+  --a2-knob-grow-x: 7px;
+  --a2-knob-grow-y: 5px;
+}
+html[data-cpm-theme='glass'] .ant-switch:hover:not(.ant-switch-disabled) {
+  background: var(--a2g-switch-off-hover);
+}
+html[data-cpm-theme='glass'] .ant-switch.ant-switch-checked {
+  background: var(--a2g-tint-fill);
+  box-shadow:
+    inset 0 1px 1.5px var(--a2g-switch-on-shade),
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+}
+html[data-cpm-theme='glass'] .ant-switch.ant-switch-checked:hover:not(.ant-switch-disabled) {
+  background: var(--a2g-switch-on-hover);
+}
+html[data-cpm-theme='glass'] .ant-switch .ant-switch-handle::before {
+  border-radius: 999px;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.12),
+    0 2px 5px rgba(0, 0, 0, 0.08);
+  transition:
+    inset 0.16s var(--a2g-ease),
+    background-color 0.16s ease,
+    background-image 0.16s ease,
+    box-shadow 0.16s ease;
+}
+/* 按住：升起成透明玻璃胶囊（中心 1:1 透出轨道色 + 约 20% 白雾 = 「放大副本」；上沿亮、下沿焦散、暗边环染轨道色、投影染轨道色） */
+html[data-cpm-theme='glass'] .ant-switch:not(.ant-switch-disabled):active .ant-switch-handle::before {
+  inset: calc(-1 * var(--a2-knob-grow-y)) calc(-1 * var(--a2-knob-grow-x)) !important;
+  background:
+    radial-gradient(ellipse 36% 26% at 26% 18%, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0) 72%),
+    radial-gradient(ellipse 70% 38% at 50% 104%, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 72%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.03), rgba(0, 0, 0, 0) 40%),
+    radial-gradient(ellipse 52% 50% at 50% 52%, var(--a2-knob-core), rgba(255, 255, 255, 0.16) 100%);
+  box-shadow:
+    0 0 0 0.5px var(--a2-knob-rim),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(255, 255, 255, 1),
+    inset 1px 0 0 var(--a2-knob-rim),
+    inset -1px 0 0 var(--a2-knob-rim),
+    inset 0 0 6px 1px rgba(255, 255, 255, 0.35),
+    0 5px 12px -3px var(--a2-knob-shadow);
+  transition:
+    inset 0.15s var(--a2g-ease),
+    background-color 0.1s ease,
+    box-shadow 0.1s ease;
+}
+/* 底下是什么颜色，透镜里的副本、暗边环、投影就染成什么颜色（SPEC §1.2.2 / §1.2.5） */
+html[data-cpm-theme='glass'] .ant-switch.ant-switch-checked {
+  --a2-knob-core: var(--a2g-knob-on-core);
+  --a2-knob-rim: var(--a2g-knob-on-rim);
+  --a2-knob-shadow: var(--a2g-knob-on-shadow);
+}
+html[data-cpm-theme='glass'] .ant-switch:not(.ant-switch-checked) {
+  --a2-knob-core: var(--a2g-knob-off-core);
+  --a2-knob-rim: var(--a2g-knob-off-rim);
+  --a2-knob-shadow: var(--a2g-knob-off-shadow);
+}
+
+/* ─── 6b. 分段控件的交互透镜（glassInteractions.ts 在按住并拖动时插入 .cpm-seg-lens）：奶白、上下超出轨道（1.22× 轨道高）、跟手 ─────── */
+html[data-cpm-theme='glass'] .ant-segmented .ant-segmented-group {
+  position: relative;
+}
+html[data-cpm-theme='glass'] .cpm-seg-lens {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+  scale: 0.8 0.84;
+  transition:
+    scale 0.16s var(--a2g-ease),
+    transform 0.09s linear;
+}
+html[data-cpm-theme='glass'] .cpm-seg-lens.is-up {
+  scale: 1;
+}
+html[data-cpm-theme='glass'] .cpm-seg-lens.is-down {
+  scale: var(--a2-settle-sx, 0.8) var(--a2-settle-sy, 0.84);
+  transition:
+    scale 0.2s var(--a2g-ease),
+    transform 0.2s var(--a2g-ease);
+}
+html[data-cpm-theme='glass'] .cpm-seg-lens-glass {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  clip-path: inset(var(--a2-lens-m) round var(--a2-lens-r));
+  /* 中心蒙白（奶白透镜，约 30%）：只画在透镜本体里 */
+  background: rgba(250, 250, 250, 0.3);
+  background-clip: content-box;
+  padding: var(--a2-lens-m);
+  box-sizing: border-box;
+  transition: opacity 0.2s ease;
+}
+/* WebKit（没有 url() 背景滤镜）：透镜是奶白的一块（SPEC：分段透镜「大块奶白玻璃」），把底下的原标签遮住，只看透镜里那份副本 */
+html[data-cpm-theme='glass'][data-cpm-refraction='off'] .cpm-seg-lens-glass {
+  background: rgba(250, 250, 249, 0.9);
+}
+html[data-cpm-theme='glass'][data-cpm-refraction='on'] .cpm-seg-lens-glass {
+  backdrop-filter: var(--a2-rf-lens, blur(0.5px)) saturate(150%) brightness(1.03);
+}
+html[data-cpm-theme='glass'] .cpm-seg-lens-rim {
+  position: absolute;
+  inset: var(--a2-lens-m);
+  border-radius: var(--a2-lens-r);
+  background:
+    radial-gradient(ellipse 60% 34% at 50% 104%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 72%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 18%, rgba(0, 0, 0, 0.03) 35%, rgba(0, 0, 0, 0) 60%);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.95),
+    inset 1px 0 0 rgba(0, 0, 0, 0.09),
+    inset -1px 0 0 rgba(0, 0, 0, 0.09),
+    inset 5px 0 8px -5px rgba(0, 0, 0, 0.06),
+    inset -5px 0 8px -5px rgba(0, 0, 0, 0.06),
+    0 8px 18px -6px rgba(0, 0, 0, 0.16);
+  transition: opacity 0.2s ease;
+}
+html[data-cpm-theme='glass'] .cpm-seg-lens.is-down :is(.cpm-seg-lens-glass, .cpm-seg-lens-rim) {
+  opacity: 0;
+  transition: opacity 0.18s ease 0.08s;
+}
+/* WebKit：透镜里的标签副本（与原标签逐像素对齐；整体 0.94× =「看到更大的范围」，边缘淡出） */
+html[data-cpm-theme='glass'] .cpm-seg-lens-copy {
+  position: absolute;
+  left: 0;
+  top: 0;
+  scale: 0.94;
+  color: var(--a2g-ink-2);
+  -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent);
+  mask-image: radial-gradient(closest-side, #000 72%, transparent);
+}
+html[data-cpm-theme='glass'] .cpm-seg-lens-copy > [data-selected] {
+  color: var(--a2g-ink);
+}
+/* 透镜升起时：静止的选中段退场（透镜就是滑块）；收回那一下藏起 antd 自己的滑块动画，免得两颗滑块同时在动 */
+html[data-cpm-theme='glass'] .ant-segmented[data-cpm-seg-lens='on'] .ant-segmented-item-selected {
+  background-color: transparent !important;
+}
+html[data-cpm-theme='glass'] .ant-segmented[data-cpm-seg-lens='on'] .ant-segmented-item::after {
+  background-color: transparent !important;
+}
+html[data-cpm-theme='glass'] .ant-segmented[data-cpm-seg-lens] .ant-segmented-thumb {
+  opacity: 0;
+}
+
+/* ─── 7. 输入框 / 选择框：同族的轻玻璃（下凹：平填充 + 细暗描边 + 内侧上沿白亮线；单行胶囊，多行 14px） ─────────────── */
+html[data-cpm-theme='glass'] .ant-input-outlined,
+html[data-cpm-theme='glass'] .ant-input-affix-wrapper,
+html[data-cpm-theme='glass'] .ant-input-number-outlined,
+html[data-cpm-theme='glass'] .ant-picker-outlined,
+html[data-cpm-theme='glass'] .ant-select-outlined:not(.ant-select-customize-input) .ant-select-selector {
+  border-radius: 999px;
+  border-color: rgba(0, 0, 0, 0.1);
+  background: rgba(250, 250, 250, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+html[data-cpm-theme='glass'] .ant-input-affix-wrapper > input.ant-input,
+html[data-cpm-theme='glass'] .ant-input-number-outlined .ant-input-number-input {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html[data-cpm-theme='glass'] textarea.ant-input,
+html[data-cpm-theme='glass'] .ant-input-textarea-affix-wrapper,
+html[data-cpm-theme='glass'] .ant-select-multiple .ant-select-selector {
+  border-radius: 14px !important;
+}
+html[data-cpm-theme='glass'] .ant-input-outlined:hover,
+html[data-cpm-theme='glass'] .ant-input-affix-wrapper:hover,
+html[data-cpm-theme='glass'] .ant-select-outlined:not(.ant-select-disabled):hover .ant-select-selector {
+  background: rgba(252, 252, 252, 0.55);
+}
+html[data-cpm-theme='glass'] .ant-input-outlined:focus,
+html[data-cpm-theme='glass'] .ant-input-outlined:focus-within,
+html[data-cpm-theme='glass'] .ant-input-affix-wrapper-focused,
+html[data-cpm-theme='glass'] .ant-select-focused .ant-select-selector {
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow:
+    0 0 0 3px var(--a2g-focus-ring),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
+}
+html[data-cpm-theme='glass'] .ant-select-disabled .ant-select-selector,
+html[data-cpm-theme='glass'] .ant-input-disabled,
+html[data-cpm-theme='glass'] .ant-input-affix-wrapper-disabled {
+  background: rgba(250, 250, 250, 0.22) !important;
+}
+/* 搜索框（输入 + 按钮拼接）：左半胶囊 + 右半胶囊 */
+html[data-cpm-theme='glass'] .ant-input-group > .ant-input-affix-wrapper:not(:last-child),
+html[data-cpm-theme='glass'] .ant-input-group > .ant-input:not(:last-child) {
+  border-radius: 999px 0 0 999px;
+}
+html[data-cpm-theme='glass'] .ant-input-group > .ant-input-group-addon {
+  border: 0;
+  background: transparent;
+}
+html[data-cpm-theme='glass'] .ant-input-search > .ant-input-group > .ant-input-group-addon:last-child .ant-input-search-button {
+  border-radius: 0 999px 999px 0;
+}
+
+/* ─── 8. 已在玻璃容器里的控件：不叠玻璃——字形 + 悬停 / 按下的淡填充（vibrancy）；同组图标钮共用容器那一块玻璃
+   （静止无单独底、无分隔）；主操作（outline）只留描边和字（见 3d） ─────────────────── */
+html[data-cpm-theme='glass'] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content) .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(:disabled):not(.ant-btn-disabled) {
+  background-color: var(--a2g-vib-rest) !important;
+  background-image: radial-gradient(var(--a2g-spec-size) circle at var(--a2-lx) var(--a2-ly), rgb(var(--a2g-spec) / calc(0.5 * var(--a2-li))), rgb(var(--a2g-spec) / 0) 70%) !important;
+  box-shadow: none !important;
+  text-shadow: none;
+}
+html[data-cpm-theme='glass'] :is(.ant-modal-content, .ant-drawer-content, .ant-popover-inner, .cpm-prompt-card) .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(:disabled):not(.ant-btn-disabled) {
+  /* 带文字的按钮在弹层里要有可见的按钮形（平涂浅灰胶囊） */
+  background-color: var(--a2g-vib-fill) !important;
+}
+html[data-cpm-theme='glass'] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content) .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(:disabled):not(.ant-btn-disabled):hover {
+  background-color: var(--a2g-vib-hover) !important;
+}
+html[data-cpm-theme='glass'] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content) .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(:disabled):not(.ant-btn-disabled):active {
+  background-color: var(--a2g-vib-press) !important;
+}
+html[data-cpm-theme='glass'] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content) .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed, .ant-btn-variant-text, .ant-btn-variant-link)::before {
+  display: none;
+}
+html[data-cpm-theme='glass'] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content) .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed).ant-btn-dangerous:not(:disabled):not(.ant-btn-disabled) {
+  background-color: var(--a2g-danger-soft) !important;
+}
+html[data-cpm-theme='glass'] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content) .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed).ant-btn-dangerous:not(:disabled):not(.ant-btn-disabled):hover {
+  background-color: var(--a2g-danger-soft-hover) !important;
+}
+html[data-cpm-theme='glass'] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content) .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):not(:disabled):not(.ant-btn-disabled):hover {
+  background-color: var(--a2g-vib-hover) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+/* 容器里的输入框：下凹淡填充，不再有白倒角 */
+html[data-cpm-theme='glass'] :is(.cpm-voicebar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner) :is(.ant-input-outlined, .ant-input-affix-wrapper) {
+  background: var(--a2g-vib-input);
+  border-color: rgba(0, 0, 0, 0.07);
+  box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.05);
+}
+html[data-cpm-theme='glass'] :is(.cpm-voicebar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner) :is(.ant-input-outlined, .ant-input-affix-wrapper):is(:focus, :focus-within, .ant-input-affix-wrapper-focused) {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+/* ─── 9. 表格与任务卡里的小按钮：轻量（无边缘高光环、投影更淡，悬停只出淡底） ───────────────────────── */
+html[data-cpm-theme='glass'] :is(.ant-table, .cpm-task-card) .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(:disabled):not(.ant-btn-disabled) {
+  background-image: var(--a2g-sheen) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+html[data-cpm-theme='glass'] :is(.ant-table, .cpm-task-card) .ant-btn::before {
+  display: none;
+}
+
+/* ─── 10. 开始页：玻璃胶囊 · 通透光环（halo，定稿）──────────────────────────────────────────────
+   结构（pages/StartPage.tsx 玻璃档分支；标准档仍是原来的圆形麦克风，这一节一条都不匹配）：
+     span.cpm-mic-stage > span.cpm-mic-glow（环外柔光，aria-hidden）+ button.cpm-mic-capsule.cpm-lg-hl
+       > span.cpm-mic-wave（声波字形，aria-hidden）+ span.cpm-mic-label（「开始说话」/「正在连接…」，走文案包）
+     舞台外面包一层 div.cpm-mic-row（右侧挂「音频设备」按钮），下方摘要行 div.cpm-mic-summary 在这一层之后（登录账户时中间隔着
+     模型下拉 div.cpm-start-models）。
+   样式：通透玻璃胶囊（--a2c-*，跟家族 --a2g-*；暗色方案换暗玻璃），边缘 1.5px 强调色（渐变）光环替掉中性亮边，光环外一圈同色柔光，
+   左侧强调色声波 + 主色字。悬停：光环整圈提亮、近指针那段更亮，柔光加浓，镜面光斑跟指针走（--mx/--my 由 GlassLayer 写给 .cpm-lg-hl），
+   对侧出焦散；不放大。按下：整体提亮 ~7%（叠一层白，不用 filter）+ 从按压点铺开柔光 + 放大 --a2g-press-scale，柔光随之放大；
+   松手 --a2g-spring 回弹。连接中（disabled）：声波两组反相起伏，柔光收一点，摘要行藏起（胶囊自己写着「正在连接…」，占位保留）。
+   版式：舞台固定 88px 高（= 标准档的泡），胶囊 54px 高、至少 196px 宽（长文案的语言按内容加宽）。 */
+html[data-cpm-theme='glass'] .cpm-mic-stage {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 88px;
+  max-width: 100%;
+}
+/* 胶囊体色从上到下：按下提亮 / 按压柔光（从按压点铺开）/ 指针光斑 / 对侧焦散 / 上下沿体内光 / 下沿焦散 / 雾。
+   --a2c-lights 写在按钮自己身上：里面的 --a2-lx/ly/li/pr/ro 要按按钮此刻的值代换 */
+html[data-cpm-theme='glass'] .cpm-mic-capsule {
+  --a2-lx: 32%;
+  --a2-ly: 0%;
+  --a2-li: 0;
+  --a2-pr: 0px;
+  --a2-ro: 0;
+  --a2m-press: scale(var(--a2g-press-scale));
+  --a2m-ripple-size: 210px;
+  --a2c-lights:
+    linear-gradient(rgb(255 255 255 / calc(var(--a2c-press-lift) * var(--a2-ro))), rgb(255 255 255 / calc(var(--a2c-press-lift) * var(--a2-ro)))),
+    radial-gradient(circle var(--a2-pr) at var(--mx, 50%) var(--my, 50%), rgb(var(--a2c-ripple) / calc(var(--a2c-ripple-alpha) * var(--a2-ro))), rgb(var(--a2c-ripple) / calc(var(--a2c-ripple-alpha) * 0.4 * var(--a2-ro))) 62%, rgb(var(--a2c-ripple) / 0)),
+    radial-gradient(calc(var(--a2g-spec-size) * 1.4) circle at var(--a2-lx) var(--a2-ly), rgb(var(--a2c-spec) / calc(var(--a2c-spec-alpha) * 0.7 * var(--a2-li))), rgb(var(--a2c-spec) / 0) 70%),
+    radial-gradient(ellipse 64px 30px at calc(100% - var(--a2-lx)) calc(100% - var(--a2-ly) + 12px), rgb(var(--a2c-caustic-hot) / calc(var(--a2c-caustic-alpha) * var(--a2-li))), rgb(var(--a2c-caustic-hot) / 0) 72%);
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 196px;
+  height: var(--a2c-h);
+  margin: 0;
+  padding: 0 24px 0 22px;
+  border: 0;
+  border-radius: calc(var(--a2c-h) / 2);
+  overflow: hidden;
+  isolation: isolate;
+  cursor: pointer;
+  font-size: 16px;
+  color: var(--a2c-ink);
+  background-color: var(--a2c-fill);
+  background-image: var(--a2c-lights), var(--a2c-sheen), var(--a2c-caustic);
+  box-shadow: var(--a2c-edge), var(--a2c-shadow);
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--a2g-dur-release) var(--a2g-spring),
+    background-color 0.25s ease,
+    box-shadow 0.25s ease,
+    --a2-lx var(--a2g-return) var(--a2g-ease),
+    --a2-ly var(--a2g-return) var(--a2g-ease),
+    --a2-li 0.25s ease,
+    --a2-ro 0.55s ease,
+    --a2-pr 0s linear 0.55s;
+}
+html[data-cpm-theme='glass'] .cpm-mic-capsule:not(:disabled):hover {
+  --a2-lx: var(--mx, 32%);
+  --a2-ly: var(--my, 0%);
+  --a2-li: 1;
+  background-color: var(--a2c-fill-hover);
+  box-shadow: var(--a2c-edge), var(--a2c-shadow-hover);
+  transition:
+    transform var(--a2g-dur-release) var(--a2g-spring),
+    background-color 0.15s ease,
+    box-shadow 0.15s ease,
+    --a2-lx var(--a2g-follow) linear,
+    --a2-ly var(--a2g-follow) linear,
+    --a2-li 0.15s ease,
+    --a2-ro 0.55s ease,
+    --a2-pr 0s linear 0.55s;
+}
+/* 按下：放大（不是缩小）+ 提亮 + 从按压点铺开柔光；松手走 --a2g-spring 回弹（带一点下冲） */
+html[data-cpm-theme='glass'] .cpm-mic-capsule:not(:disabled):active {
+  --a2-li: 1.2;
+  --a2-pr: var(--a2m-ripple-size);
+  --a2-ro: 1;
+  transform: var(--a2m-press);
+  background-color: var(--a2c-fill-press);
+  transition:
+    transform var(--a2g-dur-press) var(--a2g-ease),
+    background-color 0.08s ease-out,
+    box-shadow 0.12s ease,
+    --a2-lx var(--a2g-follow) linear,
+    --a2-ly var(--a2g-follow) linear,
+    --a2-li 0.08s ease-out,
+    --a2-ro 0.08s ease-out,
+    --a2-pr 0.5s var(--a2g-ease);
+}
+/* 键盘焦点：强调色描边（跟着圆角走）+ 光位亮一半，不单靠颜色表达 */
+html[data-cpm-theme='glass'] .cpm-mic-capsule:focus-visible {
+  --a2-li: 0.7;
+  outline: 2px solid var(--a2c-focus);
+  outline-offset: 3px;
+}
+html[data-cpm-theme='glass'] .cpm-mic-capsule:disabled {
+  cursor: progress;
+}
+/* 光环：1.5px 环（mask 挖空）= 强调色（渐变）+ 上沿 / 下沿叠白（光从上来、下沿焦散）+ 近指针的一段更亮 */
+html[data-cpm-theme='glass'] .cpm-mic-capsule::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background:
+    radial-gradient(56px circle at var(--a2-lx) var(--a2-ly), rgb(255 255 255 / calc(0.85 * var(--a2-li))), rgb(255 255 255 / 0) 72%),
+    linear-gradient(180deg, var(--a2c-ring-top) 0%, rgb(255 255 255 / 0) 36%, rgb(255 255 255 / 0) 72%, var(--a2c-ring-bottom) 100%),
+    var(--a2c-accent-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  opacity: var(--a2c-ring-alpha);
+  transition: opacity 0.25s ease;
+}
+html[data-cpm-theme='glass'] .cpm-mic-capsule:not(:disabled):is(:hover, :focus-visible)::before {
+  opacity: 1;
+  transition: opacity 0.15s ease;
+}
+/* 声波：两个伪元素各画一组竖条（mask），颜色 = 强调色（渐变）；浅色方案压暗一点保对比度 */
+html[data-cpm-theme='glass'] .cpm-mic-wave {
+  position: relative;
+  z-index: 3;
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 16px;
+}
+html[data-cpm-theme='glass'] .cpm-mic-wave::before,
+html[data-cpm-theme='glass'] .cpm-mic-wave::after {
+  content: '';
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 20px;
+  height: 16px;
+  margin: -8px 0 0 -10px;
+  background: linear-gradient(var(--a2c-wave-shade), var(--a2c-wave-shade)), var(--a2c-accent-grad);
+  -webkit-mask: var(--a2m-wave-odd) center / 100% 100% no-repeat;
+  mask: var(--a2m-wave-odd) center / 100% 100% no-repeat;
+}
+html[data-cpm-theme='glass'] .cpm-mic-wave::after {
+  -webkit-mask-image: var(--a2m-wave-even);
+  mask-image: var(--a2m-wave-even);
+}
+/* 文字：主字色、半粗；通透档叠一点白晕（家族 --a2g-text-shadow），暗色方案换暗影 */
+html[data-cpm-theme='glass'] .cpm-mic-label {
+  position: relative;
+  z-index: 3;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  text-shadow: var(--a2c-text-shadow);
+}
+/* 柔光：比胶囊大 18px 的盒子，只在中间（= 胶囊）铺强调色，模糊后把中间挖掉——玻璃里面仍是干净的通透，多彩方案就是一圈彩虹光。
+   静态 filter（不是 backdrop），交互时只改 opacity / transform */
+html[data-cpm-theme='glass'] .cpm-mic-glow {
+  position: absolute;
+  left: -18px;
+  right: -18px;
+  top: calc(50% - var(--a2c-h) / 2 - 18px);
+  height: calc(var(--a2c-h) + 36px);
+  padding: 18px;
+  box-sizing: border-box;
+  border-radius: calc(var(--a2c-h) / 2 + 18px);
+  pointer-events: none;
+  background: var(--a2c-accent-grad) content-box;
+  filter: blur(9px);
+  opacity: var(--a2c-glow-alpha);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  transition:
+    opacity 0.25s ease,
+    transform var(--a2g-dur-release) var(--a2g-spring);
+}
+html[data-cpm-theme='glass'] .cpm-mic-stage:has(> .cpm-mic-capsule:not(:disabled):is(:hover, :focus-visible)) > .cpm-mic-glow {
+  opacity: var(--a2c-glow-alpha-hover);
+  transition:
+    opacity 0.15s ease,
+    transform var(--a2g-dur-release) var(--a2g-spring);
+}
+html[data-cpm-theme='glass'] .cpm-mic-stage:has(> .cpm-mic-capsule:not(:disabled):active) > .cpm-mic-glow {
+  transform: scale(var(--a2g-press-scale));
+  transition:
+    opacity 0.08s ease-out,
+    transform var(--a2g-dur-press) var(--a2g-ease);
+}
+/* 连接中：柔光收一点（光环留着），声波两组反相起伏（只在连接那一两秒里跑，只动 transform） */
+html[data-cpm-theme='glass'] .cpm-mic-stage:has(> .cpm-mic-capsule:disabled) > .cpm-mic-glow {
+  opacity: calc(var(--a2c-glow-alpha) * 0.6);
+}
+html[data-cpm-theme='glass'] .cpm-mic-capsule:disabled > .cpm-mic-wave::before {
+  animation: cpm-mic-eq 0.9s ease-in-out infinite;
+}
+html[data-cpm-theme='glass'] .cpm-mic-capsule:disabled > .cpm-mic-wave::after {
+  animation: cpm-mic-eq 0.9s ease-in-out -0.45s infinite;
+}
+@keyframes cpm-mic-eq {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.45);
+  }
+}
+/* 摘要行：弱化成次要色（字号不变，下面不挪）；连接中胶囊自己写着「正在连接…」，摘要行就不再重复（占位保留）——
+   登录账户后两者之间还隔着前台 / 后台模型下拉（.cpm-start-models），连接中一并藏起（占位保留，下面不挪）；按通用兄弟 ~ 写。
+   Mac App（原生材质）不弱化：深壁纸上次要色读不清 */
+html[data-cpm-theme='glass'] .cpm-mic-summary {
+  color: var(--a2c-ink-2);
+  font-weight: 400 !important;
+}
+html[data-cpm-theme='glass'] .cpm-mic-row:has(.cpm-mic-capsule:disabled) ~ :is(.cpm-start-models, .cpm-mic-summary) {
+  visibility: hidden;
+}
+html[data-cpm-theme='glass'][data-cpm-material='native'] .cpm-mic-summary {
+  color: inherit;
+}
+/* 开始按钮右侧的桌宠开关（components/start/StartPetToggle；与「音频设备」按钮同款大号圆形）：关着 = 默认透明玻璃（同耳机按钮）；
+   开着 = type=primary（3d 节：通透玻璃 + 主色描边 + 深主色图标），静止时就铺 3d 节悬停那层主色薄雾，让「开」在通透玻璃上一眼可辨
+   （仍比开始胶囊轻：没有光环柔光）；悬停 / 按下浓一档。类名 + aria-pressed 抬优先级压过 3d 节（含其 :hover / :active），所以三态都在这里写全 */
+html[data-cpm-theme='glass'] .cpm-start-pet-toggle.ant-btn.ant-btn-variant-solid.ant-btn-color-primary[aria-pressed='true']:not(:disabled):not(.ant-btn-disabled):not(#a2b) {
+  background-image:
+    radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(255 255 255 / calc(var(--a2b-spec-outline) * var(--a2-li))), rgb(255 255 255 / calc(0.28 * var(--a2b-spec-outline) * var(--a2-li))) 45%, rgb(255 255 255 / 0) 100%),
+    linear-gradient(var(--a2b-outline-wash), var(--a2b-outline-wash)),
+    var(--a2g-sheen) !important;
+}
+html[data-cpm-theme='glass'] .cpm-start-pet-toggle.ant-btn.ant-btn-variant-solid.ant-btn-color-primary[aria-pressed='true']:not(:disabled):not(.ant-btn-disabled):not(#a2b):is(:hover, :active) {
+  background-color: var(--a2b-outline-fill-hover) !important;
+  background-image:
+    radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(255 255 255 / calc(1.1 * var(--a2b-spec-outline) * var(--a2-li))), rgb(255 255 255 / calc(0.32 * var(--a2b-spec-outline) * var(--a2-li))) 45%, rgb(255 255 255 / 0) 100%),
+    linear-gradient(var(--a2b-outline-wash-press), var(--a2b-outline-wash-press)),
+    var(--a2g-sheen) !important;
+}
+/* Chromium 透镜：glassInteractions.ts 按胶囊此刻的尺寸生成凸面玻璃位移滤镜（中心 1:1、贴边一圈沿外法线向外取样、RGB 色散），
+   写到按钮自己的 --cpm-mic-lens 并标 data-cpm-lens；只在悬停 / 按下时挂上（静止 0 层）。光环的柔光在按钮正后方：
+   透镜贴边一圈向外取样，把柔光弯进边缘带里 */
+html[data-cpm-theme='glass'][data-cpm-refraction='on'] .cpm-mic-capsule[data-cpm-lens]:is(:hover, :active):not(:disabled) {
+  backdrop-filter: var(--cpm-mic-lens) blur(var(--a2c-lens-blur)) saturate(150%);
+}
+
+/* ─── 11. 新页面：安装引导（/onboarding）、就绪清单卡、设置新分组（快速开始 / 语言 / 诊断…）──────────────────
+   卡片一律走 .cpm-card（glass.css / palettes.css 已按方案配好半透明面 + 亮边 + 投影）：引导内容卡、语言卡片组在组件上补了
+   cpm-card 类名；就绪清单卡与「快速开始」的配置文件卡原本就挂着。 */
+
+/* 11a. 引导是 AppShell 里的 fixed 全屏覆盖层：标准档靠不透明底色盖住下面的外壳；玻璃档不另铺一层底（浏览器里透出同一片环境光、
+   Mac App 里透出系统玻璃 + 暖雾），改为在它出现时把外壳侧栏藏起来（:has()，不改组件逻辑）。会话舱（z 1009）在两档都浮在引导之上，不动 */
+html[data-cpm-theme='glass'] .cpm-onboarding-root {
+  background: transparent !important;
+}
+  visibility: hidden;
+}
+/* 步骤栏 = 侧栏同一套口径：去框（不画底色 / 竖线），内容直接落在窗口背景上；次要字加深一档（压在环境光最浓的左上角） */
+html[data-cpm-theme='glass'] .cpm-onboarding-rail {
+  --cpm-text-secondary: #524d44;
+  background: transparent !important;
+  border-right-color: transparent !important;
+}
+html[data-cpm-theme='glass'][data-cpm-material='native'] .cpm-onboarding-rail {
+  --cpm-text-secondary: #4a463d;
+}
+/* 当前步 = macOS 26 侧栏选中口径：平涂 8% 灰圆角矩形（不凸起、无投影）；悬停出更淡的一层 */
+html[data-cpm-theme='glass'] .cpm-onboarding-steps button {
+  border-radius: 8px !important;
+  transition: background-color 0.18s ease;
+}
+html[data-cpm-theme='glass'] .cpm-onboarding-steps button[aria-current='step'] {
+  background: var(--a2g-select) !important;
+}
+html[data-cpm-theme='glass'] .cpm-onboarding-steps button:not([aria-current='step']):hover {
+  background: var(--a2g-select-hover) !important;
+}
+/* 内容卡：玻璃卡片（圆角跟卡片 token）；欢迎页的四件事 = 浅着色玻璃小块 */
+html[data-cpm-theme='glass'] .cpm-onboarding-welcome [data-essential] {
+  background: var(--a2g-tint-soft-wash) !important;
+  background-image: linear-gradient(var(--a2g-tint-soft), var(--a2g-tint-soft)) !important;
+  box-shadow:
+    var(--a2g-tint-soft-edge),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+html[data-cpm-theme='glass'] .cpm-onboarding-language {
+  border-color: var(--a2g-hairline) !important;
+}
+
+
+/* ─── 12. Chromium 透镜折射（data-cpm-refraction=on）：glassInteractions.ts 按控件实际尺寸生成滤镜并写 --a2-rf ────────
+   只在悬停的那一个控件上临时生效（静止时 0 层；静态背景上折射本来也看不出，悬停时「弯光带」随光斑一起出现）；
+   分段滑块在滑动 / 拖动时、开关圆钮在按住时生效。容器里 / 表格里的按钮不起透镜。 */
+html[data-cpm-theme='glass'][data-cpm-refraction='on'] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed, .ant-btn-variant-text):not(:disabled):not(.ant-btn-disabled):hover,
+html[data-cpm-theme='glass'][data-cpm-refraction='on'] .cpm-channel-toggle:not(:disabled):hover {
+  backdrop-filter: var(--a2-rf, none) saturate(160%);
+}
+html[data-cpm-theme='glass'][data-cpm-refraction='on'] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-table, .cpm-task-card) .ant-btn:hover {
+  backdrop-filter: none;
+}
+/* 分段滑块：滑动中抬到标签之上，透镜把底下的标签拉弯（中心 1:1、贴边压缩 + 色散） */
+html[data-cpm-theme='glass'][data-cpm-refraction='on'] .ant-segmented .ant-segmented-thumb {
+  z-index: 2;
+  background-color: rgba(250, 250, 250, 0.2) !important;
+  backdrop-filter: var(--a2-rf-thumb, blur(0.5px)) saturate(150%) brightness(1.03);
+}
+/* 开关圆钮：按住时折射轨道——真折射已经把轨道色透上来了，体内只剩 ~18% 白雾 + 高光 / 焦散（不再画「副本」色） */
+html[data-cpm-theme='glass'][data-cpm-refraction='on'] .ant-switch:not(.ant-switch-disabled):active .ant-switch-handle::before {
+  background:
+    radial-gradient(ellipse 36% 26% at 26% 18%, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 72%),
+    radial-gradient(ellipse 70% 38% at 50% 104%, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 72%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.03), rgba(0, 0, 0, 0) 40%),
+    linear-gradient(rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.18));
+  backdrop-filter: var(--a2-rf-knob, blur(0.5px)) saturate(160%) brightness(1.05);
+}
+
+/* ─── 13. Mac App 原生 Liquid Glass（渐进增强：macOS 26 WKWebView 开了 _setUseSystemAppearance 时才成立） ──────────
+   作者 CSS 直接用系统材质（UI 进程里挂 CABackdropLayer + SDF，真透镜化网页自身内容）。@supports 不成立（Chromium / Safari /
+   普通 WKWebView）时整段忽略，走上面的 CSS 模拟，行为不变。
+   做法 =「预热 + 交叉淡化」（真机实测：静止时原生玻璃几乎不花钱，只有取样区下面在变才重画；opacity:0 的原生层不参与合成）：
+   - 玻璃按钮 / 通道胶囊的 ::before 常驻一层原生材质（实测 -apple-visual-effect 在 ::before / ::after 上都生效，UI 进程各挂一个
+     材质宿主层），静止 opacity:0，由元素自身的 CSS 模拟负责显示；
+   - 悬停 / 键盘焦点 / 按下：0.2s 里原生层淡入、CSS 模拟（体色 / 体内光 / 边缘阴影，经 --a2-sim）同步淡出；离开时反过来；
+   - 指针光斑 + 按下光挪到 ::after（叠在原生层上面，比模拟版轻）；浅着色（默认 + 危险、选中的通道胶囊）= ::before 自己的背景色盖在原生玻璃上（折射还在），描边主按钮的原生层透明；
+   - 常驻可见的原生只有 1 个：侧栏「新会话」（每页都在的唯一主操作，侧栏去框后正好直接压在窗口玻璃上）→ 每个场景静止时可见原生 = 1；
+   - 开关：圆钮的 ::after 预热一颗原生 Clear 透镜（尺寸 = 按住时的大透镜），按住时淡入、白色圆钮淡出；分段：滑动中的滑块 /
+     拖动透镜本来就是临时元素，直接用原生 Clear；
+   - 不用原生：大面板（语音栏 761×104 压在流式输出上、会话舱、授权卡、弹窗等）与它们里面的按钮、表格与任务卡里的小控件；
+   - 圆角只认统一值（这里都是胶囊 999px / inherit 胶囊）；明暗跟 color-scheme（一律 light，暗色方案由 palettes.css 改成 dark）。:not(#a2-native) 只为抬优先级。 */
+@supports (-apple-visual-effect: -apple-system-glass-material) {
+  /* 预热的原生层（::before）：静止透明、不参与合成 */
+  html[data-cpm-theme='glass'] :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native)::before {
+    content: '' !important;
+    inset: -1px !important;
+    padding: 0 !important;
+    -webkit-mask: none !important;
+    mask: none !important;
+    background: transparent !important;
+    -apple-visual-effect: -apple-system-glass-material-clear;
+    color-scheme: light;
+    opacity: 0 !important;
+    transition: opacity 0.2s ease !important;
+  }
+  html[data-cpm-theme='glass'] :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native):is(:hover, :focus-visible, :active)::before,
+  html[data-cpm-theme='glass'] .cpm-glass-sidebar > .ant-btn.ant-btn-block:not(:disabled):not(#a2-native)::before {
+    opacity: 1 !important;
+  }
+  /* 浅着色：原生层自己的背景色（默认 + 危险 = 淡红、选中的通道胶囊 = 浅主色）；着色主按钮是 outline，原生层透明（第 13 节末尾） */
+  html[data-cpm-theme='glass'] :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native).ant-btn-dangerous:not(.ant-btn-variant-solid)::before {
+    background: var(--a2g-danger-soft) !important;
+  }
+  html[data-cpm-theme='glass'] :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native)[aria-pressed='true']::before {
+    background: var(--a2g-tint-soft) !important;
+  }
+  /* CSS 模拟层：体内光改成乘 --a2-sim（可过渡），和体色 / 边缘阴影一起在交互时 0.2s 淡出 */
+  html[data-cpm-theme='glass'] :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native) {
+    --a2g-sheen: linear-gradient(180deg, rgb(255 255 255 / calc(0.3 * var(--a2-sim))) 0%, rgb(255 255 255 / 0) 16%, rgb(255 255 255 / 0) 84%, rgb(255 255 255 / calc(0.34 * var(--a2-sim))) 100%);
+    --a2g-caustic: radial-gradient(ellipse 62% 46% at 50% 108%, rgb(255 255 255 / calc(0.2 * var(--a2-sim))), rgb(255 255 255 / 0) 72%);
+    background-image: var(--a2g-sheen), var(--a2g-caustic) !important;
+    transition:
+      transform var(--a2g-dur-release) var(--a2g-spring),
+      background-color 0.2s ease,
+      box-shadow 0.2s ease,
+      color 0.2s ease,
+      --a2-sim 0.2s ease,
+      --a2-lx var(--a2g-return) var(--a2g-ease),
+      --a2-ly var(--a2g-return) var(--a2g-ease),
+      --a2-li 0.25s ease !important;
+  }
+  html[data-cpm-theme='glass'] :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native):is(:hover, :focus-visible, :active),
+  html[data-cpm-theme='glass'] .cpm-glass-sidebar > .ant-btn.ant-btn-block:not(:disabled):not(#a2-native) {
+    --a2-sim: 0;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  html[data-cpm-theme='glass'] :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native):is(:hover, :focus-visible, :active) {
+    transition:
+      transform var(--a2g-dur-press) var(--a2g-ease),
+      background-color 0.2s ease,
+      box-shadow 0.2s ease,
+      color 0.2s ease,
+      --a2-sim 0.2s ease,
+      --a2-lx var(--a2g-follow) linear,
+      --a2-ly var(--a2g-follow) linear,
+      --a2-li 0.15s ease !important;
+  }
+  /* 指针光 + 按下光：叠在原生层上（::after 在 ::before 之后绘制），比模拟版轻 */
+  html[data-cpm-theme='glass'] :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native)::after {
+    background:
+      radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(255 255 255 / calc(0.32 * var(--a2-li))), rgb(255 255 255 / calc(0.1 * var(--a2-li))) 45%, rgb(255 255 255 / 0) 100%),
+      radial-gradient(circle var(--a2-pr) at var(--mx, 50%) var(--my, 50%), rgb(255 255 255 / calc(0.24 * var(--a2-ro))), rgb(255 255 255 / calc(0.08 * var(--a2-ro))) 62%, rgb(255 255 255 / 0)) !important;
+  }
+  /* 分段：滑动中的滑块、拖动透镜 = 原生 Clear 透镜（临时元素，盒子 = 透镜本体、统一圆角，不需要标签副本 / clip-path） */
+  html[data-cpm-theme='glass'] :where(.ant-segmented-thumb, .cpm-seg-lens-glass):not(#a2-native) {
+    -apple-visual-effect: -apple-system-glass-material-clear;
+    color-scheme: light;
+    background-color: rgba(250, 250, 250, 0.22) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  html[data-cpm-theme='glass'] .ant-segmented .ant-segmented-thumb:not(#a2-native) {
+    border-radius: 999px;
+  }
+  html[data-cpm-theme='glass'] .cpm-seg-lens-glass:not(#a2-native) {
+    inset: var(--a2-lens-m);
+    padding: 0;
+    clip-path: none;
+    border-radius: var(--a2-lens-r);
+    overflow: visible;
+  }
+  html[data-cpm-theme='glass'] .cpm-seg-lens-rim:not(#a2-native) {
+    background: none;
+    box-shadow: 0 8px 18px -6px rgba(0, 0, 0, 0.16);
+  }
+  /* 开关：圆钮的 ::after 预热一颗原生 Clear 透镜（= 按住时的大透镜尺寸），按住时淡入、白色圆钮（::before）淡成近透明；表格里的开关不用 */
+  html[data-cpm-theme='glass'] .ant-switch:not(:where(.ant-table *)) .ant-switch-handle:not(#a2-native)::after {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--a2-knob-grow-y)) calc(-1 * var(--a2-knob-grow-x));
+    border-radius: 999px;
+    pointer-events: none;
+    background: rgba(255, 255, 255, 0.08);
+    -apple-visual-effect: -apple-system-glass-material-clear;
+    color-scheme: light;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+  }
+  html[data-cpm-theme='glass'] .ant-switch:not(.ant-switch-disabled):not(:where(.ant-table *)):active .ant-switch-handle:not(#a2-native)::after {
+    opacity: 1;
+    transition: opacity 0.14s ease;
+  }
+  html[data-cpm-theme='glass'] .ant-switch:not(.ant-switch-disabled):not(:where(.ant-table *)):active .ant-switch-handle:not(#a2-native)::before {
+    background: rgba(255, 255, 255, 0.1) !important;
+    box-shadow: none !important;
+  }
+  /* 描边主按钮（outline）：原生层透明（纯中性原生玻璃），主色描边与字留在元素上——原生层收进描边以内（上面的原生层外扩 1px 会盖住描边）。
+     :not(#a2b):not(#a2b-native) 两个 ID：压过上面单 ID 的通用原生规则 */
+  html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid:not(:disabled):not(.ant-btn-disabled):not(#a2b):not(#a2b-native)::before {
+    inset: 0 !important;
+    background: transparent !important;
+  }
+  html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid:is(.ant-btn-color-primary, .cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(:where(.cpm-video-window) *):not(#a2b):not(#a2b-native) {
+    color: var(--a2g-accent-ink, #9c4526) !important;
+    border-color: var(--a2b-outline-line) !important;
+  }
+  html[data-cpm-theme='glass'] .ant-btn.ant-btn-variant-solid.ant-btn-color-dangerous:not(.cpm-btn-accent):not(:disabled):not(.ant-btn-disabled):not(:where(.cpm-video-window) *):not(#a2b):not(#a2b-native) {
+    color: var(--a2g-danger-ink, #b42318) !important;
+    border-color: var(--a2b-danger-outline-line) !important;
+  }
+
+  /* 开始按钮（胶囊 · 光环）：原生层挂在舞台 .cpm-mic-stage 的 ::before——按钮正后方、同尺寸、统一圆角（高 / 2），:has() 跟按钮的
+     悬停 / 键盘焦点 / 按下淡入、按下时和按钮一起放大；按钮自己的 ::before 是光环（样式本身，留着），字 / 声波在按钮上，
+     自然叠在原生玻璃上面。静止：1 个 opacity 0 的预热层、0 个可见。明暗跟配色（暗色方案 = dark 玻璃）。
+     交互时：体色的雾与投影淡出（后面的原生玻璃接手），体内光 / 指针光 / 按压光照旧画在上面 */
+  html[data-cpm-theme='glass'] .cpm-mic-capsule:not(#a2-native) {
+    transition:
+      transform var(--a2g-dur-release) var(--a2g-spring),
+      box-shadow 0.2s ease,
+      background-color 0.2s ease,
+      --a2-lx var(--a2g-return) var(--a2g-ease),
+      --a2-ly var(--a2g-return) var(--a2g-ease),
+      --a2-li 0.25s ease,
+      --a2-ro 0.55s ease,
+      --a2-pr 0s linear 0.55s;
+  }
+  html[data-cpm-theme='glass'] .cpm-mic-capsule:not(:disabled):not(#a2-native):hover {
+    transition:
+      transform var(--a2g-dur-release) var(--a2g-spring),
+      box-shadow 0.2s ease,
+      background-color 0.2s ease,
+      --a2-lx var(--a2g-follow) linear,
+      --a2-ly var(--a2g-follow) linear,
+      --a2-li 0.15s ease,
+      --a2-ro 0.55s ease,
+      --a2-pr 0s linear 0.55s;
+  }
+  html[data-cpm-theme='glass'] .cpm-mic-capsule:not(:disabled):not(#a2-native):active {
+    transition:
+      transform var(--a2g-dur-press) var(--a2g-ease),
+      box-shadow 0.12s ease,
+      background-color 0.12s ease,
+      --a2-lx var(--a2g-follow) linear,
+      --a2-ly var(--a2g-follow) linear,
+      --a2-li 0.08s ease-out,
+      --a2-ro 0.08s ease-out,
+      --a2-pr 0.5s var(--a2g-ease);
+  }
+  html[data-cpm-theme='glass'] .cpm-mic-capsule:not(:disabled):not(#a2-native):is(:hover, :focus-visible, :active) {
+    background-color: transparent;
+    box-shadow: none;
+  }
+  html[data-cpm-theme='glass'] .cpm-mic-stage:not(#a2-native)::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(50% - var(--a2c-h) / 2);
+    height: var(--a2c-h);
+    border-radius: calc(var(--a2c-h) / 2);
+    pointer-events: none;
+    -apple-visual-effect: -apple-system-glass-material-clear;
+    color-scheme: var(--a2c-scheme);
+    opacity: 0;
+    transition:
+      opacity 0.2s ease,
+      transform var(--a2g-dur-release) var(--a2g-spring);
+  }
+  html[data-cpm-theme='glass'] .cpm-mic-stage:has(> .cpm-mic-capsule:not(:disabled):is(:hover, :focus-visible, :active)):not(#a2-native)::before {
+    opacity: 1;
+  }
+  html[data-cpm-theme='glass'] .cpm-mic-stage:has(> .cpm-mic-capsule:not(:disabled):active):not(#a2-native)::before {
+    transform: scale(var(--a2g-press-scale));
+    transition:
+      opacity 0.2s ease,
+      transform var(--a2g-dur-press) var(--a2g-ease);
+  }
+}
+
+/* ─── 14. 减少动态效果（SPEC §4）：去掉缩放和弹簧、光斑直接到位，只留亮度变化 ──────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  html[data-cpm-theme='glass'] .ant-btn,
+  html[data-cpm-theme='glass'] .cpm-channel-toggle,
+  html[data-cpm-theme='glass'] .cpm-side-nav,
+  html[data-cpm-theme='glass'] .cpm-side-row {
+    transition: none !important;
+  }
+  html[data-cpm-theme='glass'] .ant-btn:active,
+  html[data-cpm-theme='glass'] .cpm-channel-toggle:active {
+    transform: none !important;
+  }
+  html[data-cpm-theme='glass'] .ant-btn::after,
+  html[data-cpm-theme='glass'] .cpm-channel-toggle::after {
+    display: none;
+  }
+  html[data-cpm-theme='glass'] .ant-segmented .ant-segmented-thumb {
+    scale: 1;
+  }
+  /* 开始按钮：去掉放大回弹、按压柔光扩散与连接中的声波起伏，只留亮度（光位直接到位）；舞台上的柔光 / 原生预热层不随按下放大 */
+  html[data-cpm-theme='glass'] .cpm-mic-capsule,
+  html[data-cpm-theme='glass'] .cpm-mic-capsule > .cpm-mic-wave {
+    --a2-pr: 0px !important;
+    transition: none !important;
+  }
+  html[data-cpm-theme='glass'] .cpm-mic-capsule:is(:hover, :active) {
+    transform: none !important;
+  }
+  html[data-cpm-theme='glass'] .cpm-mic-capsule::before,
+  html[data-cpm-theme='glass'] .cpm-mic-wave::before,
+  html[data-cpm-theme='glass'] .cpm-mic-wave::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  html[data-cpm-theme='glass'] .cpm-mic-stage > .cpm-mic-glow,
+  html[data-cpm-theme='glass'] .cpm-mic-stage::before {
+    transition: none !important;
+    transform: none !important;
+  }
+  /* 分段交互透镜不出（glassInteractions.ts 在减少动态效果时也不建它），这里兜底 */
+  html[data-cpm-theme='glass'] .cpm-seg-lens {
+    display: none;
+  }
+}

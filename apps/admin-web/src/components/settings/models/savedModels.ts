@@ -1,0 +1,1164 @@
+/**
+ * 设置 › 模型与端点 › 「已配置列表」的纯函数层（无 React；ModelListPane / SavedModelList / ModelEntryEditor 与单测共用）。
+ *
+ * 用户反馈 10-10：「模型与端点部分不要铺开几个选项，改为一级菜单显示设置好的可选列表，可以增加或修改，新增 / 修改是二级菜单」。
+ * 数据落在两个 json 配置键（整数组覆盖写入；核心代码不读它们，「使用」时由前端把条目字段写进运行键）：
+ * - brain.savedModels：SavedBrainModel[]（名称 / 服务商预设 / 端点 / 模型名 / API Key）。
+ * 类型在此本地声明（与 @cpmo/protocol saved-models.ts 的 zod schema 同形）：协议包是 CJS，前端对它只做 type-only 导入（零运行时依赖），
+ * 所以「能不能原样写回」的结构校验（storableSavedItem）这里有一份字面副本，单测与协议包逐项对照；
+ * 「这条记录是不是账户提供方代管的选择」一律问 ext/account 的 isManagedActiveId（本模块不认识任何提供方自己的 id 形状）。
+ *
+ * 口径：
+ * - 「使用中」（12-01 起）：先看 activeEntryId（o5-adapter / brain 的同名键，「使用」时与运行键同一次 PUT 写入）——记的是哪条就是哪条，唯一；
+ *   记录是账户提供方代管的来源（见 ext/account 的 isManagedActiveId）→ 自定义列表里没有条目使用中；没记录 / 记录的条目已删 / 运行键被别处改得
+ *   liveModel / liveVoice；后台比端点 + 模型名），多条命中时取最近使用 / 更新的那条（entryRecency），保证每个分区最多一条；
+ * - 列表显示顺序（orderEntries）：使用中置顶，其余按最近使用 / 更新时间降序，同值保持存储顺序；存储顺序不动（新条目追加到末尾）；
+ * - 「使用」只写条目里有定义且非空的键：条目没 Token / Key 时不写 backendToken / apiKey，保留运行键现值；
+ *   Checkpoint Profile 走）。沿用上一个端点的 profile 会被别的部署拒掉（10-10：o5-0930… 发给 family10 部署 → conflicts with Checkpoint Profile value）；
+ *   `[]` = 无壳、`{}` = 跟随部署、`false` = 校验证书都是值，照存照写（覆盖上一个端点留下的壳 / unit 策略 / 跳过校验）；壳文本段原样不 trim
+ *   （训练壳段尾的换行是壳的一部分）。parse / normalize / 运行键读取 / 「使用」都走 endpointSettingsOf 一条路。老条目没有这几项，「使用」照旧不动，
+ *   编辑器里 TLS / standalone 是三态（沿用当前 = 不存 / 两个明确值）；新条目默认明确存（TLS 校验证书，选 semantic-v4 时 standalone 开）；
+ *   界面一键「应用推荐配方」，写入后可顺带记回条目（recipeFieldsFromPreview）；条目使用中时编辑器能「记下当前配方」（runtimeRecipeOf）；
+ * - 首次迁移：列表为空且运行键已配置（前台 backendWsUrl 非空；后台端点非占位且模型名非空）→ 自动生成一条「当前配置」，
+ *   token / key 留空（describe 返回的是脱敏形态，拿不到明文），checkpoint profile 不快照（跟随部署）、配方（两个音频 / 壳 / unit 策略，v4 另有解码策略
+ * - 配置文件锁：该键 source === 'file' → 列表只读；
+ * - 写列表一律走 savedListWrite.ts（先取最新配置面、按 id 合并、同一命名空间串行）：parseSavedList 认不出的条目原样保留，不会因为一次写入而消失。
+ */
+import type { Messages } from '../../../i18n/messages';
+import type { ConfigFieldDescriptor, ConfigNamespaceDescriptor } from '../../../types/api';
+// 这里只取纯函数判定，所以直接引 registry（ext/account 的 index 会把自带提供方整棵 UI 一起拉进来，
+// 而本模块被一堆纯数据单测直接引用，不该因此拖进 React / window 依赖）。提供方的注册由 index 在应用启动时完成。
+import { isManagedActiveId } from '../../../ext/account/registry';
+import { RELEASE_PROFILE } from '../../../release-profile';
+import { BRAIN_PROVIDERS, inferProvider, presetDraft, providerById, type BrainProviderId } from './brainProviders';
+import {
+  BUILTIN_REF_AUDIO,
+  DEFAULT_VOICE_PROVIDER_ID,
+  GPT_LIVE_DEFAULT_MODEL,
+  GPT_LIVE_DEFAULT_VOICE,
+  O5_AUDIO_PATH_FIELDS,
+  defaultDialectOf,
+  inferVoiceProvider,
+  isGptLiveDialect,
+  isBase64SemanticDialect,
+  isMossLiveDialect,
+  voiceProviderById,
+  voiceProviderOfDialect,
+  type VoiceProviderId,
+} from './voiceProviders';
+
+/** 随包参考音频引用的前缀（`builtin:<文件名>`，见 voiceProviders.BUILTIN_REF_AUDIO）：只有 semantic-v4 认，v3 下填它开会话即报错。 */
+const BUILTIN_AUDIO_PREFIX = 'builtin:';
+
+export type ModelRole = 'voice' | 'brain';
+
+/**
+ * o5-adapter.dialect 的词表（与 core WIRE_DIALECTS、protocol SAVED_VOICE_ENDPOINT_DIALECTS 同词表）。
+ */
+
+/** o5-adapter.decodingPolicy 的词表（与 core O5_DECODING_POLICIES、protocol SAVED_VOICE_DECODING_POLICIES 同词表；只有 semantic-v4 读）。 */
+export type DecodingPolicy = 'constrained_decoding' | 'raise_protocol_error';
+export const DECODING_POLICIES: readonly DecodingPolicy[] = ['constrained_decoding', 'raise_protocol_error'];
+
+/**
+ * 条目里「存没存按有没有这个键判」的五项（字段名 = o5-adapter 运行键名；`[]` / `{}` / `false` 都是值）：
+ */
+export const ENTRY_SETTING_FIELDS = ['tlsInsecureSkipVerify', 'standaloneEnabled', 'systemSegments', 'unitPolicy', 'decodingPolicy'] as const;
+export type EntrySettingField = (typeof ENTRY_SETTING_FIELDS)[number];
+
+/**
+ * TTS Prompt 音频 / unit 策略 / 解码策略（v4 与 v5）。含义随训练线与协议变（v3 配方 = 小钢炮壳 + 部署服务器路径 + 带预算的 unit 策略；v4 训练预设 = 无壳 +
+ * builtin: / 本机 WAV + {} 跟随部署 + constrained_decoding），没存的那几项「使用」后沿用上一个端点的值。解码策略只有 semantic-v4 读，
+ * 只对 v4 条目算（entryRecipeFieldsOf）。checkpointProfileId 不算（没钉 = 跟随部署，每次都写）；TLS / standalone 不算（端点属性，各有编辑行）。
+ */
+export const ENTRY_RECIPE_FIELDS = ['systemSegments', 'systemRefAudioPath', 'ttsPromptAudioPath', 'unitPolicy', 'decodingPolicy'] as const;
+export type EntryRecipeField = (typeof ENTRY_RECIPE_FIELDS)[number];
+export type EntryRecipe = Partial<Pick<SavedVoiceEndpoint, EntryRecipeField>>;
+
+/** 新条目选 semantic-v4 时 standalone 的初值：v4 默认开启（core 全局默认仍是关，GPT-Live 维持 0.2.25 行为；v3 / realtime-plain 本来就不发）。 */
+export const V4_STANDALONE_DEFAULT = true;
+
+/** o5-adapter.savedEndpoints 的一条。 */
+export interface SavedVoiceEndpoint {
+  id: string;
+  label: string;
+  /** voiceProviders 预设 id（omni / gpt-live）；旧条目没有，读取时按 WS 地址反推（inferVoiceProvider）。 */
+  provider?: string;
+  backendWsUrl: string;
+  /** 明文（本地单机库；导出脱敏）。 */
+  backendToken?: string;
+  dialect?: VoiceDialect;
+  checkpointProfileId?: string;
+  ttsPromptAudioPath?: string;
+  /** System 参考音频（「使用」写 systemRefAudioPath；与 ttsPromptAudioPath 同口径：存了才写，没存保留运行键现值）；老条目没有。 */
+  systemRefAudioPath?: string;
+  tlsInsecureSkipVerify?: boolean;
+  /** 独立文本通道（「使用」写 standaloneEnabled）；只有 semantic-v4 / semantic-v5 条目存（编辑器只对这两个协议出这一行），老条目没有 = 沿用当前。 */
+  standaloneEnabled?: boolean;
+  /** 壳文本段快照（「使用」写 systemSegments；`[]` = 无壳，也照写；段文本原样不 trim）。 */
+  systemSegments?: string[];
+  /** FC unit policy 快照（「使用」写 unitPolicy；`{}` = 跟随部署，也照写）。 */
+  unitPolicy?: Record<string, unknown>;
+  /** 解码策略快照（「使用」写 decodingPolicy；semantic-v4 与 semantic-v5 读）。 */
+  decodingPolicy?: DecodingPolicy;
+  model?: string;
+  voice?: string;
+  note?: string;
+  createdAt: number;
+  updatedAt: number;
+  /** 最近一次「使用」的时间（列表排序用；老条目没有）。 */
+  lastUsedAt?: number;
+}
+
+/** brain.savedModels 的一条。 */
+export interface SavedBrainModel {
+  id: string;
+  label: string;
+  /** brainProviders 预设 id（custom / anthropic / openai / dashscope / deepseek / zhipu / moonshot / ollama）。 */
+  provider: string;
+  endpoint: string;
+  model: string;
+  /** 明文（本地单机库；导出脱敏）。 */
+  apiKey?: string;
+  note?: string;
+  createdAt: number;
+  updatedAt: number;
+  /** 最近一次「使用」的时间（列表排序用；老条目没有）。 */
+  lastUsedAt?: number;
+}
+
+export type SavedEntry = SavedVoiceEndpoint | SavedBrainModel;
+
+export const VOICE_NAMESPACE = 'o5-adapter';
+export const BRAIN_NAMESPACE = 'brain';
+/** 角色 → 配置面。 */
+export const ROLE_NAMESPACE: Readonly<Record<ModelRole, string>> = { voice: VOICE_NAMESPACE, brain: BRAIN_NAMESPACE };
+/** 角色 → 保存列表所在的 json 键。 */
+export const SAVED_LIST_KEY: Readonly<Record<ModelRole, string>> = { voice: 'savedEndpoints', brain: 'savedModels' };
+/** 「当前用的是哪一条」所在的键（两个配置面同名；值是某条自定义条目的 id，或账户提供方写的代管 id）。 */
+export const ACTIVE_ENTRY_KEY = 'activeEntryId';
+
+/** 角色 → 就绪体检项 key（与配置面同名）。 */
+export const ROLE_PRECHECK_KEY: Readonly<Record<ModelRole, string>> = { voice: 'o5-adapter', brain: 'brain' };
+/** 条目 id 前缀。 */
+export const ENTRY_ID_PREFIX: Readonly<Record<ModelRole, string>> = { voice: 've_', brain: 'bm_' };
+export const ENTRY_ID_RANDOM_LENGTH = 8;
+
+/** 「使用」会写进的运行键（= 旧卡片上露出的字段；TasksPane / settingsSections.MODEL_CARDS 与之同口径）。 */
+export const VOICE_RUNTIME_FIELDS: readonly string[] = ['backendWsUrl', 'backendToken'];
+export const BRAIN_RUNTIME_FIELDS: readonly string[] = ['endpoint', 'model', 'apiKey'];
+
+/**
+ * 分区标题行「高级设置（N）›」打开的整面二级弹窗里不出的键：条目列表本身 + 「使用」写进的运行键 + 条目编辑器管的协议
+ * 与 semantic-v5 的参考音频语言——这些都走条目改，直接在整面里改会和已保存条目各说各话；配置面的其余字段（会话预热、
+ * 轮数 / 超时、音色、参考音频、配方来源……）0.2.13 设置弹窗上线后只剩深链能到，这个入口补回来（10-10）。
+ * refAudioLang 同时在 O5_ONLY_VOICE_FIELDS 里（它也只对 MiniCPM-o 5.5 生效），两处都列是有意的。
+ */
+export const ROLE_ENTRY_MANAGED_FIELDS: Readonly<Record<ModelRole, readonly string[]>> = {
+  voice: [...VOICE_RUNTIME_FIELDS, 'dialect', 'refAudioLang', 'savedEndpoints'],
+  brain: [...BRAIN_RUNTIME_FIELDS, 'savedModels'],
+};
+
+/**
+ * Token2Wav 音色、System segments / 参考音频 / TTS Prompt / Segments 布局、Checkpoint Profile / unit 策略 / non-spoken 调度、
+ * 自带适配器另外贡献的键由 ./internal/*.ts 并进来（公开版没有那些键，也就不并）。
+ */
+export const O5_ONLY_VOICE_FIELDS: readonly string[] = [
+  'voice',
+  'systemSegments',
+  'liveToolUpdateEnabled',
+  'queueGate',
+  'queueDoneTimeoutMs',
+  'mediaMode',
+  'generateAudio',
+  'systemRefAudioPath',
+  'ttsPromptAudioPath',
+  'segmentsLayout',
+  'checkpointProfileId',
+  'unitPolicy',
+  'nonSpokenScheduling',
+  'decodingPolicy',
+  'recipeSources',
+  // 自带适配器贡献的键（./internal/*.ts，被导出清单排除）：公开版的 schema 里没有它们，所以这里也什么都不并
+  ...Object.values(import.meta.glob<{ o5OnlyFields?: readonly string[] }>('./internal/*.ts', { eager: true })).flatMap((mod) => mod.o5OnlyFields ?? []),
+];
+export const GPT_LIVE_ONLY_VOICE_FIELDS: readonly string[] = ['liveModel', 'liveVoice'];
+export const MOSS_ONLY_VOICE_FIELDS: readonly string[] = [
+  'mossModel',
+  'mossUser',
+  'mossMemoryScope',
+  'mossPersonaName',
+  'mossInstructions',
+  'mossVideoSource',
+];
+
+export function advancedExcludeOf(role: ModelRole, descriptor: ConfigNamespaceDescriptor | undefined): readonly string[] {
+  if (role === 'brain') return ROLE_ENTRY_MANAGED_FIELDS.brain;
+  const dialect = fieldText(descriptor, 'dialect');
+  const dialectOnly = isGptLiveDialect(dialect)
+    ? [...O5_ONLY_VOICE_FIELDS, ...MOSS_ONLY_VOICE_FIELDS]
+    : isMossLiveDialect(dialect)
+      ? [...O5_ONLY_VOICE_FIELDS, ...GPT_LIVE_ONLY_VOICE_FIELDS]
+      : [...GPT_LIVE_ONLY_VOICE_FIELDS, ...MOSS_ONLY_VOICE_FIELDS];
+  return [...ROLE_ENTRY_MANAGED_FIELDS.voice, ...dialectOnly];
+}
+
+const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+/** 新条目 id：前缀 + 8 位 [a-z0-9]（random 可注入，单测用）。 */
+export function newEntryId(role: ModelRole, random: () => number = Math.random): string {
+  let tail = '';
+  for (let index = 0; index < ENTRY_ID_RANDOM_LENGTH; index += 1) {
+    const slot = Math.min(ID_ALPHABET.length - 1, Math.max(0, Math.floor(random() * ID_ALPHABET.length)));
+    tail += ID_ALPHABET[slot];
+  }
+  return `${ENTRY_ID_PREFIX[role]}${tail}`;
+}
+
+export function isVoiceEntry(entry: SavedEntry): entry is SavedVoiceEndpoint {
+  return typeof (entry as SavedVoiceEndpoint).backendWsUrl === 'string';
+}
+
+const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+const nonEmpty = (value: unknown): string | undefined => {
+  const candidate = text(value);
+  return candidate !== undefined && candidate.trim() !== '' ? candidate : undefined;
+};
+const stamp = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+
+export function isVoiceDialect(value: unknown): value is VoiceDialect {
+  return typeof value === 'string' && (VOICE_DIALECTS as readonly string[]).includes(value);
+}
+
+export function isDecodingPolicy(value: unknown): value is DecodingPolicy {
+  return typeof value === 'string' && (DECODING_POLICIES as readonly string[]).includes(value);
+}
+
+/**
+ * 「存没存按有没有这个键判」的五项的唯一读写口（parse / normalize / 运行键读取 / 「使用」共用）：只收类型对的——布尔 / 字符串数组 /
+ * 普通对象 / 解码策略词表，`[]` `{}` `false` 照收；类型不对当没存。数组 / 对象复制一份（条目之间、条目与运行键之间不共享引用），
+ * 壳文本段原样不 trim。
+ */
+export function endpointSettingsOf(record: Readonly<Record<string, unknown>>): Partial<Pick<SavedVoiceEndpoint, EntrySettingField>> {
+  const out: Partial<Pick<SavedVoiceEndpoint, EntrySettingField>> = {};
+  if (typeof record.tlsInsecureSkipVerify === 'boolean') out.tlsInsecureSkipVerify = record.tlsInsecureSkipVerify;
+  if (typeof record.standaloneEnabled === 'boolean') out.standaloneEnabled = record.standaloneEnabled;
+  const segments = record.systemSegments;
+  if (Array.isArray(segments) && segments.every((segment) => typeof segment === 'string')) out.systemSegments = [...(segments as string[])];
+  const policy = record.unitPolicy;
+  if (typeof policy === 'object' && policy !== null && !Array.isArray(policy)) out.unitPolicy = { ...(policy as Record<string, unknown>) };
+  if (isDecodingPolicy(record.decodingPolicy)) out.decodingPolicy = record.decodingPolicy;
+  return out;
+}
+
+/**
+ * 原始 json 值 → 能显示 / 能「使用」的条目（非数组回空；缺必填字段 / 类型不对的项不在返回值里；可选字段只收非空字符串）。
+ * 只管「读」：写回时认不出的项由 savedListWrite.mergeSavedList 原样保留（unreadableCount 给界面数一下）。
+ */
+export function parseSavedList(role: ModelRole, raw: unknown): SavedEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SavedEntry[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const record = item as Record<string, unknown>;
+    const id = nonEmpty(record.id);
+    const label = nonEmpty(record.label);
+    if (id === undefined || label === undefined) continue;
+    const lastUsedAt = stamp(record.lastUsedAt);
+    const base = { id, label, createdAt: stamp(record.createdAt), updatedAt: stamp(record.updatedAt), ...(lastUsedAt > 0 ? { lastUsedAt } : {}) };
+    const note = nonEmpty(record.note);
+    if (role === 'voice') {
+      const backendWsUrl = nonEmpty(record.backendWsUrl);
+      if (backendWsUrl === undefined) continue;
+      const backendToken = nonEmpty(record.backendToken);
+      const checkpointProfileId = nonEmpty(record.checkpointProfileId);
+      const ttsPromptAudioPath = nonEmpty(record.ttsPromptAudioPath);
+      const systemRefAudioPath = nonEmpty(record.systemRefAudioPath);
+      const model = nonEmpty(record.model);
+      const voice = nonEmpty(record.voice);
+      out.push({
+        ...base,
+        provider: nonEmpty(record.provider) ?? inferVoiceProvider({ backendWsUrl }),
+        backendWsUrl,
+        ...(backendToken !== undefined ? { backendToken } : {}),
+        ...(isVoiceDialect(record.dialect) ? { dialect: record.dialect } : {}),
+        ...(checkpointProfileId !== undefined ? { checkpointProfileId } : {}),
+        ...(ttsPromptAudioPath !== undefined ? { ttsPromptAudioPath } : {}),
+        ...(systemRefAudioPath !== undefined ? { systemRefAudioPath } : {}),
+        ...endpointSettingsOf(record),
+        ...(model !== undefined ? { model } : {}),
+        ...(voice !== undefined ? { voice } : {}),
+        ...(note !== undefined ? { note } : {}),
+      });
+      continue;
+    }
+    const endpoint = nonEmpty(record.endpoint);
+    const model = nonEmpty(record.model);
+    if (endpoint === undefined || model === undefined) continue;
+    const apiKey = nonEmpty(record.apiKey);
+    out.push({
+      ...base,
+      provider: nonEmpty(record.provider) ?? inferProvider(endpoint),
+      endpoint,
+      model,
+      ...(apiKey !== undefined ? { apiKey } : {}),
+      ...(note !== undefined ? { note } : {}),
+    });
+  }
+  return out;
+}
+
+/** 描述符里保存列表的字段（旧核心没有 → undefined）。 */
+export function savedListField(descriptor: ConfigNamespaceDescriptor | undefined, role: ModelRole): ConfigFieldDescriptor | undefined {
+  return descriptor?.fields.find((field) => field.key === SAVED_LIST_KEY[role]);
+}
+
+/** unsupported = 旧核心没有该键；locked = 由配置文件提供（只读）；editable = 可增删改。 */
+export type SavedListState = 'unsupported' | 'locked' | 'editable';
+
+export function savedListState(descriptor: ConfigNamespaceDescriptor | undefined, role: ModelRole): SavedListState {
+  const field = savedListField(descriptor, role);
+  if (field === undefined) return 'unsupported';
+  return field.source === 'file' ? 'locked' : 'editable';
+}
+
+/** 描述符里的保存列表（没有 / 非法 → 空数组）。 */
+export function savedEntriesOf(descriptor: ConfigNamespaceDescriptor | undefined, role: ModelRole): SavedEntry[] {
+  return parseSavedList(role, savedListField(descriptor, role)?.value);
+}
+
+/** 配置面里保存列表的原始数组（没有 / 非数组 → 空数组；写回合并的起点）。 */
+export function savedListRaw(descriptor: ConfigNamespaceDescriptor | undefined, role: ModelRole): unknown[] {
+  const value = savedListField(descriptor, role)?.value;
+  return Array.isArray(value) ? value : [];
+}
+
+/** 原始列表里 parseSavedList 认不出的项数（界面提示「N 条无法识别，已原样保留」）。 */
+export function unreadableCount(role: ModelRole, raw: unknown): number {
+  if (!Array.isArray(raw)) return 0;
+  return raw.length - parseSavedList(role, raw).length;
+}
+
+type FieldRule = (value: unknown) => boolean;
+const isStr = (min = 0, max = Number.POSITIVE_INFINITY): FieldRule => (value) => typeof value === 'string' && value.length >= min && value.length <= max;
+const isNum: FieldRule = (value) => typeof value === 'number' && !Number.isNaN(value);
+const isBool: FieldRule = (value) => typeof value === 'boolean';
+const oneOf = (options: readonly string[]): FieldRule => (value) => typeof value === 'string' && options.includes(value);
+const isPlainObject: FieldRule = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * 协议 schema（@cpmo/protocol saved-models.ts）的结构副本：[必填规则, 可选规则]。核心按 zod 校验整个数组，有一项不过整次 PUT 被拒；
+ * 没声明的键 zod 会剥掉、不算错。改协议 schema 时同步这里（单测拿协议包的 zod 逐项对照）。
+ */
+const SAVED_ITEM_RULES: Readonly<Record<ModelRole, { required: Readonly<Record<string, FieldRule>>; optional: Readonly<Record<string, FieldRule>> }>> = {
+  voice: {
+    required: { id: isStr(1, 64), label: isStr(1, 80), backendWsUrl: isStr(1), createdAt: isNum, updatedAt: isNum },
+    optional: {
+      provider: isStr(1, 32),
+      backendToken: isStr(),
+      dialect: oneOf(VOICE_DIALECTS),
+      checkpointProfileId: isStr(),
+      ttsPromptAudioPath: isStr(),
+      systemRefAudioPath: isStr(),
+      tlsInsecureSkipVerify: isBool,
+      standaloneEnabled: isBool,
+      systemSegments: (value) => Array.isArray(value) && value.every((segment) => typeof segment === 'string'),
+      unitPolicy: isPlainObject,
+      decodingPolicy: oneOf(DECODING_POLICIES),
+      model: isStr(0, 80),
+      voice: isStr(0, 80),
+      note: isStr(0, 200),
+      lastUsedAt: isNum,
+    },
+  },
+  brain: {
+    required: { id: isStr(1, 64), label: isStr(1, 80), provider: isStr(1, 32), endpoint: isStr(1), model: isStr(1), createdAt: isNum, updatedAt: isNum },
+    optional: { apiKey: isStr(), note: isStr(0, 200), lastUsedAt: isNum },
+  },
+};
+
+/** 一项能不能原样写回（过协议 schema 的结构副本）。 */
+export function storableSavedItem(role: ModelRole, item: unknown): boolean {
+  if (!isPlainObject(item)) return false;
+  const record = item as Record<string, unknown>;
+  const rules = SAVED_ITEM_RULES[role];
+  for (const [key, rule] of Object.entries(rules.required)) if (!rule(record[key])) return false;
+  for (const [key, rule] of Object.entries(rules.optional)) if (record[key] !== undefined && !rule(record[key])) return false;
+  return true;
+}
+
+/** 配置面里某字段的原始值（没有该字段 → undefined）。 */
+export function fieldValue(descriptor: ConfigNamespaceDescriptor | undefined, key: string): unknown {
+  return descriptor?.fields.find((field) => field.key === key)?.value;
+}
+
+/** 配置面里某字段的当前字符串值（没有 / 非字符串 → 空串）。 */
+export function fieldText(descriptor: ConfigNamespaceDescriptor | undefined, key: string): string {
+  const value = fieldValue(descriptor, key);
+  return typeof value === 'string' ? value : '';
+}
+
+/** secret 字段是否已设置（describe 给的是 {set, masked} 脱敏形态）。 */
+export function fieldSecretSet(descriptor: ConfigNamespaceDescriptor | undefined, key: string): boolean {
+  const value = descriptor?.fields.find((field) => field.key === key)?.value;
+  return typeof value === 'object' && value !== null && (value as { set?: unknown }).set === true;
+}
+
+export interface VoiceRuntime {
+  backendWsUrl: string;
+  dialect: string;
+  checkpointProfileId: string;
+  ttsPromptAudioPath: string;
+  systemRefAudioPath: string;
+  /** o5-adapter.liveModel / liveVoice（旧核心没有这两个键 → 空串）。 */
+  liveModel: string;
+  liveVoice: string;
+  tokenSet: boolean;
+  /** 五项「有没有这个键」的运行键现值（描述符里没有该键或类型不对 → 不带；「记下当前配方」/ 首次迁移就不快照它）。 */
+  tlsInsecureSkipVerify?: boolean;
+  standaloneEnabled?: boolean;
+  systemSegments?: string[];
+  unitPolicy?: Record<string, unknown>;
+  decodingPolicy?: DecodingPolicy;
+}
+
+export interface BrainRuntime {
+  endpoint: string;
+  model: string;
+  keySet: boolean;
+  /** 端点还是代码默认的占位（从没改过）。 */
+  endpointPlaceholder: boolean;
+}
+
+/**
+ * brain.endpoint 的代码默认值（core brainConfigSpec 默认；从没配过的后台模型就是它）。
+ *
+ * 取自本棵树的发行口径——各发行版的开箱默认端点不同，这里必须与 core 侧 DEFAULT_BRAIN_ENDPOINT 同源同值，
+ * 否则「从没配过」判不出来（界面会把开箱默认当成用户配过的）。
+ */
+export const BRAIN_PLACEHOLDER_ENDPOINT: string = RELEASE_PROFILE.brain.endpoint;
+
+/**
+ * 历代代码默认后台端点（本仓发过的 brainConfigSpec endpoint 默认值，由新到旧），与 admin-server 的
+ * `LEGACY_BRAIN_ENDPOINT_DEFAULTS` 同口径同内容。
+ *
+ * 为什么要留这张表：core 的 seedDefaults 只补缺失键、从不覆盖已有行，所以**老库里按旧默认种下的那一行不会跟着新默认走**。
+ * 只按「等于当前默认值」判占位的话，默认端点一换（本轮就换了：从本机占位换成各发行版的开箱默认），
+ * 老库里那行旧种子立刻变成「用户自己配的端点」——列表会把一个没人监听的地址自动导成一条「当前配置」，
+ * 而用户从没配过它。这是行为回归，所以旧默认也要算占位。
+ *
+ * 这是**匹配载荷**不是调用端点（见解耦规范 §5「判断一个常量能不能置空，要看它是端点还是载荷」），所以它不进发行口径、也不随发行版变；
+ * 默认值再换时把上一版补到表头。不要把用户可能自己填的常见地址塞进来：这里只收本仓曾经发过的代码默认值。
+ */
+export const LEGACY_BRAIN_PLACEHOLDER_ENDPOINTS: readonly string[] = ['http://localhost:8000/v1'];
+
+/**
+ * 后台端点是否仍是占位：留空、等于当前代码默认（BRAIN_PLACEHOLDER_ENDPOINT）、等于历代旧默认，或等于描述符给的 defaultValue。
+ * 不看 source（12-01）：core 启动会把默认值写进库，从没改过的 endpoint 的 source 也是 db，按 source 判会把占位当成「配置过」
+ * （admin-server 账户路由同口径）。代价：用户真把后台模型指向某个默认值本身时也算占位——那种情况编辑器里照样能存条目、
+ * 「使用」照样写，但不会被自动导成「当前配置」。各发行版的开箱默认就是常见的真实可用地址（见 release-profile.ts），
+ * 所以这条代价比默认值还是本机占位的年代大，口径是否要改由产品侧拍板。
+ */
+export function brainEndpointIsPlaceholder(field: Pick<ConfigFieldDescriptor, 'value' | 'defaultValue' | 'source'> | undefined): boolean {
+  if (field === undefined) return true;
+  const value = typeof field.value === 'string' ? field.value.trim() : '';
+  if (value === '' || value === BRAIN_PLACEHOLDER_ENDPOINT || LEGACY_BRAIN_PLACEHOLDER_ENDPOINTS.includes(value)) return true;
+  const fallback = typeof field.defaultValue === 'string' ? field.defaultValue.trim() : '';
+  return value === fallback;
+}
+
+export function voiceRuntimeOf(descriptor: ConfigNamespaceDescriptor | undefined): VoiceRuntime {
+  return {
+    backendWsUrl: fieldText(descriptor, 'backendWsUrl').trim(),
+    dialect: fieldText(descriptor, 'dialect').trim(),
+    checkpointProfileId: fieldText(descriptor, 'checkpointProfileId').trim(),
+    ttsPromptAudioPath: fieldText(descriptor, 'ttsPromptAudioPath').trim(),
+    systemRefAudioPath: fieldText(descriptor, 'systemRefAudioPath').trim(),
+    liveModel: fieldText(descriptor, 'liveModel').trim(),
+    liveVoice: fieldText(descriptor, 'liveVoice').trim(),
+    tokenSet: fieldSecretSet(descriptor, 'backendToken'),
+    ...endpointSettingsOf(Object.fromEntries(ENTRY_SETTING_FIELDS.map((key) => [key, fieldValue(descriptor, key)]))),
+  };
+}
+
+export function brainRuntimeOf(descriptor: ConfigNamespaceDescriptor | undefined): BrainRuntime {
+  return {
+    endpoint: fieldText(descriptor, 'endpoint').trim(),
+    model: fieldText(descriptor, 'model').trim(),
+    keySet: fieldSecretSet(descriptor, 'apiKey'),
+    endpointPlaceholder: brainEndpointIsPlaceholder(descriptor?.fields.find((field) => field.key === 'endpoint')),
+  };
+}
+
+/** 运行键是否已配置：前台 backendWsUrl 非空；后台端点非占位且模型名非空。 */
+export function runtimeConfigured(role: ModelRole, descriptor: ConfigNamespaceDescriptor | undefined): boolean {
+  if (role === 'voice') return voiceRuntimeOf(descriptor).backendWsUrl !== '';
+  const runtime = brainRuntimeOf(descriptor);
+  return !runtime.endpointPlaceholder && runtime.model !== '';
+}
+
+/**
+ * WS / HTTP 地址的比较形态：协议 + 主机（含端口，小写）+ 路径（去末尾斜杠）；忽略查询串 / 片段（o5 网关池子地址带的 ?mode=audio
+ * 有没有都算同一个端点）。解析失败按原文去空白、去查询串。「使用中」回退比对、一键预设的同地址判定、编辑器的重复提示都用这一个口径。
+ */
+export function endpointKey(url: string): string {
+  const raw = url.trim();
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`.toLowerCase();
+  } catch {
+    return (raw.split(/[?#]/)[0] ?? '').replace(/\/+$/, '').toLowerCase();
+  }
+}
+
+export function sameEndpointUrl(left: string, right: string): boolean {
+  const a = endpointKey(left);
+  return a !== '' && a === endpointKey(right);
+}
+
+/** 配置面里记的「当前用的是哪一条」（没有该键 / 非字符串 → 空串 = 未记录）。 */
+export function activeEntryIdOf(descriptor: ConfigNamespaceDescriptor | undefined): string {
+  return fieldText(descriptor, ACTIVE_ENTRY_KEY).trim();
+}
+
+/** 记录指向账户提供方代管的来源：自定义列表里没有条目使用中。 */
+export function managedActiveIdOf(descriptor: ConfigNamespaceDescriptor | undefined): string | undefined {
+  const recorded = activeEntryIdOf(descriptor);
+  return recorded !== '' && isManagedActiveId(recorded) ? recorded : undefined;
+}
+
+/** activeEntryId 能不能写：配置面里有这个键（旧核心没有，写了整次 PUT 被拒）且不是配置文件提供的。 */
+export function activeEntryWritable(descriptor: ConfigNamespaceDescriptor | undefined): boolean {
+  const field = descriptor?.fields.find((candidate) => candidate.key === ACTIVE_ENTRY_KEY);
+  return field !== undefined && field.source !== 'file';
+}
+
+/** 条目的「新近度」：最近使用与最近修改取大（排序与回退比对的平局裁决用）。 */
+export function entryRecency(entry: Pick<SavedEntry, 'updatedAt' | 'lastUsedAt'>): number {
+  return Math.max(stamp(entry.lastUsedAt), stamp(entry.updatedAt));
+}
+
+/**
+ * （旧核心）就不比）。后台：端点同一地址 + 模型名相同（去首尾空白）。
+ */
+export function matchesRuntime(role: ModelRole, entry: SavedEntry, descriptor: ConfigNamespaceDescriptor | undefined, options: { strict?: boolean } = {}): boolean {
+  const strict = options.strict ?? true;
+  if (role === 'voice') {
+    if (!isVoiceEntry(entry)) return false;
+    const runtime = voiceRuntimeOf(descriptor);
+    if (runtime.backendWsUrl === '' || !sameEndpointUrl(entry.backendWsUrl, runtime.backendWsUrl)) return false;
+    const provider = voiceProviderOfEntry(entry);
+    if (provider !== voiceProviderOfDialect(runtime.dialect)) return false;
+    if (provider !== 'gpt-live' || !strict) return true;
+    const sameModel = runtime.liveModel === '' || entryLiveModel(entry) === runtime.liveModel;
+    const sameVoice = runtime.liveVoice === '' || entryLiveVoice(entry) === runtime.liveVoice;
+    return sameModel && sameVoice;
+  }
+  if (isVoiceEntry(entry)) return false;
+  const runtime = brainRuntimeOf(descriptor);
+  return runtime.endpoint !== '' && runtime.model !== '' && sameEndpointUrl(entry.endpoint, runtime.endpoint) && entry.model.trim() === runtime.model;
+}
+
+/**
+ * 「使用中」的条目（没有 → undefined；每个分区最多一条）：
+ * 1. activeEntryId 记的是账户提供方代管的来源 → 没有；
+ * 2. 记的是列表里某条、且运行键与它大体一致（matchesRuntime 宽口径：不比 GPT-Live 的模型名 / 音色）→ 就是它（同地址存了多条时靠它区分）；
+ * 3. 没记录、记录的条目已删、或运行键被别处改得对不上 → 按运行键回退：严格比对命中的条目里取 entryRecency 最大的（同值取列表里靠前的）。
+ */
+export function activeEntryOf(role: ModelRole, entries: readonly SavedEntry[], descriptor: ConfigNamespaceDescriptor | undefined): SavedEntry | undefined {
+  const recorded = activeEntryIdOf(descriptor);
+  if (recorded !== '') {
+    if (isManagedActiveId(recorded)) return undefined;
+    const hit = entries.find((entry) => entry.id === recorded);
+    if (hit !== undefined && matchesRuntime(role, hit, descriptor, { strict: false })) return hit;
+  }
+  let best: SavedEntry | undefined;
+  for (const entry of entries) {
+    if (!matchesRuntime(role, entry, descriptor)) continue;
+    if (best === undefined || entryRecency(entry) > entryRecency(best)) best = entry;
+  }
+  return best;
+}
+
+/**
+ * 条目是否使用中（与 activeEntryOf 同口径，所以同一分区最多一条为 true）。entries 缺省取配置面里的列表；条目不在其中时并进去一起判
+ * （编辑器草稿 / 单测里的孤条目）。
+ */
+export function isActiveEntry(role: ModelRole, entry: SavedEntry, descriptor: ConfigNamespaceDescriptor | undefined, entries?: readonly SavedEntry[]): boolean {
+  const list = entries ?? savedEntriesOf(descriptor, role);
+  const pool = list.some((candidate) => candidate.id === entry.id) ? list : [...list, entry];
+  return activeEntryOf(role, pool, descriptor)?.id === entry.id;
+}
+
+/**
+ * 列表显示顺序：使用中的置顶，其余按 entryRecency 降序；同值保持传入顺序（稳定排序）。不改存储顺序。
+ */
+export function orderEntries<E extends SavedEntry>(entries: readonly E[], activeId?: string): E[] {
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .sort((left, right) => {
+      const leftActive = activeId !== undefined && left.entry.id === activeId ? 1 : 0;
+      const rightActive = activeId !== undefined && right.entry.id === activeId ? 1 : 0;
+      if (leftActive !== rightActive) return rightActive - leftActive;
+      const byRecency = entryRecency(right.entry) - entryRecency(left.entry);
+      return byRecency !== 0 ? byRecency : left.index - right.index;
+    })
+    .map((item) => item.entry);
+}
+
+/** 条目钉住的 checkpoint profile（去首尾空白；没钉 / 空白 → undefined = 跟随部署）。 */
+export function entryProfileId(entry: SavedVoiceEndpoint): string | undefined {
+  return nonEmpty(entry.checkpointProfileId)?.trim();
+}
+
+export function entryRecipeFieldsOf(entry: SavedVoiceEndpoint): EntryRecipeField[] {
+  const v4 = isBase64SemanticDialect(entryWireDialect(entry));
+}
+
+/** 条目是否存了这一项配方：壳 / unit 策略 / 解码策略看有没有这个键（[] / {} 也算存了），两个音频看是否非空（与「使用」同口径）。 */
+export function entryHasRecipeField(entry: SavedVoiceEndpoint, key: EntryRecipeField): boolean {
+  if (key === 'systemRefAudioPath' || key === 'ttsPromptAudioPath') return nonEmpty(entry[key]) !== undefined;
+  return entry[key] !== undefined;
+}
+
+/** 条目没存的配方项（entryRecipeFieldsOf 顺序；「使用」不写它们，沿用运行键现值）。 */
+export function missingRecipeFields(entry: SavedVoiceEndpoint): EntryRecipeField[] {
+  return entryRecipeFieldsOf(entry).filter((key) => !entryHasRecipeField(entry, key));
+}
+
+/** 去掉条目里的配方项（编辑器「清除配方」：回到「使用时沿用当前值」；profile / TLS / standalone 不动）。 */
+export function withoutRecipe(entry: SavedVoiceEndpoint): SavedVoiceEndpoint {
+  const { systemSegments: _segments, systemRefAudioPath: _systemRef, ttsPromptAudioPath: _tts, unitPolicy: _unitPolicy, decodingPolicy: _decoding, ...rest } = entry;
+  return rest;
+}
+
+/**
+ * 运行键当前的配方（编辑器「记下当前配方」，条目使用中时才给按钮——运行键此刻就是这条的配方；首次迁移也用它）：
+ * 壳 / unit 策略原样（[] / {} 也记），两个音频空串不记（空 = 没配，记成没存），解码策略只在 v4 时记；描述符里没有该键或类型不对 → 不记。
+ */
+export function runtimeRecipeOf(descriptor: ConfigNamespaceDescriptor | undefined, options: { v4?: boolean } = {}): EntryRecipe {
+  const runtime = voiceRuntimeOf(descriptor);
+  return {
+    ...(runtime.systemSegments !== undefined ? { systemSegments: [...runtime.systemSegments] } : {}),
+    ...(runtime.systemRefAudioPath !== '' ? { systemRefAudioPath: runtime.systemRefAudioPath } : {}),
+    ...(runtime.ttsPromptAudioPath !== '' ? { ttsPromptAudioPath: runtime.ttsPromptAudioPath } : {}),
+    ...(runtime.unitPolicy !== undefined ? { unitPolicy: { ...runtime.unitPolicy } } : {}),
+    ...(options.v4 === true && runtime.decodingPolicy !== undefined ? { decodingPolicy: runtime.decodingPolicy } : {}),
+  };
+}
+
+/** 配方预览里一个字段的最小形状（O5RecipeFieldPreview 的子集，这里不 import 配方类型）。 */
+export interface RecipeFieldLike {
+  path: string;
+  group?: string;
+  status: string;
+  next: unknown;
+}
+
+/**
+ * 推荐配方写进运行键后要记回条目的项：o5 组、本次勾选了这一组、状态是 write（写进去了）或 same（本来就是这个值）的
+ * `o5-adapter.<配方项>` 与 `o5-adapter.standaloneEnabled`（v4 配方带着它，端点属性也跟条目走）；配置文件锁定 / 拒绝写入的不记
+ * （运行键不是配方值）。类型不对的跳过；音频空串记成没存。
+ */
+export function recipeFieldsFromPreview(fields: readonly RecipeFieldLike[], groups: readonly string[]): EntryRecipe & Pick<SavedVoiceEndpoint, 'standaloneEnabled'> {
+  if (!groups.includes('o5')) return {};
+  const values: Record<string, unknown> = {};
+  for (const field of fields) {
+    if (field.group !== 'o5' || (field.status !== 'write' && field.status !== 'same')) continue;
+    if (!field.path.startsWith(`${VOICE_NAMESPACE}.`)) continue;
+    values[field.path.slice(VOICE_NAMESPACE.length + 1)] = field.next;
+  }
+  const systemRef = nonEmpty(values.systemRefAudioPath)?.trim();
+  const tts = nonEmpty(values.ttsPromptAudioPath)?.trim();
+  const { tlsInsecureSkipVerify: _tls, ...settings } = endpointSettingsOf(values);
+  return {
+    ...settings,
+    ...(systemRef !== undefined ? { systemRefAudioPath: systemRef } : {}),
+    ...(tts !== undefined ? { ttsPromptAudioPath: tts } : {}),
+  };
+}
+
+/** 编辑器 TLS 行的三态：沿用当前（条目不存、「使用」不写；老条目）/ 校验证书（存 false；新条目默认）/ 跳过校验（存 true，自签证书的部署）。 */
+export type TlsChoice = 'inherit' | 'verify' | 'skip';
+export const TLS_CHOICES: readonly TlsChoice[] = ['inherit', 'skip', 'verify'];
+
+export function tlsChoiceOf(entry: Pick<SavedVoiceEndpoint, 'tlsInsecureSkipVerify'>): TlsChoice {
+  if (entry.tlsInsecureSkipVerify === undefined) return 'inherit';
+  return entry.tlsInsecureSkipVerify ? 'skip' : 'verify';
+}
+
+/** 三态 → 条目里存的值（沿用 → undefined = 不存）。 */
+export function tlsSettingOf(choice: TlsChoice): boolean | undefined {
+  return choice === 'inherit' ? undefined : choice === 'skip';
+}
+
+/** 编辑器 standalone 行的三态：沿用当前（不存）/ 开启 / 关闭。 */
+export type StandaloneChoice = 'inherit' | 'on' | 'off';
+export const STANDALONE_CHOICES: readonly StandaloneChoice[] = ['inherit', 'on', 'off'];
+
+export function standaloneChoiceOf(entry: Pick<SavedVoiceEndpoint, 'standaloneEnabled'>): StandaloneChoice {
+  if (entry.standaloneEnabled === undefined) return 'inherit';
+  return entry.standaloneEnabled ? 'on' : 'off';
+}
+
+export function standaloneSettingOf(choice: StandaloneChoice): boolean | undefined {
+  return choice === 'inherit' ? undefined : choice === 'on';
+}
+
+/**
+ * 配方行摘要：「Profile 跟随部署」或「Profile 固定为 X」[ · 无壳 / 壳文本 N 段][ · TTS Prompt 路径][ · System 参考音频路径]
+ * [ · unit 策略跟随部署 / N 项][ · 解码 constrained_decoding]；要算的配方项一项都没存时末尾加「配方未记录（使用时沿用当前值）」
+ * （解释面板的配方条目同口径）。
+ */
+export function recipeSummary(entry: SavedVoiceEndpoint, te: Messages['settings']['modelsPanel']['editor']): string {
+  const profile = entryProfileId(entry);
+  const segments = entry.systemSegments === undefined ? '' : entry.systemSegments.length === 0 ? te.segmentsNone : te.segments(entry.systemSegments.length);
+  const policyKeys = entry.unitPolicy !== undefined ? Object.keys(entry.unitPolicy).length : -1;
+  const unitPolicy = policyKeys < 0 ? '' : policyKeys === 0 ? te.unitPolicyFollow : te.unitPolicyCustom(policyKeys);
+  const decoding = entry.decodingPolicy !== undefined ? te.decoding(entry.decodingPolicy) : '';
+  const unsaved = missingRecipeFields(entry).length === entryRecipeFieldsOf(entry).length ? te.recipeNotSaved : '';
+  return [profile !== undefined ? te.profilePinned(profile) : te.profileFollow, segments, tts, systemRef, unitPolicy, decoding, unsaved].filter((part) => part !== '').join(' · ');
+}
+
+export function isO5Entry(entry: SavedVoiceEndpoint): boolean {
+  return voiceProviderById(voiceProviderOfEntry(entry)).supportsRecipe;
+}
+
+/**
+ * standalone 行只对 MiniCPM-o 5.5 的 semantic-v4 / semantic-v5 条目出（isBase64SemanticDialect 这两个协议；v3 / realtime-plain
+ * 部署发了会被掐会话，开关打开也不发；GPT-Live 不归条目管）。
+ */
+export function showsStandaloneRow(entry: SavedVoiceEndpoint): boolean {
+  return isO5Entry(entry) && isBase64SemanticDialect(entryWireDialect(entry));
+}
+
+/**
+ * 已定的不动（三态里选过「沿用当前」= 没定，也按这条补开——真要沿用就在下拉里再选回去）。
+ */
+export function withDialect(entry: SavedVoiceEndpoint, dialect: VoiceDialect): SavedVoiceEndpoint {
+  const next: SavedVoiceEndpoint = { ...entry, dialect };
+  if (isBase64SemanticDialect(dialect) && isO5Entry(next) && next.standaloneEnabled === undefined) next.standaloneEnabled = V4_STANDALONE_DEFAULT;
+  return next;
+}
+
+/**
+ */
+export function settleEntrySettings(entry: SavedVoiceEndpoint): SavedVoiceEndpoint {
+  if (!isO5Entry(entry)) {
+    const { standaloneEnabled: _standalone, systemSegments: _segments, unitPolicy: _unitPolicy, decodingPolicy: _decoding, ...rest } = entry;
+    return rest;
+  }
+  if (showsStandaloneRow(entry)) return { ...entry };
+  const { standaloneEnabled: _standalone, ...rest } = entry;
+  return rest;
+}
+
+/** GPT-Live 条目的模型名（去首尾空白；没填 → gpt-live-1）。 */
+export function entryLiveModel(entry: SavedVoiceEndpoint): string {
+  return nonEmpty(entry.model)?.trim() ?? GPT_LIVE_DEFAULT_MODEL;
+}
+
+/** GPT-Live 条目的音色（去首尾空白；没填 → marin）。 */
+export function entryLiveVoice(entry: SavedVoiceEndpoint): string {
+  return nonEmpty(entry.voice)?.trim() ?? GPT_LIVE_DEFAULT_VOICE;
+}
+
+export function entryWireDialect(entry: SavedVoiceEndpoint): VoiceDialect {
+  const preset = voiceProviderById(voiceProviderOfEntry(entry));
+  if (entry.dialect !== undefined && preset.dialects.includes(entry.dialect)) return entry.dialect;
+}
+
+/**
+ * 「使用」要写进运行键的值：只带条目里有定义且非空的键（无 Token / Key 不写，保留运行键现值）。前台两个例外总是写：
+ * 多半用不了时由 staleAudioFieldsOnUse 给界面提示，不在这里改写）。
+ * ENTRY_SETTING_FIELDS 五项存了才写，`[]` / `{}` / `false` 也照写（覆盖上一个端点留下的壳 / unit 策略 / 跳过校验）；没存保留现值。
+ * 写之前还要过一遍 writableActivation（旧核心没有的键 / 配置文件提供的键不写）。
+ */
+export function activationPayload(role: ModelRole, entry: SavedEntry): Record<string, unknown> {
+  if (role === 'voice' && isVoiceEntry(entry)) {
+    const payload: Record<string, unknown> = { backendWsUrl: entry.backendWsUrl.trim() };
+    if (nonEmpty(entry.backendToken) !== undefined) payload.backendToken = entry.backendToken;
+    payload.dialect = entryWireDialect(entry);
+    // TLS 是端点属性（两种服务商的 WS 客户端都读）：存了才写，false 也写
+    if (typeof entry.tlsInsecureSkipVerify === 'boolean') payload.tlsInsecureSkipVerify = entry.tlsInsecureSkipVerify;
+    if (voiceProviderOfEntry(entry) === 'gpt-live') {
+      payload.liveModel = entryLiveModel(entry);
+      payload.liveVoice = entryLiveVoice(entry);
+      return payload;
+    }
+    if (voiceProviderOfEntry(entry) === 'moss-live') return payload;
+    // profile 每次都写：没钉 = 空串 = 跟随部署，不能沿用上一个端点的（部署注册了别的 profile 会直接拒掉 init）
+    payload.checkpointProfileId = entryProfileId(entry) ?? '';
+    return { ...payload, ...endpointSettingsOf(entry as unknown as Record<string, unknown>) };
+  }
+  if (role === 'brain' && !isVoiceEntry(entry)) {
+    const payload: Record<string, unknown> = { endpoint: entry.endpoint.trim(), model: entry.model.trim() };
+    if (nonEmpty(entry.apiKey) !== undefined) payload.apiKey = entry.apiKey;
+    return payload;
+  }
+  return {};
+}
+
+/**
+ * 「使用」载荷的可写过滤（只管 ENTRY_SETTING_FIELDS 五项）：运行配置面里没有该键（旧核心：写了整次 PUT 被拒 unknown config key）
+ * 或该键由配置文件提供（文件优先：写了也不生效，整次 PUT 还会被拒）→ 去掉，其余键原样；descriptor 没到 → 原样。
+ */
+export function writableActivation(values: Readonly<Record<string, unknown>>, descriptor: ConfigNamespaceDescriptor | undefined): Record<string, unknown> {
+  if (descriptor === undefined) return { ...values };
+  const managed: readonly string[] = ENTRY_SETTING_FIELDS;
+  return Object.fromEntries(
+    Object.entries(values).filter(([key]) => {
+      if (!managed.includes(key)) return true;
+      const field = descriptor.fields.find((candidate) => candidate.key === key);
+      return field !== undefined && field.source !== 'file';
+    }),
+  );
+}
+
+/**
+ * 「使用」一条已保存条目要 PUT 的运行键值（开始页与设置页共用）：writableActivation(activationPayload(...)) + activeEntryId = 条目 id
+ * （配置面有这个键且不是配置文件提供的才带——旧核心没有该键，带了整次 PUT 被拒）。descriptor 最好是刚取的最新配置面；
+ * 要连带记「最近使用」时间请用 savedListWrite.activationPlan / useSavedEntryActivation（同一次 PUT 合并写回列表）。
+ */
+export function activationWithActiveId(role: ModelRole, entry: SavedEntry, descriptor: ConfigNamespaceDescriptor | undefined): Record<string, unknown> {
+  const values = writableActivation(activationPayload(role, entry), descriptor);
+  return activeEntryWritable(descriptor) ? { ...values, [ACTIVE_ENTRY_KEY]: entry.id } : values;
+}
+
+/**
+ */
+export function audioPathSemanticsOf(dialect: string | undefined): 'local' | 'server' | undefined {
+  return isBase64SemanticDialect(dialect) ? 'local' : 'server';
+}
+
+/**
+ *   前端判断不了本机文件在不在，只能看口径：现值是按服务器路径填的，本机多半没有这个文件；
+ */
+export function staleAudioFieldsOnUse(entry: SavedVoiceEndpoint, runtime: Pick<VoiceRuntime, 'dialect' | 'ttsPromptAudioPath' | 'systemRefAudioPath'>): string[] {
+  if (voiceProviderOfEntry(entry) === 'gpt-live') return [];
+  const target = audioPathSemanticsOf(entryWireDialect(entry));
+  const current = audioPathSemanticsOf(runtime.dialect);
+  const stored: Readonly<Record<string, string | undefined>> = { systemRefAudioPath: entry.systemRefAudioPath, ttsPromptAudioPath: entry.ttsPromptAudioPath };
+  const values: Readonly<Record<string, string>> = { systemRefAudioPath: runtime.systemRefAudioPath, ttsPromptAudioPath: runtime.ttsPromptAudioPath };
+  return O5_AUDIO_PATH_FIELDS.filter((key) => {
+    if (nonEmpty(stored[key]) !== undefined) return false;
+    const value = (values[key] ?? '').trim();
+    if (value === '') return false;
+    const builtin = value.startsWith(BUILTIN_AUDIO_PREFIX);
+    if (target === 'local') return !builtin && current === 'server';
+    return builtin || current === 'local';
+  });
+}
+
+/** 音频口径警告 toast 的停留秒数（一句话带字段名和路径口径，默认 3 秒读不完）。 */
+export const AUDIO_NOTICE_SECONDS = 10;
+
+/**
+ * 「使用」/「保存并使用」一个前台条目后要给的一句音频提示（没有 → undefined）。descriptor 必须是「使用」之前的配置面——
+ */
+export function staleAudioNotice(entry: SavedEntry, descriptor: ConfigNamespaceDescriptor | undefined, t: Messages['settings']['modelsPanel']['list']): string | undefined {
+  if (!isVoiceEntry(entry)) return undefined;
+  const stale = staleAudioFieldsOnUse(entry, voiceRuntimeOf(descriptor));
+  if (stale.length === 0) return undefined;
+  const labels = fieldLabelsOf(descriptor, stale);
+  const dialect = entryWireDialect(entry);
+  return audioPathSemanticsOf(dialect) === 'local' ? t.staleAudioLocal(labels, BUILTIN_REF_AUDIO) : t.staleAudioServer(labels, dialect);
+}
+
+/** 字段名：配置面的字段标签（useConfig 已按当前语言替换），没有就用键名。 */
+export function fieldLabelsOf(descriptor: ConfigNamespaceDescriptor | undefined, keys: readonly string[]): string[] {
+  return keys.map((key) => descriptor?.fields.find((field) => field.key === key)?.uiHint.label ?? key);
+}
+
+
+export interface RecipeSwitch {
+  from: string;
+  to: VoiceDialect;
+  /** 条目没存、「使用」后沿用上一个端点值的配方项（ENTRY_RECIPE_FIELDS 顺序，非空）。 */
+  missing: EntryRecipeField[];
+}
+
+/**
+ */
+export function recipeSwitchOf(entry: SavedEntry, runtime: Pick<VoiceRuntime, 'dialect'>): RecipeSwitch | undefined {
+  if (!isVoiceEntry(entry) || voiceProviderOfEntry(entry) === 'gpt-live') return undefined;
+  const current = runtime.dialect.trim();
+  const from = current !== '' ? current : DEFAULT_O5_DIALECT;
+  const to = entryWireDialect(entry);
+  if (from === to) return undefined;
+  const missing = missingRecipeFields(entry);
+  return missing.length > 0 ? { from, to, missing } : undefined;
+}
+
+export interface RecipeSuggestion extends RecipeSwitch {
+  entryId: string;
+  label: string;
+  backendWsUrl: string;
+}
+
+/** 「使用」一个前台条目后的提示（没有 → undefined）；descriptor 必须是「使用」之前的配置面（同 staleAudioNotice）。 */
+export function recipeSuggestionOf(entry: SavedEntry, descriptor: ConfigNamespaceDescriptor | undefined): RecipeSuggestion | undefined {
+  if (!isVoiceEntry(entry)) return undefined;
+  const change = recipeSwitchOf(entry, voiceRuntimeOf(descriptor));
+  return change !== undefined ? { ...change, entryId: entry.id, label: entry.label, backendWsUrl: entry.backendWsUrl.trim() } : undefined;
+}
+
+export interface ImportOptions {
+  /** 生成条目的名字（调用方传当前语言的「当前配置」）。 */
+  label: string;
+  now: number;
+  /** 缺省 newEntryId(role)。 */
+  id?: string;
+}
+
+/**
+ * 首次迁移：键存在、可写、列表为空、运行键已配置、activeEntryId 不是代管来源 → 一条「当前配置」（token / key 留空：describe 只给脱敏形态）；
+ * 否则 undefined。
+ */
+export function importRuntimeEntry(role: ModelRole, descriptor: ConfigNamespaceDescriptor | undefined, options: ImportOptions): SavedEntry | undefined {
+  if (descriptor === undefined || savedListState(descriptor, role) !== 'editable') return undefined;
+  // 运行键是账户提供方写的（代管的模型）：那不是用户自己的配置，不迁成自定义条目
+  if (managedActiveIdOf(descriptor) !== undefined) return undefined;
+  if (savedEntriesOf(descriptor, role).length > 0) return undefined;
+  if (!runtimeConfigured(role, descriptor)) return undefined;
+  const id = options.id ?? newEntryId(role);
+  const base = { id, label: options.label, createdAt: options.now, updatedAt: options.now };
+  if (role === 'voice') {
+    const runtime = voiceRuntimeOf(descriptor);
+    // TLS 是端点属性：两种条目都快照现值（描述符没有该键 → 不带）
+    const tls = runtime.tlsInsecureSkipVerify !== undefined ? { tlsInsecureSkipVerify: runtime.tlsInsecureSkipVerify } : {};
+    if (isGptLiveDialect(runtime.dialect)) {
+      return {
+        ...base,
+        provider: 'gpt-live',
+        backendWsUrl: runtime.backendWsUrl,
+        dialect: 'gpt-live',
+        ...tls,
+        model: runtime.liveModel !== '' ? runtime.liveModel : GPT_LIVE_DEFAULT_MODEL,
+        voice: runtime.liveVoice !== '' ? runtime.liveVoice : GPT_LIVE_DEFAULT_VOICE,
+      };
+    }
+    const dialect = isVoiceDialect(runtime.dialect) ? runtime.dialect : undefined;
+    const v4 = isBase64SemanticDialect(dialect);
+    return {
+      ...base,
+      provider: DEFAULT_VOICE_PROVIDER_ID,
+      backendWsUrl: runtime.backendWsUrl,
+      ...(dialect !== undefined ? { dialect } : {}),
+      ...tls,
+      ...(v4 && runtime.standaloneEnabled !== undefined ? { standaloneEnabled: runtime.standaloneEnabled } : {}),
+      ...runtimeRecipeOf(descriptor, { v4 }),
+    };
+  }
+  const runtime = brainRuntimeOf(descriptor);
+  return { ...base, provider: inferProvider(runtime.endpoint), endpoint: runtime.endpoint, model: runtime.model };
+}
+
+/** 新建时的空白草稿（前台默认 omni 预设 + 它的默认协议 semantic-v5 + 参考音频语言中文 + TLS 校验证书；后台默认 custom 预设）。 */
+export function blankEntry(role: ModelRole, id: string, now: number): SavedEntry {
+  if (role === 'voice') {
+    const preset = voiceProviderById(DEFAULT_VOICE_PROVIDER_ID);
+    const dialect = defaultDialectOf(preset);
+    // 新条目的 TLS 明确存「校验证书」（false）：从自签端点切过来时不会把「跳过校验」留在运行键里
+  }
+  return { id, label: '', provider: 'custom', endpoint: '', model: '', createdAt: now, updatedAt: now };
+}
+
+export type EntryErrorCode = 'required' | 'wsScheme';
+/** 字段 → 错误码（没错的字段不出现）。 */
+export type EntryErrors = Readonly<Partial<Record<string, EntryErrorCode>>>;
+
+export function isWsUrl(value: string): boolean {
+  const lower = value.trim().toLowerCase();
+  return lower.startsWith('ws://') || lower.startsWith('wss://');
+}
+
+/** 校验：名称必填；前台 WS 地址必填且 ws:// / wss:// 开头；后台端点 / 模型名必填。 */
+export function validateEntry(role: ModelRole, entry: SavedEntry): EntryErrors {
+  const errors: Partial<Record<string, EntryErrorCode>> = {};
+  if (entry.label.trim() === '') errors.label = 'required';
+  if (role === 'voice') {
+    const url = isVoiceEntry(entry) ? entry.backendWsUrl : '';
+    if (url.trim() === '') errors.backendWsUrl = 'required';
+    else if (!isWsUrl(url)) errors.backendWsUrl = 'wsScheme';
+    return errors;
+  }
+  const brain = isVoiceEntry(entry) ? undefined : entry;
+  if ((brain?.endpoint ?? '').trim() === '') errors.endpoint = 'required';
+  if ((brain?.model ?? '').trim() === '') errors.model = 'required';
+  return errors;
+}
+
+export function entryValid(errors: EntryErrors): boolean {
+  return Object.keys(errors).length === 0;
+}
+
+/** 保存前规整：去首尾空白、空可选项删掉、updatedAt 盖成 now（壳文本段原样不 trim；[] / {} / false 保留）。 */
+export function normalizeEntry(entry: SavedEntry, now: number): SavedEntry {
+  const note = nonEmpty(entry.note)?.trim();
+  if (isVoiceEntry(entry)) {
+    const backendToken = nonEmpty(entry.backendToken);
+    const checkpointProfileId = nonEmpty(entry.checkpointProfileId)?.trim();
+    const ttsPromptAudioPath = nonEmpty(entry.ttsPromptAudioPath)?.trim();
+    const systemRefAudioPath = nonEmpty(entry.systemRefAudioPath)?.trim();
+    const model = nonEmpty(entry.model)?.trim();
+    const voice = nonEmpty(entry.voice)?.trim();
+    return {
+      id: entry.id,
+      label: entry.label.trim(),
+      backendWsUrl: entry.backendWsUrl.trim(),
+      ...(backendToken !== undefined ? { backendToken } : {}),
+      ...(entry.dialect !== undefined ? { dialect: entry.dialect } : {}),
+      ...(checkpointProfileId !== undefined ? { checkpointProfileId } : {}),
+      ...(ttsPromptAudioPath !== undefined ? { ttsPromptAudioPath } : {}),
+      ...(systemRefAudioPath !== undefined ? { systemRefAudioPath } : {}),
+      // 五项按「有没有这个键」原样带上（`[]` / `{}` / `false` 是值；壳文本段不 trim——段尾换行是训练壳的一部分）
+      ...endpointSettingsOf(entry as unknown as Record<string, unknown>),
+      ...(model !== undefined ? { model } : {}),
+      ...(voice !== undefined ? { voice } : {}),
+      ...(note !== undefined ? { note } : {}),
+      createdAt: entry.createdAt > 0 ? entry.createdAt : now,
+      updatedAt: now,
+      ...(stamp(entry.lastUsedAt) > 0 ? { lastUsedAt: entry.lastUsedAt } : {}),
+    };
+  }
+  const apiKey = nonEmpty(entry.apiKey);
+  return {
+    id: entry.id,
+    label: entry.label.trim(),
+    provider: entry.provider,
+    endpoint: entry.endpoint.trim(),
+    model: entry.model.trim(),
+    ...(apiKey !== undefined ? { apiKey } : {}),
+    ...(note !== undefined ? { note } : {}),
+    createdAt: entry.createdAt > 0 ? entry.createdAt : now,
+    updatedAt: now,
+    ...(stamp(entry.lastUsedAt) > 0 ? { lastUsedAt: entry.lastUsedAt } : {}),
+  };
+}
+
+/** 按 id 替换（保持原位置），没有则追加到末尾。 */
+export function upsertEntry<E extends SavedEntry>(list: readonly E[], entry: E): E[] {
+  const index = list.findIndex((candidate) => candidate.id === entry.id);
+  if (index === -1) return [...list, entry];
+  return list.map((candidate, position) => (position === index ? entry : candidate));
+}
+
+export function removeEntry<E extends SavedEntry>(list: readonly E[], id: string): E[] {
+  return list.filter((candidate) => candidate.id !== id);
+}
+
+/** 条目当前对应的服务商预设 id（存的 provider 不认识时按端点反推）。 */
+export function providerOfEntry(entry: SavedBrainModel): BrainProviderId {
+  const known = BRAIN_PROVIDERS.find((preset) => preset.id === entry.provider);
+  return known !== undefined ? known.id : inferProvider(entry.endpoint);
+}
+
+/**
+ * 编辑器里换服务商预设：端点 / 模型名只在「没填」或「还是上一个预设填的值」时跟着换（用户手改过的不覆盖，与 ConfigForm.mergeInitialValues 同思路）；
+ * 换到自定义只记 provider、不动字段。
+ */
+export function applyProviderPreset(entry: SavedBrainModel, next: BrainProviderId): SavedBrainModel {
+  const previous = presetDraft(providerById(providerOfEntry(entry)));
+  const preset = providerById(next);
+  const out: SavedBrainModel = { ...entry, provider: next };
+  if (preset.id === 'custom') return out;
+  if (entry.endpoint.trim() === '' || entry.endpoint === previous.endpoint) out.endpoint = preset.endpoint;
+  const model = preset.models[0];
+  if (model !== undefined && (entry.model.trim() === '' || entry.model === previous.model)) out.model = model;
+  return out;
+}
+
+/** 前台条目当前对应的服务商预设 id（存的 provider 不认识 / 缺失时按 WS 地址反推）。 */
+export function voiceProviderOfEntry(entry: SavedVoiceEndpoint): VoiceProviderId {
+  return inferVoiceProvider(entry);
+}
+
+/**
+ * 编辑器里换前台服务商（与 applyProviderPreset 同思路）：WS 地址只在「没填」或「还是上一个预设填的值」时换成新预设的地址
+ * TLS 是端点属性、两边都读，保留；
+ * 模型名 / 音色只对有预设候选的服务商（GPT-Live）保留，
+ */
+/** 本机 / 回环地址：不拿来推 GPT-Live 网关。 */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
+
+/**
+ * 后台任务模型端点 → 同一网关上的 GPT-Live WS 地址（OpenAI 兼容网关通常同时开着 /v1/live/sessions，如自建网关
+ * `https://gw.example.com/v1` → `wss://gw.example.com/v1/live/sessions`）。官方 api.openai.com、本机地址、
+ * 非 http(s)、解析不了 → undefined（照旧用官方预填值）。只从用户自己的配置推，不内置任何组内地址。
+ */
+export function gptLiveEndpointFromBrainEndpoint(endpoint: string | undefined): string | undefined {
+  const text = (endpoint ?? '').trim();
+  if (text === '') return undefined;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+  const host = url.host.toLowerCase();
+  if (host === 'api.openai.com' || LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) return undefined;
+  return `${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}/v1/live/sessions`;
+}
+
+export interface VoicePresetOptions {
+  /** 从后台模型推出的 GPT-Live 网关地址（gptLiveEndpointFromBrainEndpoint）：有就用它代替官方预填值。 */
+  gptLiveEndpoint?: string;
+}
+
+export function applyVoiceProviderPreset(entry: SavedVoiceEndpoint, next: VoiceProviderId, options: VoicePresetOptions = {}): SavedVoiceEndpoint {
+  const previous = voiceProviderById(voiceProviderOfEntry(entry));
+  const preset = voiceProviderById(next);
+  const presetEndpoint = (id: VoiceProviderId, fallback: string): string => (id === 'gpt-live' && options.gptLiveEndpoint !== undefined ? options.gptLiveEndpoint : fallback);
+  const out: SavedVoiceEndpoint = { ...rest, provider: preset.id };
+  const url = entry.backendWsUrl.trim();
+  // 手改过的地址不覆盖：只在空 / 仍是上一个服务商预填值（官方地址或推出来的网关地址）时换
+  const previousValues = [previous.endpoint, presetEndpoint(previous.id, previous.endpoint)].filter((value) => value !== '');
+  out.backendWsUrl = url === '' || previousValues.includes(url) ? presetEndpoint(preset.id, preset.endpoint) : entry.backendWsUrl;
+  const fallback = defaultDialectOf(preset);
+  const nextDialect = dialect !== undefined && preset.dialects.includes(dialect) ? dialect : fallback;
+  if (nextDialect !== undefined) out.dialect = nextDialect;
+  if (preset.supportsRecipe) {
+    if (checkpointProfileId !== undefined) out.checkpointProfileId = checkpointProfileId;
+    if (ttsPromptAudioPath !== undefined) out.ttsPromptAudioPath = ttsPromptAudioPath;
+    if (systemRefAudioPath !== undefined) out.systemRefAudioPath = systemRefAudioPath;
+    Object.assign(out, endpointSettingsOf({ standaloneEnabled, systemSegments, unitPolicy, decodingPolicy }));
+  }
+  const defaultModel = preset.models[0];
+  if (defaultModel !== undefined) out.model = model !== undefined && model.trim() !== '' ? model : defaultModel;
+  const defaultVoice = preset.voices[0];
+  if (defaultVoice !== undefined) out.voice = voice !== undefined && voice.trim() !== '' ? voice : defaultVoice;
+  return out;
+}
+
+/** 条目里是否带了凭据（Token / API Key）。 */
+export function entryHasSecret(entry: SavedEntry): boolean {
+  return nonEmpty(isVoiceEntry(entry) ? entry.backendToken : entry.apiKey) !== undefined;
+}
+
+/** 明文凭据的脱敏显示：前 3 + *** + 后 3（短于 10 位只给 ***）。 */
+export function maskSecret(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length < 10) return '***';
+  return `${trimmed.slice(0, 3)}***${trimmed.slice(-3)}`;
+}
+
+/** URL 的 host（含端口）；解析失败回原文去掉协议头。 */
+export function endpointHost(url: string): string {
+  const trimmed = url.trim();
+  if (trimmed === '') return '';
+  try {
+    return new URL(trimmed).host;
+  } catch {
+    return trimmed.replace(/^[a-z]+:\/\//i, '').split('/')[0] ?? trimmed;
+  }
+}
+
+/** 时间戳 → `YYYY-MM-DD HH:mm`（0 / 非法 → 空串；与语言无关，单测稳定）。 */
+export function formatStamp(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const date = new Date(ms);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}

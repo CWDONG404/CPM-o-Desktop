@@ -1,0 +1,66 @@
+  },
+  cameraTrouble: {
+    title: {
+      denied: 'Camera permission denied',
+      missing: 'No camera found',
+      busy: 'Another app is using the camera',
+      constraint: 'The camera you picked is gone',
+      failed: "The camera won't open",
+    },
+    body: {
+      denied: 'The system or the browser is not letting the camera through. Once it has been denied the system stops asking, so you have to turn it on in settings yourself; then come back and press the camera button again.',
+      missing: 'There is no usable camera on this machine. Plug in a USB camera, or connect the external display that has one, then press the camera button again.',
+      busy: 'Another program has the camera to itself (meeting, camera and screen-recording apps all do). Close that program, then press the camera button again.',
+      constraint: 'The camera you picked has been unplugged or taken back by the system. Pick one that is still there from the dropdown next to the vision button.',
+      failed: 'The system could not start the camera. Replug the device, or quit whatever might be holding it, and try again; if it still fails, try another camera.',
+    },
+    where: {
+      mac: 'System Settings › Privacy & Security › Camera → allow this app',
+      windows: 'Settings › Privacy & security › Camera → let apps access your camera',
+      linux: 'Allow this app to use the camera in your system privacy / permission settings (the place differs per desktop environment)',
+      browser: 'Click the permission icon at the right of the address bar → Camera → Allow, then reload the page',
+    },
+    openSettings: {
+      mac: 'Open camera permission settings',
+      windows: 'Open camera permission settings',
+    },
+    openFailed: (reason: string): string => `Couldn't open the camera permission settings: ${reason}`,
+    reason: {
+      denied: 'no camera permission',
+      missing: 'no camera found',
+      busy: 'another app is using it',
+      constraint: 'the device you picked is gone',
+      failed: "the system couldn't start it",
+    },
+  micTrouble: {
+    title: {
+      denied: 'Microphone permission denied',
+      missing: 'No microphone found',
+      busy: 'Another app is using the microphone',
+      failed: "The microphone won't open",
+    },
+    body: {
+      denied: 'The system or the browser is not letting the microphone through. Once it has been denied the system stops asking, so you have to turn it on in settings yourself; then come back and start a new session.',
+      missing: 'There is no usable microphone on this machine. Connect a microphone or a headset with one, then start a new session.',
+      busy: 'Another program has the microphone to itself (meeting, recording and streaming apps all do). Close that program, then start a new session.',
+      failed: 'The system could not start the microphone. Replug the device, or quit whatever might be holding it, and try again; if it still fails, try another microphone.',
+    },
+    where: {
+      mac: 'System Settings › Privacy & Security › Microphone → allow this app',
+      windows: 'Settings › Privacy & security › Microphone → let apps access your microphone',
+      linux: 'Allow this app to use the microphone in your system privacy / permission settings (the place differs per desktop environment)',
+      browser: 'Click the permission icon at the right of the address bar → Microphone → Allow, then reload the page',
+    },
+    openSettings: {
+      mac: 'Open microphone permission settings',
+      windows: 'Open microphone permission settings',
+    },
+    openFailed: (reason: string): string => `Couldn't open the microphone permission settings: ${reason}`,
+    connectFailed: (reason: string): string => `Couldn't open the microphone: ${reason}. Allow it in settings, then start a new session`,
+    reason: {
+      denied: 'no microphone permission',
+      missing: 'no microphone found',
+      busy: 'another app is using it',
+      failed: "the system couldn't start it",
+    },
+  },

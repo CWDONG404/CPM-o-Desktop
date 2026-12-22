@@ -1,0 +1,56 @@
+/** 「automation」面の文言（zh-CN/automation.ts と同構造）：自動化ページのルール表に出す 1 行の要約。 */
+import type { automation as zh } from '../zh-CN/automation';
+import type { Shape } from '../zh-CN';
+
+export const automation: Shape<typeof zh> = {
+  ruleSummary: {
+    arrow: '→',
+    quote: (text) => `「${text}」`,
+    list: (items) => items.join('、'),
+    anyPerson: '登録済みの誰でも',
+    allSchedules: 'すべての定期タスク',
+    unboundSchedule: '定期タスク未設定',
+    cronExpr: (expr) => `cron ${expr}`,
+    notSet: '未入力',
+    tooltipTrigger: (trigger) => `トリガー：${trigger}`,
+    tooltipAction: (action) => `動作：${action}`,
+  },
+  perception: {
+    title: 'ウェイクワードと顔検出',
+    notWired: 'ウェイクワードと顔検出が接続されていません',
+    notWiredDetail: 'core の perception ゲートウェイが接続されると、ここにウェイクワード / 顔エンジンの状態が表示されます。',
+    engine: { kws: 'ウェイクワード検出（KWS）', face: '顔トリガー' },
+    state: { ready: '準備完了', degraded: '機能制限中', off: 'オフ', unavailable: '利用不可' },
+    turnOnIn: 'オンにする場所：',
+    failed: (detail) => `起動に失敗しました：${detail}`,
+    keywordsLabel: 'ウェイクワード',
+    keywordsEmpty: 'ウェイクワードがありません',
+    editKeywords: '変更',
+    quote: (word) => `「${word}」`,
+    list: (items) => items.join('、'),
+    either: (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join('、')}または${items[items.length - 1]}`),
+    modelBundled: 'ウェイクワードのモデルはアプリに同梱されています。ダウンロードは不要です。',
+    missingDev: (list) => `モデルファイルがありません（${list}）。この機能はいったん停止しています。開発者はプロジェクトのルートで次のコマンドを実行し、サーバーを再起動してください：`,
+    missingDesktopKws: (list) =>
+      `アプリ同梱のウェイクワードモデルをデータフォルダーに置けませんでした（${list} がありません）。この機能はいったん停止しています。CPM-o Desktop を再起動すると自動で補われます。それでも直らない場合は再インストールしてください。`,
+    missingDesktopFace: '顔モデルはライセンスの都合でアプリに同梱されていないため、顔トリガーは使えません。',
+    gallery: (count) => `顔ライブラリ登録数 ${count} 人 · 一致しきい値とヒステリシスは`,
+    galleryAfter: 'で調整',
+    wake: {
+      anyWakeWord: 'ウェイクワード',
+      title: '名前を呼んで会話を始める',
+      listening: (words) => `デスクペットが聞いています：${words}と呼ぶと会話が始まります。`,
+      off: (words) => `オフ：今は${words}と呼んでも会話は始まりません。`,
+      notListening: 'オンですが、今は聞いていません。',
+      petHidden: 'オンですが、デスクペットが表示されていないため聞いていません。',
+      kwsNotRunning: 'オンですが、ウェイクワード検出が動いていないため、名前を呼んでも反応しません。',
+      unknown: (words) => `オン：デスクペットが表示されていて会話中でなければ、${words}と呼ぶと会話が始まります。`,
+      offHint: 'オンにすると、デスクペットが表示されていて会話中でないときに聞きます。聞いている間はマイクが開いたまま（システムのマイクインジケーターが点灯）になりますが、音声はこのコンピューター上でウェイクワードを見つけるためだけに使い、録音しません。',
+      conditions: 'デスクペットが表示されていて、会話中でなく、マイクの許可があるときだけ聞きます。会話中にウェイクワードを言っても別の会話は始まりません。',
+      browserHint: 'ブラウザーにはデスクペットのウィンドウがありません。/pet のプレビューページを開いている間はそのページが聞きます。',
+      switchOn: 'オン',
+      switchOff: 'オフ',
+      toggleFailed: (reason) => `切り替えに失敗しました：${reason}`,
+    },
+  },
+};

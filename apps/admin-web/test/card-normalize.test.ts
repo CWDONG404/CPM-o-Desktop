@@ -1,0 +1,88 @@
+/**
+ * 浏览器侧卡片归一化 + 活动流卡片承载单测。
+ *
+ * normalizeCard 是协议层 coerceCard 的无 zod 对照实现（前端不引 zod，见 store/cards.ts 注释），
+ * 这里按同一批样本钉住两边口径；活动流则验证卡片确实随中间消息/独立帧进流。
+ */
+import { describe, expect, it } from 'vitest';
+import type { BrainTaskMessage, DelegationCardMessage, DelegationUpdateMessage } from '@cpmo/protocol';
+import { CARD_TYPES, normalizeCard } from '../src/store/cards';
+import { buildActivityFeed, type ActivityBackstage, type ActivityCard } from '../src/store/activity';
+
+
+describe('normalizeCard（与协议层 coerceCard 同口径）', () => {
+    }
+  });
+
+    expect(normalizeCard({})).toBeNull();
+    expect(normalizeCard('list')).toBeNull();
+    expect(normalizeCard(null)).toBeNull();
+    expect(normalizeCard(undefined)).toBeNull();
+    expect(normalizeCard([LIST_CARD])).toBeNull();
+  });
+
+  });
+});
+
+describe('活动流承载卡片', () => {
+  const message = (card?: unknown): BrainTaskMessage => ({
+    seq: 1,
+    taskId: 'd1',
+    role: 'tool',
+    kind: 'tool_result',
+    content: '[web_search] 搜到 5 条',
+    ...(card !== undefined ? { card: card as BrainTaskMessage['card'] } : {}),
+    iteration: 1,
+    ts: 2_000,
+  });
+  const started: DelegationUpdateMessage = {
+    type: 'delegation.update',
+    delegationId: 'd1',
+    status: 'running',
+    summary: '查天气',
+    ts: 1_000,
+  };
+
+  it('tool_result 自带卡片 → backstage 行带 card（工具结果直出）', () => {
+    const feed = buildActivityFeed({
+      transcript: [],
+      delegationEvents: [started],
+      messagesByDelegation: { d1: [message(LIST_CARD)] },
+      interrupts: [],
+    });
+    const backstage = feed.find((item) => item.kind === 'backstage') as ActivityBackstage;
+    expect(backstage.card).toEqual(LIST_CARD);
+  });
+
+  it('无卡片的中间消息不凭空长出 card 字段', () => {
+    const feed = buildActivityFeed({
+      transcript: [],
+      delegationEvents: [started],
+      messagesByDelegation: { d1: [message()] },
+      interrupts: [],
+    });
+    const backstage = feed.find((item) => item.kind === 'backstage') as ActivityBackstage;
+    expect(backstage.card).toBeUndefined();
+  });
+
+  it('show_card 转发的独立卡片单独入流，同委派同刻只留一张', () => {
+    const card: DelegationCardMessage = {
+      type: 'delegation.card',
+      delegationId: 'd1',
+      card: LIST_CARD as DelegationCardMessage['card'],
+      ts: 3_000,
+    };
+    const feed = buildActivityFeed({
+      transcript: [],
+      delegationEvents: [started],
+      messagesByDelegation: {},
+      // 断线重连回灌可能把同一帧带回来两次，这里钉住去重
+      cards: [card, { ...card }],
+      interrupts: [],
+    });
+    const cards = feed.filter((item) => item.kind === 'card') as ActivityCard[];
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.delegationId).toBe('d1');
+    expect(cards[0]!.ts).toBe(3_000);
+  });
+});

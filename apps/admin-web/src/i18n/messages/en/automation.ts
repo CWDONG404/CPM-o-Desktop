@@ -1,0 +1,56 @@
+/** "automation" surface strings (must mirror zh-CN/automation.ts): the one-line rule summary in the Automation rules table. */
+import type { automation as zh } from '../zh-CN/automation';
+import type { Shape } from '../zh-CN';
+
+export const automation: Shape<typeof zh> = {
+  ruleSummary: {
+    arrow: '→',
+    quote: (text) => `“${text}”`,
+    list: (items) => items.join(', '),
+    anyPerson: 'Any registered person',
+    allSchedules: 'All scheduled tasks',
+    unboundSchedule: 'No scheduled task bound',
+    cronExpr: (expr) => `cron ${expr}`,
+    notSet: 'Not set',
+    tooltipTrigger: (trigger) => `Trigger: ${trigger}`,
+    tooltipAction: (action) => `Action: ${action}`,
+  },
+  perception: {
+    title: 'Wake word & face detection',
+    notWired: 'Wake word & face detection is not connected',
+    notWiredDetail: 'Once the core perception gateway is connected, the wake word and face engine status shows here.',
+    engine: { kws: 'Wake word detection (KWS)', face: 'Face trigger' },
+    state: { ready: 'Ready', degraded: 'Degraded', off: 'Off', unavailable: 'Unavailable' },
+    turnOnIn: 'Turn it on in ',
+    failed: (detail) => `Failed to start: ${detail}`,
+    keywordsLabel: 'Wake words',
+    keywordsEmpty: 'No wake words yet',
+    editKeywords: 'Change',
+    quote: (word) => `“${word}”`,
+    list: (items) => items.join(', '),
+    either: (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`),
+    modelBundled: 'The wake word model comes with the app; nothing to download.',
+    missingDev: (list) => `Model files are missing (${list}), so this is turned off for now. Developers: run the command below in the project root, then restart the server:`,
+    missingDesktopKws: (list) =>
+      `The wake word model that comes with the app could not be put into the data folder (missing ${list}), so this is turned off for now. Restarting CPM-o Desktop restores it; if that does not help, reinstall the app.`,
+    missingDesktopFace: 'Face models are not included with the app for licensing reasons, so the face trigger cannot be used.',
+    gallery: (count) => `Face library: ${count} registered · tune match thresholds and hysteresis in `,
+    galleryAfter: '.',
+    wake: {
+      anyWakeWord: 'a wake word',
+      title: 'Call its name to talk',
+      listening: (words) => `The pet is listening: say ${words} to start a conversation.`,
+      off: (words) => `Off: saying ${words} does not start a conversation right now.`,
+      notListening: 'On, but not listening right now.',
+      petHidden: 'On, but the pet is not showing, so it is not listening.',
+      kwsNotRunning: 'On, but wake word detection is not running, so calling the name does nothing.',
+      unknown: (words) => `On: while the pet is showing and no conversation is running, say ${words} to start a conversation.`,
+      offHint: 'When on, it listens while the pet is showing and no conversation is running. While listening the microphone stays open (the system microphone indicator is lit); the audio is only used on this computer to spot the wake word and is not recorded.',
+      conditions: 'It only listens while the pet is showing, no conversation is running and the microphone is allowed; saying a wake word during a conversation does not start another one.',
+      browserHint: 'There is no pet window in a browser; the /pet preview page listens while it is open.',
+      switchOn: 'On',
+      switchOff: 'Off',
+      toggleFailed: (reason) => `Could not switch: ${reason}`,
+    },
+  },
+};

@@ -1,0 +1,291 @@
+/*
+ * 能力 › MCP 服务：server 折叠卡、工具行（右侧固定「后台」「前台直调」两个位）、添加 / 编辑弹窗里的导入预览与环境变量行。
+ * 克制：一行一个工具（行高 42px）、hover 只换底色；颜色全部走主题变量（玻璃 / 配色主题在 theme/*.css 定义 --cpm-*），原值兜底。
+ */
+.cpm-mcp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cpm-mcp-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cpm-mcp-intro-text {
+  flex: 1 1 360px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--cpm-text-secondary, #6B675C);
+}
+
+.cpm-mcp-mono {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.cpm-mcp-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.cpm-mcp-note {
+  padding: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--cpm-text-secondary, #6B675C);
+}
+
+/* ─── server 卡片 ─── */
+.cpm-mcp-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cpm-mcp-server {
+  border: 1px solid var(--cpm-border-subtle, #E8E6DC);
+  border-radius: 10px;
+  min-width: 0;
+  transition: box-shadow 0.2s ease;
+}
+
+.cpm-mcp-server.is-flash,
+.cpm-mcp-tool-row.is-flash {
+  box-shadow: 0 0 0 2px var(--cpm-pal-accent, #D97757);
+}
+
+.cpm-mcp-server-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 8px 4px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  flex-wrap: wrap;
+}
+
+.cpm-mcp-server-head:hover {
+  background: var(--cpm-surface-subtle, #F0EEE6);
+}
+
+.cpm-mcp-server-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cpm-text-primary, #29261B);
+  font: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+
+.cpm-mcp-server-toggle:focus-visible,
+.cpm-mcp-tool-name:focus-visible {
+  outline: 2px solid var(--cpm-pal-accent, #D97757);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.cpm-mcp-chevron {
+  flex: none;
+  font-size: 10px;
+  color: var(--cpm-text-secondary, #6B675C);
+  transition: transform 0.15s ease;
+}
+
+.cpm-mcp-server.is-open .cpm-mcp-chevron {
+  transform: rotate(90deg);
+}
+
+.cpm-mcp-server-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cpm-mcp-server-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--cpm-text-secondary, #6B675C);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cpm-mcp-server-controls {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: default;
+}
+
+.cpm-mcp-server-sub {
+  padding: 0 12px 8px 30px;
+  font-size: 12px;
+  color: var(--cpm-text-secondary, #6B675C);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cpm-mcp-server-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 8px 30px;
+  font-size: 12px;
+  line-height: 1.5;
+  min-width: 0;
+}
+
+.cpm-mcp-server-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cpm-mcp-server-body {
+  border-top: 1px solid var(--cpm-border-subtle, #E8E6DC);
+  padding: 8px 8px 10px;
+}
+
+/* ─── 工具行 ─── */
+.cpm-mcp-tools-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px 6px;
+  flex-wrap: wrap;
+}
+
+.cpm-mcp-slots {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.cpm-mcp-slot {
+  width: 76px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 12px;
+  color: var(--cpm-text-secondary, #6B675C);
+  white-space: nowrap;
+}
+
+.cpm-mcp-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 0 0 0 8px;
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.cpm-mcp-tool-row.is-clickable {
+  cursor: pointer;
+}
+
+.cpm-mcp-tool-row.is-clickable:hover {
+  background: var(--cpm-surface-subtle, #F0EEE6);
+}
+
+.cpm-mcp-tool-name {
+  flex: 0 1 auto;
+  max-width: 42%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cpm-text-primary, #29261B);
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: inherit;
+  text-align: start;
+}
+
+.cpm-mcp-tool-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--cpm-text-secondary, #6B675C);
+}
+
+/* ─── 弹窗：环境变量行 / 导入预览 ─── */
+.cpm-mcp-env-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cpm-mcp-import-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--cpm-border-subtle, #E8E6DC);
+  border-radius: 8px;
+}
+
+.cpm-mcp-import-row {
+  display: grid;
+  grid-template-columns: 24px minmax(120px, 0.9fr) 64px minmax(0, 1.6fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--cpm-border-subtle, #E8E6DC);
+}
+
+.cpm-mcp-import-row:first-child {
+  border-top: 0;
+}
+
+.cpm-mcp-import-head {
+  font-size: 12px;
+  color: var(--cpm-text-secondary, #6B675C);
+  min-height: 32px;
+}
+
+.cpm-mcp-import-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cpm-mcp-import-notes {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--cpm-text-secondary, #6B675C);
+  padding-bottom: 4px;
+}

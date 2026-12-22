@@ -1,0 +1,194 @@
+/**
+ * 全局基线样式（白边修复）：浏览器默认 body margin 8px 会让侧栏四周露一圈白边。
+ * 背景色与 theme/tokens.ts 的 BG_LAYOUT（当前配色的页面底）保持一致，
+ * 防止 overscroll / 短页面时露出浏览器默认白底。
+ * 液态玻璃模式经 --cpm-page-bg 覆盖（theme/glass.css）；标准界面不定义该变量，取配色的页面底。
+ * 配色：颜色读 --cpm-pal-*（theme/palettes.ts，首帧脚本写在 :root），兜底 = 原值（陶土），陶土方案下逐字等价。
+ */
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--cpm-page-bg, var(--cpm-pal-bg-layout, #f5f4ef)); /* = BG_LAYOUT_RAW（CSS 文件无法 import TS token，走同一个配色变量） */
+}
+
+/*
+ * 界面字体：与 antd token fontFamily（theme/antdTheme.ts 的 FONT_BODY，test/theme-tokens.test.ts 守一致）同一条栈。
+ * antd 组件自带字体，但侧栏会话行、对话气泡、开始页摘要这类普通 div / span 只能继承 body——body 不设字体时，
+ * WKWebView（Mac App）落到 WebKit 缺省的 -webkit-standard（Times，中文回退宋体），Chromium 落到它自己的中文缺省字体。
+ * 标题字体（tokens.ts 的 FONT_DISPLAY，霞鹜文楷）照旧由元素自己写；等宽字（FONT_UTILITY）、原生表单控件（浏览器 UA 样式自带字体）不受影响。
+ */
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* 会话活动流：进行中 spoken turn 的打字光标（ActivityStream 气泡尾部）。 */
+.cpm-typing-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: currentColor;
+  animation: cpm-caret-blink 1s steps(1) infinite;
+}
+
+@keyframes cpm-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cpm-card-feedback-success,
+  .cpm-process-dot-live {
+    animation: none;
+  }
+  .cpm-row-time,
+  .cpm-bubble-meta {
+    transition: none;
+  }
+}
+
+/* 会话活动流：隐式时间戳（行右侧 <time>）与气泡元信息（▶）——常驻 DOM，悬停 / 键盘聚焦才显；
+   无 hover 的触屏直接常显（time 另有 title 兜底）。 */
+.cpm-activity-row .cpm-row-time,
+.cpm-activity-row .cpm-bubble-meta {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.cpm-activity-row:hover .cpm-row-time,
+.cpm-activity-row:focus-within .cpm-row-time,
+.cpm-activity-row:hover .cpm-bubble-meta,
+.cpm-activity-row:focus-within .cpm-bubble-meta {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .cpm-activity-row .cpm-row-time,
+  .cpm-activity-row .cpm-bubble-meta {
+    opacity: 1;
+  }
+}
+
+/* 过程组：进行中状态点的脉冲（终态静止）；展开体淡入。 */
+.cpm-process-dot-live {
+  animation: cpm-process-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes cpm-process-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.cpm-process-body {
+  animation: cpm-process-unfold 0.18s ease-out;
+}
+
+@keyframes cpm-process-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cpm-process-body {
+    animation: none;
+  }
+}
+
+/* 设置页左栏导航项（非选中态；选中态用内联样式且不挂本 class）。
+   颜色与 theme/tokens.ts 同步：TEXT_SECONDARY / SURFACE_SUBTLE / TEXT_PRIMARY。 */
+.cpm-settings-nav-item {
+  color: var(--cpm-pal-text-secondary, #6b675c);
+  background: transparent;
+}
+
+.cpm-settings-nav-item:hover {
+  background: var(--cpm-pal-surface-subtle, #f0eee6);
+  color: var(--cpm-pal-text-primary, #29261b);
+}
+
+/* 设置页分组内模块 tab（非选中态；选中态用内联样式且不挂本 class）。 */
+.cpm-settings-tab-item {
+  color: var(--cpm-pal-text-secondary, #6b675c);
+  background: var(--cpm-pal-surface-subtle, #f0eee6);
+}
+
+.cpm-settings-tab-item:hover {
+  background: var(--cpm-pal-surface-strong, #e6e3d8);
+  color: var(--cpm-pal-text-primary, #29261b);
+}
+
+/* 对话页活动流的「正在延续记忆」局部遮罩（components/chat/RotationOverlay.tsx）：antd Spin 嵌套形态多出的两层包装
+   必须把高度传下去，活动流（height: 100% 的滚动容器）才不会在遮罩期塌成 0 高 */
+.cpm-rotation-spin,
+.cpm-rotation-spin > .ant-spin-container {
+  height: 100%;
+  min-height: 0;
+}
+
+/* 拍照快门覆盖层（components/photos/PhotoShutterOverlay）：倒计时数字每跳一秒轻轻落定；快门白闪 ~250ms 淡出。
+   闪光层静止时透明（动画被禁用也不会留一层白），减弱动态效果下换成一次很淡的明暗变化、数字不做动画。 */
+.cpm-photo-dial-digit {
+  animation: cpm-photo-digit-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes cpm-photo-digit-in {
+  from {
+    opacity: 0.4;
+    transform: scale(1.18);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.cpm-photo-flash {
+  opacity: 0;
+  animation: cpm-photo-flash 0.25s ease-out;
+}
+
+@keyframes cpm-photo-flash {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cpm-photo-dial-digit {
+    animation: none;
+  }
+  .cpm-photo-flash {
+    animation: cpm-photo-blip 0.3s ease-in-out;
+  }
+}
+
+@keyframes cpm-photo-blip {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 0.12;
+  }
+}

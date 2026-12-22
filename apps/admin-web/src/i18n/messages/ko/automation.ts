@@ -1,0 +1,56 @@
+/** "automation" 영역 문구(zh-CN/automation.ts와 같은 구조): 자동화 화면 규칙 표의 한 줄 요약. */
+import type { automation as zh } from '../zh-CN/automation';
+import type { Shape } from '../zh-CN';
+
+export const automation: Shape<typeof zh> = {
+  ruleSummary: {
+    arrow: '→',
+    quote: (text) => `“${text}”`,
+    list: (items) => items.join(', '),
+    anyPerson: '등록된 모든 사람',
+    allSchedules: '모든 예약 작업',
+    unboundSchedule: '연결된 예약 작업 없음',
+    cronExpr: (expr) => `cron ${expr}`,
+    notSet: '미입력',
+    tooltipTrigger: (trigger) => `트리거: ${trigger}`,
+    tooltipAction: (action) => `동작: ${action}`,
+  },
+  perception: {
+    title: '호출어 및 얼굴 감지',
+    notWired: '호출어 및 얼굴 감지가 연결되지 않았습니다',
+    notWiredDetail: 'core perception 게이트웨이가 연결되면 여기에 호출어 / 얼굴 엔진 상태가 표시됩니다.',
+    engine: { kws: '호출어 감지(KWS)', face: '얼굴 트리거' },
+    state: { ready: '준비됨', degraded: '제한됨', off: '꺼짐', unavailable: '사용 불가' },
+    turnOnIn: '켜는 곳: ',
+    failed: (detail) => `시작하지 못했습니다: ${detail}`,
+    keywordsLabel: '호출어',
+    keywordsEmpty: '호출어가 없습니다',
+    editKeywords: '변경',
+    quote: (word) => `“${word}”`,
+    list: (items) => items.join(', '),
+    either: (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} 또는 ${items[items.length - 1]}`),
+    modelBundled: '호출어 모델은 앱에 포함되어 있어 따로 내려받을 필요가 없습니다.',
+    missingDev: (list) => `모델 파일이 없습니다(${list}). 이 기능은 일단 꺼 두었습니다. 개발자는 프로젝트 루트에서 아래 명령을 실행한 뒤 서버를 다시 시작하세요:`,
+    missingDesktopKws: (list) =>
+      `앱에 포함된 호출어 모델을 데이터 폴더에 넣지 못했습니다(${list} 없음). 이 기능은 일단 꺼 두었습니다. CPM-o Desktop을 다시 시작하면 자동으로 채워지며, 그래도 안 되면 앱을 다시 설치하세요.`,
+    missingDesktopFace: '얼굴 모델은 라이선스 문제로 앱에 포함되지 않아 얼굴 트리거를 쓸 수 없습니다.',
+    gallery: (count) => `얼굴 등록 ${count}명 · 일치 임계값과 히스테리시스는 `,
+    galleryAfter: '에서 조정',
+    wake: {
+      anyWakeWord: '호출어',
+      title: '이름을 불러 대화 시작',
+      listening: (words) => `데스크 펫이 듣고 있습니다: ${words}라고 부르면 대화가 시작됩니다.`,
+      off: (words) => `꺼짐: 지금은 ${words}라고 불러도 대화가 시작되지 않습니다.`,
+      notListening: '켜져 있지만 지금은 듣고 있지 않습니다.',
+      petHidden: '켜져 있지만 데스크 펫이 보이지 않아 듣고 있지 않습니다.',
+      kwsNotRunning: '켜져 있지만 호출어 감지가 실행되고 있지 않아 이름을 불러도 반응하지 않습니다.',
+      unknown: (words) => `켜짐: 데스크 펫이 보이고 대화 중이 아닐 때 ${words}라고 부르면 대화가 시작됩니다.`,
+      offHint: '켜면 데스크 펫이 보이고 대화 중이 아닐 때 듣습니다. 듣는 동안 마이크가 열려 있으며(시스템 마이크 표시등이 켜짐), 소리는 이 컴퓨터에서 호출어를 찾는 데만 쓰이고 녹음하지 않습니다.',
+      conditions: '데스크 펫이 보이고, 대화 중이 아니며, 마이크 권한이 있을 때만 듣습니다. 대화 중에 호출어를 말해도 새 대화가 시작되지 않습니다.',
+      browserHint: '브라우저에는 데스크 펫 창이 없습니다. /pet 미리보기 페이지를 열어 두면 그 페이지가 듣습니다.',
+      switchOn: '켜짐',
+      switchOff: '꺼짐',
+      toggleFailed: (reason) => `전환하지 못했습니다: ${reason}`,
+    },
+  },
+};

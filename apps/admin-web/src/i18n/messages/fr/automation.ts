@@ -1,0 +1,56 @@
+/** Textes de la surface « automation » (structure identique à zh-CN/automation.ts) : résumé d’une ligne des règles dans le tableau Automatisation. */
+import type { automation as zh } from '../zh-CN/automation';
+import type { Shape } from '../zh-CN';
+
+export const automation: Shape<typeof zh> = {
+  ruleSummary: {
+    arrow: '→',
+    quote: (text) => `« ${text} »`,
+    list: (items) => items.join(', '),
+    anyPerson: 'Toute personne enregistrée',
+    allSchedules: 'Toutes les tâches planifiées',
+    unboundSchedule: 'Aucune tâche planifiée liée',
+    cronExpr: (expr) => `cron ${expr}`,
+    notSet: 'Non renseigné',
+    tooltipTrigger: (trigger) => `Déclencheur : ${trigger}`,
+    tooltipAction: (action) => `Action : ${action}`,
+  },
+  perception: {
+    title: 'Mot d’éveil et détection de visage',
+    notWired: 'La détection du mot d’éveil et des visages n’est pas connectée',
+    notWiredDetail: 'Une fois la passerelle perception du core connectée, l’état des moteurs mot d’éveil / visage s’affiche ici.',
+    engine: { kws: 'Détection du mot d’éveil (KWS)', face: 'Déclencheur visage' },
+    state: { ready: 'Prêt', degraded: 'Dégradé', off: 'Désactivé', unavailable: 'Indisponible' },
+    turnOnIn: 'À activer dans ',
+    failed: (detail) => `Échec du démarrage : ${detail}`,
+    keywordsLabel: 'Mots d’éveil',
+    keywordsEmpty: 'Aucun mot d’éveil',
+    editKeywords: 'Modifier',
+    quote: (word) => `« ${word} »`,
+    list: (items) => items.join(', '),
+    either: (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} ou ${items[items.length - 1]}`),
+    modelBundled: 'Le modèle du mot d’éveil est fourni avec l’application : rien à télécharger.',
+    missingDev: (list) => `Des fichiers de modèle manquent (${list}) : cette fonction est désactivée pour l’instant. Développeurs : lancez la commande ci-dessous à la racine du projet, puis redémarrez le serveur :`,
+    missingDesktopKws: (list) =>
+      `Le modèle du mot d’éveil fourni avec l’application n’a pas pu être copié dans le dossier de données (manque ${list}) : cette fonction est désactivée pour l’instant. Redémarrez CPM-o Desktop pour le restaurer ; sinon, réinstallez l’application.`,
+    missingDesktopFace: 'Les modèles de visage ne sont pas fournis avec l’application pour des raisons de licence : le déclencheur visage n’est donc pas utilisable.',
+    gallery: (count) => `Visages enregistrés : ${count} · seuils de correspondance et hystérésis dans `,
+    galleryAfter: '.',
+    wake: {
+      anyWakeWord: 'un mot d’éveil',
+      title: 'Appeler son nom pour parler',
+      listening: (words) => `Le compagnon écoute : dites ${words} pour commencer une conversation.`,
+      off: (words) => `Désactivé : dire ${words} ne lance pas de conversation pour l’instant.`,
+      notListening: 'Activé, mais il n’écoute pas en ce moment.',
+      petHidden: 'Activé, mais le compagnon n’est pas affiché : il n’écoute pas.',
+      kwsNotRunning: 'Activé, mais la détection du mot d’éveil ne tourne pas : appeler son nom ne fait rien.',
+      unknown: (words) => `Activé : quand le compagnon est affiché et qu’aucune conversation n’est en cours, dites ${words} pour commencer.`,
+      offHint: 'Une fois activé, il écoute quand le compagnon est affiché et qu’aucune conversation n’est en cours. Pendant l’écoute, le micro reste ouvert (le voyant micro du système est allumé) ; le son ne sert qu’à repérer le mot d’éveil sur cet ordinateur et n’est pas enregistré.',
+      conditions: 'Il n’écoute que si le compagnon est affiché, qu’aucune conversation n’est en cours et que le micro est autorisé ; un mot d’éveil prononcé pendant une conversation n’en lance pas une autre.',
+      browserHint: 'Il n’y a pas de fenêtre compagnon dans un navigateur ; la page d’aperçu /pet écoute tant qu’elle est ouverte.',
+      switchOn: 'Activé',
+      switchOff: 'Désactivé',
+      toggleFailed: (reason) => `Impossible de changer : ${reason}`,
+    },
+  },
+};

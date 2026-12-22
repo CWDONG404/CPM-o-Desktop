@@ -1,0 +1,136 @@
+/** Тексты поверхности «memory» (структура должна совпадать с zh-CN/memory.ts): страница «Память» и названия категорий записей, общие со страницей «Результаты». */
+import type { memory as zh } from '../zh-CN/memory';
+import type { Shape } from '../zh-CN';
+import { plural } from './plural';
+
+export const memory: Shape<typeof zh> = {
+  kinds: {
+    artifact: 'Артефакт',
+    note: 'Заметка',
+    distilled: 'Выжимка',
+    fact: 'Факт',
+    run: 'Вывод команды',
+  },
+  loadErrorTitle: 'данные памяти',
+  hintAria: (title: string): string => `Что такое «${title}»?`,
+  namespace: {
+    label: 'Текущее пространство имён',
+    help: 'О пространствах имён',
+  },
+  indexHealth: {
+    label: 'Состояние индексов: ',
+    vectorTerm: 'Вектор',
+    vectorDegraded: ' · векторный путь урезан (ключ embedding не настроен)',
+    segmenterUnavailable: ' · разбиение на слова недоступно (хуже полнота для китайского)',
+  },
+  search: {
+    placeholder: 'Поиск по памяти: ключевые слова или описание смысла (гибридный поиск FTS5 + вектор)',
+    hits: (n: number): string => `Сервер вернул ${n} ${plural(n, 'запись', 'записи', 'записей')} L2`,
+    unavailableTitle: 'Гибридный поиск недоступен',
+    unavailableDetail: 'Поиск идёт через /api/v1/memory/search — он заработает, когда подключат шлюз core memory/search; на списки это не влияет.',
+    degraded: (notice: string): string => `Поиск урезан: ${notice}`,
+  },
+  l1: {
+    columns: {
+      kind: 'Категория',
+      tokens: '~tokens',
+    },
+  },
+  l2: {
+    title: 'L2 — слой выжимок',
+    extra: 'Доступен только фоновой модели и поиску · разбит по задачам',
+    empty: 'В L2 пока нет выжимок — поручите фоновой модели задачу и посмотрите',
+    emptyQuery: (keyword: string): string => `Нет записей L2, связанных с «${keyword}»`,
+    columns: {
+      title: 'Заголовок',
+      kind: 'Категория',
+      task: 'Задача',
+      preview: 'Предпросмотр',
+      score: 'Релевантность',
+      time: 'Время',
+    },
+  },
+  budget: {
+    label: 'Бюджет внедрения (system.segments)',
+    adjust: 'Изменить',
+    usage: (used: number, budget: number): string => `~${used} / ${budget} tokens`,
+    usageOver: (used: number, budget: number): string => `~${used} / ${budget} tokens · сверх бюджета`,
+    usageUnknown: (used: number, reason: string): string => `~${used} tokens · ${reason}`,
+    unavailable: 'бюджет не читается (API настроек недоступен)',
+    loading: 'читаем бюджет…',
+  },
+  foreground: {
+    title: 'Память сеансов переднего плана (состояние сжатия)',
+    settings: 'Настройки сжатия',
+    modelLabel: 'Сжимает: ',
+    modelLink: 'фоновая модель',
+    empty: 'Состояние сжатия появится здесь, как только начнётся новый сеанс',
+    columns: {
+      session: 'Сеанс',
+      status: 'Состояние',
+      version: 'Версия',
+      summary: 'Последняя сводка',
+      events: 'Память о событиях',
+    },
+    statuses: {
+      disabled: 'Отключено',
+      unconfigured: 'Фоновая модель не настроена',
+      compressing: 'Сжимаем',
+      retrying: 'Ждём повтора',
+      idle: 'Ждём следующее окно',
+    },
+    expand: 'ещё',
+    noSummary: 'Сводки пока нет',
+    noEvents: 'Памяти о событиях пока нет',
+    eventCount: (n: number): string => `${n} ${plural(n, 'событие', 'события', 'событий')} · развернуть`,
+    error: {
+      failures: (n: number): string => ` (${n} ${plural(n, 'неудача', 'неудачи', 'неудач')})`,
+      failuresRetrying: (n: number): string => ` (${n} ${plural(n, 'неудача', 'неудачи', 'неудач')}, скоро повторим)`,
+      checkModel: 'Проверить настройки фоновой модели',
+      detail: 'Подробности',
+      hideDetail: 'Скрыть подробности',
+    },
+    events: {
+      kinds: {
+        episode: 'Событие',
+        fact: 'Факт',
+        preference: 'Предпочтение',
+        decision: 'Решение',
+        task: 'Задача',
+        legacy: 'Старая сводка',
+      },
+      statuses: {
+        open: 'Не завершено',
+        completed: 'Завершено',
+        superseded: 'Исправлено / заменено',
+        unknown: 'Не подтверждено',
+      },
+      columns: {
+        event: 'Событие',
+        content: 'Содержимое',
+        sources: 'Цитата источника',
+      },
+      time: (time: string): string => `Когда: ${time}`,
+      participants: (names: string): string => `С кем: ${names}`,
+      participantsSeparator: ', ',
+      legacyNote: 'Содержит старую сводку: часть содержимого не возводится к исходному тексту',
+      source: (recordId: number, start: number, end: number): string => `запись ${recordId} [${start}, ${end})`,
+    },
+  },
+  compressionErrors: {
+    timeout: 'Сжатие не уложилось во время: фоновая модель не ответила в срок',
+    auth: 'Фоновая модель отклонила запрос: не прошла аутентификация, скорее всего неверный API-ключ',
+    notFound: 'Точка доступа фоновой модели не найдена: возможно, ошибка в адресе или имени модели',
+    rateLimited: 'Фоновая модель ограничила поток: слишком частые запросы или кончилась квота',
+    serverError: (status: number): string => `Сбой сервиса фоновой модели (HTTP ${status})`,
+    httpError: (status: number): string => `Фоновая модель вернула ошибку (HTTP ${status})`,
+    invalidFormat: 'Вывод фоновой модели не соответствует формату сжатия',
+    incomplete: 'Вывод фоновой модели неполный (возможно, обрезан)',
+    unknown: 'Сжатие не удалось',
+  },
+  terms: {
+    l2: 'L2, слой выжимок: подробная запись и материал, которые готовятся в конце каждой фоновой задачи. В голосовую модель не внедряются — их видят только фоновая модель и поиск.',
+    fts: 'FTS: полнотекстовый индекс SQLite FTS5, поиск по ключевым словам (ранжирование BM25). Числа — проиндексировано записей / всего записей L2.',
+    vector: 'Вектор: смысловой индекс на embedding, поиск по близости смысла (KNN), затем слияние с результатами FTS по RRF. Без ключа embedding работает только FTS.',
+  },
+};

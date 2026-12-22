@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CPM-o Desktop</title>
+    <script>
+      // 外观（契约 v2，见 desktop/README.md）：壳在文档开始时就注入 window.__CPM_SHELL_APPEARANCE__
+      // （{theme, material, titlebarInset, reduceTransparency, appearance, nativeGlass}），之后每次变化派发 cpm-shell-appearance 事件。
+      // 这段必须在 <style> 之前同步执行：首帧就按玻璃样式画，不先闪一下标准界面。
+      // 只有 material !== 'none'（原生材质此刻真的生效）才把背景变透明；否则保持标准暖白背景——壳侧失败也不会露出桌面。
+      // appearance === 'dark'（暗色配色）时换深色（html.shell-dark）：玻璃档窗口是 DarkAqua、玻璃也是深色的，字必须变浅；
+      // 标准档也跟着变深，免得暗色界面之前先闪一下浅色启动页。老壳不带这个字段 = 浅色，与原来一模一样。
+      (function () {
+        var root = document.documentElement;
+        function apply(s) {
+          var glass = !!(s && s.material && s.material !== 'none');
+          var inset = glass && s.titlebarInset > 0 ? s.titlebarInset : 0;
+          root.classList.toggle('shell-glass', glass);
+          root.classList.toggle('shell-dark', !!(s && s.appearance === 'dark'));
+          root.style.setProperty('--titlebar-inset', inset + 'px');
+        }
+        var boot = window.__CPM_SHELL_APPEARANCE__;
+        root.setAttribute('data-shell-boot', boot && boot.material ? boot.material : 'none');
+        apply(boot);
+        window.addEventListener('cpm-shell-appearance', function (e) {
+          apply(e.detail);
+        });
+      })();
+    </script>
+    <!--
+      桌面壳的启动页：只在「壳已起来、本机服务还没报出地址」这一小段时间出现，
+      服务一就绪就整页导航到 http://127.0.0.1:<端口>/。配色取管理界面的 token
+      （apps/admin-web/src/theme/tokens.ts），切过去那一下不闪白。
+
+      玻璃外观（html.shell-glass，由上面的外观脚本切换）：背景透明透出原生材质，卡片与按钮换成半透明暖白，
+      顶部 --titlebar-inset 高的区域是拖动条（overlay 标题栏下红绿灯浮在玻璃上，拖这里移动窗口、双击缩放）。
+
+      与壳（src-tauri/src/main.rs）的接口只有两个全局函数，壳用 eval 调：
+        window.cpmFail(msg, logPath, { tail, restart, failures, retryInMs, downloadPage }, kind)  切到错误态
+          kind = incomplete（安装包不完整：只给「打开下载页」「打开日志」，没有「重试」；
+                 downloadPage=false 的构建没有下载页，那颗按钮不出现，主按钮让给「打开日志」）
+               | start（没起来：「重试」）| crash（就绪后异常退出：「重启」）
+          failures = 连续失败次数：第 3 次起提示去看日志，retryInMs > 0 时「重试/重启」先禁用并倒计时
+        window.cpmLoading()                                                          回到加载态
+      按钮经 IPC 调三个壳命令：desktop_retry、desktop_open_logs、desktop_open_download（capabilities 只放行这三个）。
+    -->
+    <style>
+      :root {
+        --bg: #f5f4ef;
+        --surface: #faf9f5;
+        --subtle: #f0eee6;
+        --border: #e8e6dc;
+        --text: #29261b;
+        --text-2: #6b675c;
+        --accent: #d97757;
+        --accent-hover: #c15f3c;
+        --danger: #b91c1c;
+        --titlebar-inset: 0px;
+        color-scheme: light;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font: 400 14px/1.65 "PingFang SC", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        -webkit-user-select: none;
+        user-select: none;
+        cursor: default;
+        -webkit-font-smoothing: antialiased;
+      }
+      .box { width: min(560px, 88vw); text-align: center; }
+      .logo { width: 64px; height: 64px; margin: 0 auto 26px; display: block; }
+      h1 {
+        font: 600 26px/1.3 "Songti SC", "Noto Serif SC", "STSong", serif;
+        letter-spacing: 0.5px;
+      }
+      .sub { margin-top: 10px; color: var(--text-2); font-size: 14px; }
+
+      /* 加载态：一条很细的来回扫动的进度条 */
+      .bar {
+        position: relative;
+        width: 168px;
+        height: 3px;
+        margin: 26px auto 0;
+        overflow: hidden;
+        border-radius: 3px;
+        background: var(--border);
+      }
+      .bar::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: -40%;
+        width: 40%;
+        height: 100%;
+        border-radius: 3px;
+        background: var(--accent);
+        animation: sweep 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      }
+      @keyframes sweep { to { left: 100%; } }
+      @media (prefers-reduced-motion: reduce) {
+        .bar::after { animation-duration: 3s; }
+      }
+      .slow { margin-top: 18px; font-size: 12.5px; color: var(--text-2); opacity: 0; transition: opacity 0.6s; }
+      body.slow .slow { opacity: 1; }
+
+      /* 错误态 */
+      .fail { display: none; text-align: left; }
+      body.failed .loading { display: none; }
+      body.failed .fail { display: block; }
+      .fail h1 { text-align: center; }
+      .why {
+        margin-top: 14px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--danger);
+        font-size: 14px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      .hint {
+        margin-top: 10px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        background: var(--subtle);
+        color: var(--text);
+        font-size: 13px;
+      }
+      .label { margin-top: 14px; font-size: 12.5px; color: var(--text-2); }
+      .path {
+        margin-top: 4px;
+        font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--text);
+        word-break: break-all;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      pre {
+        margin-top: 6px;
+        max-height: 180px;
+        overflow: auto;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--subtle);
+        font: 11.5px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--text-2);
+        white-space: pre-wrap;
+        word-break: break-word;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      .actions { margin-top: 20px; display: flex; gap: 10px; justify-content: center; }
+      button {
+        min-width: 112px;
+        height: 36px;
+        padding: 0 18px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font: 500 14px/1 "PingFang SC", -apple-system, sans-serif;
+        cursor: pointer;
+      }
+      button:hover { background: var(--subtle); }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+      button:disabled { opacity: 0.55; cursor: default; }
+      .hidden { display: none; }
+
+      /* 玻璃外观：只在原生材质真的生效时（外观脚本加 html.shell-glass） */
+      .drag { position: fixed; top: 0; left: 0; right: 0; height: var(--titlebar-inset); z-index: 10; }
+      html.shell-glass, html.shell-glass body { background: transparent; }
+      html.shell-glass body { padding-top: var(--titlebar-inset); }
+      html.shell-glass .bar { background: rgba(232, 230, 220, 0.75); }
+      html.shell-glass .why { background: rgba(250, 249, 245, 0.72); border-color: rgba(232, 230, 220, 0.9); }
+      html.shell-glass .hint,
+      html.shell-glass pre { background: rgba(240, 238, 230, 0.66); }
+      html.shell-glass button { background: rgba(250, 249, 245, 0.7); border-color: rgba(232, 230, 220, 0.9); }
+      html.shell-glass button:hover { background: rgba(240, 238, 230, 0.85); }
+      html.shell-glass button.primary { background: var(--accent); border-color: var(--accent); }
+      html.shell-glass button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+      /* 暗色配色（外观脚本加 html.shell-dark）：两档都换深色变量；玻璃档再把半透明底换成深色玻璃纸 */
+      html.shell-dark {
+        --bg: #0b0f19;
+        --surface: #121826;
+        --subtle: #182033;
+        --border: #253047;
+        --text: #e6ebf5;
+        --text-2: #97a1b5;
+        --danger: #f87171;
+        color-scheme: dark;
+      }
+      html.shell-dark.shell-glass .bar { background: rgba(37, 48, 71, 0.75); }
+      html.shell-dark.shell-glass .why { background: rgba(18, 24, 38, 0.66); border-color: rgba(125, 140, 170, 0.28); }
+      html.shell-dark.shell-glass .hint,
+      html.shell-dark.shell-glass pre { background: rgba(24, 32, 51, 0.6); }
+      html.shell-dark.shell-glass button:not(.primary) { background: rgba(18, 24, 38, 0.62); border-color: rgba(125, 140, 170, 0.28); }
+      html.shell-dark.shell-glass button:not(.primary):hover { background: rgba(30, 40, 62, 0.8); }
+    </style>
+  </head>
+  <body>
+    <div class="drag" data-tauri-drag-region aria-hidden="true"></div>
+    <div class="box">
+      <!--
+        应用图标（与 desktop/src-tauri/icons/128x128.png 同一张，base64 内嵌：启动页不额外拉文件、
+        也不受安装目录布局影响）。图标源是 desktop/icon/icon-source.png，重生成走 desktop/scripts/make-icons.sh；
+        换图标时这里要跟着重嵌一次，否则启动页与 Dock 里的图标会对不上。
+      -->
+      <img class="logo" alt="" aria-hidden="true" src="data:image/png;base64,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" />
+
+      <div class="loading">
+        <h1>CPM-o Desktop</h1>
+        <div class="sub">正在启动 CPM-o Desktop…</div>
+        <div class="bar" role="progressbar" aria-label="正在启动"></div>
+        <div class="slow">首次启动要初始化本机数据，可能需要多等一会儿</div>
+      </div>
+
+      <div class="fail" role="alert">
+        <h1 id="fail-title">CPM-o Desktop 没能启动</h1>
+        <div class="why" id="why"></div>
+        <div class="hint hidden" id="hint"></div>
+        <div class="label">日志文件</div>
+        <div class="path" id="log-path"></div>
+        <div id="tail-wrap" class="hidden">
+          <div class="label">最后几行输出</div>
+          <pre id="tail"></pre>
+        </div>
+        <div class="actions">
+          <button class="primary hidden" id="open-download" type="button">打开下载页</button>
+          <button class="primary" id="retry" type="button">重试</button>
+          <button id="open-logs" type="button">打开日志</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var slowTimer = null;
+        var countdownTimer = null;
+        var TITLES = {
+          incomplete: 'CPM-o Desktop 安装不完整',
+          crash: 'CPM-o Desktop 本机服务意外退出',
+          start: 'CPM-o Desktop 没能启动',
+        };
+
+        function invoke(cmd) {
+          var ipc = window.__TAURI_INTERNALS__;
+          if (!ipc || typeof ipc.invoke !== 'function') return Promise.reject(new Error('不在桌面壳内'));
+          return ipc.invoke(cmd, {});
+        }
+
+        function startSlowHint() {
+          clearTimeout(slowTimer);
+          document.body.classList.remove('slow');
+          slowTimer = setTimeout(function () { document.body.classList.add('slow'); }, 12000);
+        }
+
+        function show(el, on) {
+          el.classList.toggle('hidden', !on);
+        }
+
+        // 连续失败的退避：按钮先禁用，倒计时结束再放开（壳那边同样会拒绝退避期内的重试）。
+        function countdown(btn, label, ms) {
+          clearInterval(countdownTimer);
+          var until = Date.now() + ms;
+          function tick() {
+            var left = Math.ceil((until - Date.now()) / 1000);
+            if (left <= 0) {
+              clearInterval(countdownTimer);
+              btn.disabled = false;
+              btn.textContent = label;
+              return;
+            }
+            btn.disabled = true;
+            btn.textContent = label + '（' + left + ' 秒）';
+          }
+          tick();
+          countdownTimer = setInterval(tick, 250);
+        }
+
+        // 壳在 sidecar 启动失败 / 60 秒未就绪 / 就绪后异常退出 / 安装包不完整时调用。
+        window.cpmFail = function (msg, logPath, opts, kind) {
+          if (typeof opts === 'string') {
+            kind = opts;
+            opts = {};
+          }
+          opts = opts || {};
+          kind = TITLES[kind] ? kind : opts.restart ? 'crash' : 'start';
+          clearTimeout(slowTimer);
+          clearInterval(countdownTimer);
+          var failures = Number(opts.failures) || 0;
+          var incomplete = kind === 'incomplete';
+          var repeated = !incomplete && failures >= 3;
+          document.body.setAttribute('data-kind', kind);
+          document.getElementById('fail-title').textContent = TITLES[kind];
+          document.getElementById('why').textContent = msg || '未知错误';
+          var hint = document.getElementById('hint');
+          hint.textContent = repeated
+            ? '已连续失败 ' + failures + ' 次。多次失败，重试多半也不会好——请先点「打开日志」查看原因（也可以把日志发给开发者）。'
+            : '';
+          show(hint, repeated);
+          document.getElementById('log-path').textContent = logPath || '（未知）';
+          var tail = (opts.tail || '').trim();
+          var pre = document.getElementById('tail');
+          pre.textContent = tail;
+          document.getElementById('tail-wrap').className = tail ? '' : 'hidden';
+
+          var download = document.getElementById('open-download');
+          var retry = document.getElementById('retry');
+          var logs = document.getElementById('open-logs');
+          // 这个构建有没有下载页（壳按 CPM_HOMEPAGE_URL 告知）：老壳不传这个字段，按「有」处理
+          var hasDownload = opts.downloadPage !== false;
+          // 多次失败后把「打开日志」提成主按钮；安装包不完整时「打开下载页」是主按钮、没有「重试」
+          // ——没有下载页的构建，不完整态里唯一能做的就是看日志，主按钮也给它
+          retry.className = repeated ? '' : 'primary';
+          logs.className = repeated || (incomplete && !hasDownload) ? 'primary' : '';
+          show(download, incomplete && hasDownload);
+          show(retry, !incomplete);
+          var label = kind === 'crash' ? '重启' : '重试';
+          retry.textContent = label;
+          retry.disabled = false;
+          var wait = Number(opts.retryInMs) || 0;
+          if (!incomplete && wait > 0) countdown(retry, label, wait);
+          document.body.className = 'failed';
+          pre.scrollTop = pre.scrollHeight; // 最后几行才是现场，默认滚到底
+        };
+
+        // 壳在「重试/重启」开始时调用（按钮这边也会先乐观切过去）。
+        window.cpmLoading = function () {
+          clearInterval(countdownTimer);
+          document.body.className = '';
+          startSlowHint();
+        };
+
+        document.getElementById('retry').addEventListener('click', function () {
+          if (this.disabled) return;
+          this.disabled = true;
+          window.cpmLoading();
+          invoke('desktop_retry').catch(function (e) {
+            window.cpmFail('无法重试：' + (e && e.message ? e.message : e), document.getElementById('log-path').textContent);
+          });
+        });
+        document.getElementById('open-logs').addEventListener('click', function () {
+          invoke('desktop_open_logs').catch(function () {});
+        });
+        document.getElementById('open-download').addEventListener('click', function () {
+          invoke('desktop_open_download').catch(function () {});
+        });
+
+        startSlowHint();
+      })();
+    </script>
+  </body>
+</html>

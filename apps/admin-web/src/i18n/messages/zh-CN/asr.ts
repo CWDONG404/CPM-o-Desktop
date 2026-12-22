@@ -1,0 +1,141 @@
+/**
+ * 「asr」面文案（zh-CN 基准）：设置 › 语音转写的本机模型卡片、就绪清单语音转写行的一键动作、
+ * 设置页里「转写方式 / 本机模型」两个下拉的选项显示名。带参数的写函数。
+ * 口径（2026-10）：语音转写默认开启（本机方式），模型缺失时在后台自动下载；用户关掉的一键重新开；外部服务失败如实显示并给「改用本机」。
+ */
+export const asr = {
+  card: {
+    title: '本机语音转写',
+    intro: '默认开启：在本机 CPU 上离线识别，音频不出本机、不需要 Key。首次使用会在后台自动下载模型（约 228MB；内存 ≤8GB 的机器约 78MB），下载完成前语音只存音频；会话期间常驻内存，空闲后自动释放。',
+    loadFailed: '读取本机转写状态失败',
+    /** 卡片头部的状态标签。 */
+    state: {
+      off: '已关闭',
+      remote: '当前用外部服务',
+      remoteFailing: '外部服务转写失败',
+      notDownloaded: '模型未下载',
+      downloading: '下载中',
+      downloadFailed: '下载失败',
+      failed: '不可用',
+      ready: '已就绪',
+    },
+    enable: (mb: number): string => `开启本机语音转写（首次下载约 ${mb}MB 模型）`,
+    enableInstalled: '开启本机语音转写（模型已下载）',
+    switchLocal: (mb: number): string => `改用本机转写（需下载约 ${mb}MB 模型）`,
+    switchLocalInstalled: '改用本机转写（模型已下载）',
+    downloadNow: (mb: number): string => `现在下载模型（约 ${mb}MB）`,
+    autoDownloadHint: '模型缺失时会在后台自动下载，也可以现在手动开始。',
+    retryDownload: '重试下载',
+    limited: (mbps: string): string => `语音会话进行中，下载限速 ${mbps}MB/s（会话结束恢复全速）`,
+    enabled: '已开启本机语音转写',
+    lowMemory: (gb: number): string => `本机内存 ${gb}GB：自动选择更省内存的 Paraformer（无标点）`,
+    models: '模型',
+    inUse: '正在使用',
+    selected: '已选中',
+    recommended: '推荐',
+    size: (mb: number): string => `${mb}MB`,
+    resident: (mb: number): string => `会话期间常驻约 ${mb}MB`,
+    punctuation: '带标点',
+    noPunctuation: '无标点',
+    installed: '已下载',
+    notInstalled: '未下载',
+    download: '下载',
+    redownload: '重新下载',
+    verify: '校验',
+    verifyingFile: '校验中…',
+    verifyOk: (label: string): string => `「${label}」校验通过：文件完整，SHA256 一致`,
+    verifyFailed: (label: string, detail: string): string => `「${label}」校验未通过：${detail}`,
+    verifyProblem: {
+      missing: (rel: string): string => `缺少文件 ${rel}`,
+      size: (rel: string, gotMb: number, wantMb: number): string => `${rel} 体积不符（盘上 ${gotMb}MB，应为 ${wantMb}MB）`,
+      sha256: (rel: string): string => `${rel} SHA256 不符（文件损坏或不是这个模型）`,
+    },
+    remove: '删除',
+    removeConfirm: (label: string): string => `删除「${label}」？之后再用本机转写需要重新下载。`,
+    removed: '模型已删除',
+    downloadStarted: '已开始下载，完成后自动生效',
+    switched: '已改用本机转写',
+    progress: (receivedMb: number, totalMb: number, speedMb: string, source: string): string =>
+      `${receivedMb}/${totalMb}MB${speedMb !== '' ? ` · ${speedMb}MB/s` : ''}${source !== '' ? ` · ${source}` : ''}`,
+    verifying: '下载完成，正在校验 SHA256…',
+    failed: (error: string): string => `下载失败：${error}`,
+    retry: '重试',
+    engine: {
+      title: '识别线程：',
+      idle: '空闲（不占内存，开始会话或说话时自动加载）',
+      loading: '加载中…',
+      ready: '已加载',
+      failed: (detail: string): string => `不可用：${detail}`,
+    },
+    lastDecode: (audioSeconds: string, decodeMs: number): string => `最近一句：${audioSeconds} 秒音频，${decodeMs}ms 出字`,
+    threads: (count: number): string => `${count} 个解码线程`,
+    idleRelease: (minutes: number): string => (minutes === 0 ? '不自动释放' : `空闲 ${minutes} 分钟后释放`),
+    dir: '模型目录：',
+    source: '模型从 hf-mirror（Hugging Face 镜像）或 ModelScope 公开源直接下载并校验 SHA256，不随安装包分发（FunASR 模型许可）。',
+    /** 边说边出字（两遍式流式转写）。 */
+    streaming: {
+      title: '边说边出字（流式模型）',
+      active: '已开启：说话时实时出临时字（弱化显示），这一段说完换成本机模型的定稿',
+      waiting: '已开启：流式模型与本机模型都下载好后生效',
+      off: '已关闭（设置项「边说边出字」）',
+      remote: '外部服务方式不做边说边出字',
+      failed: (detail: string): string => `不可用：${detail}`,
+    },
+    /** 转写方式是外部服务时的运行状况。 */
+    remote: {
+      using: '转写方式：外部服务（音频会发给该服务）。',
+      healthy: (count: number): string => `外部服务工作正常（本次启动已转写 ${count} 段）。`,
+      lastFailure: (when: string, kind: string): string => `外部服务最近一次转写失败：${when} · ${kind}`,
+      fallbackActive: (count: number): string => `已自动改用本机模型转写 ${count} 段（外部服务恢复后自动换回）。`,
+      fallbackReady: '外部服务再失败时会自动改用本机模型转写。',
+      fallbackNoModel: '本机模型没下载，失败的段只存了音频；改用本机转写（或下载本机模型）后就不会丢字。',
+      fallbackOff: '「外部失败时改用本机」已关：失败的段只存了音频。',
+      kinds: {
+        config: '未配置',
+        auth: '鉴权失败',
+        timeout: '超时',
+        unreachable: '连不上',
+        protocol: '服务端报错',
+        other: '其它错误',
+      },
+    },
+  },
+  /** 就绪清单 asr 行上的一键动作。 */
+  quick: {
+    enable: (mb: number): string => `开启本机语音转写（首次下载约 ${mb}MB）`,
+    enableInstalled: '开启本机语音转写',
+    switchLocal: (mb: number): string => `改用本机转写（需下载约 ${mb}MB）`,
+    switchLocalInstalled: '改用本机转写',
+    download: (mb: number): string => `下载模型（约 ${mb}MB）`,
+    downloading: (percent: number): string => `自动下载中 ${percent}%`,
+    limited: '会话中限速',
+    verifying: '校验中…',
+    failedRetry: '下载失败，重试',
+  },
+  /** 模型显示名与语种（服务端回的是中文原文，按语言换掉）。 */
+  modelNames: {
+    'sensevoice-small': { label: 'SenseVoice-Small int8（2024-07-17）', languages: '中文 / 英文 / 日文 / 韩文 / 粤语' },
+    'paraformer-zh-small': { label: 'Paraformer 中文 small int8（2024-03-09）', languages: '中文 / 英文' },
+    'zipformer-ctc-small-zh': { label: 'Zipformer 流式 CTC 中文 small int8（2025-04-01）', languages: '中文' },
+  },
+  /** 设置页下拉选项的显示名（值本身不变）。 */
+  options: {
+    provider: {
+      local: '本机自启（离线，免 Key）',
+      remote: '配置的外部服务',
+    },
+    localModel: {
+      auto: '自动（按内存挑选）',
+      'sensevoice-small': 'SenseVoice（228MB，带标点）',
+      'paraformer-zh-small': 'Paraformer（78MB，无标点）',
+    },
+    localLanguage: {
+      zh: '中文（默认，中英混说照常）',
+      auto: '自动判语种',
+      en: '英文',
+      yue: '粤语',
+      ja: '日语',
+      ko: '韩语',
+    },
+  },
+};

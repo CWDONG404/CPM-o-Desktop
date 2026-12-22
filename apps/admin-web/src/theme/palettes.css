@@ -1,0 +1,1241 @@
+/* =============================================================================
+ * 液态玻璃 · 配色方案（CSS 这一侧；只在 <html data-cpm-theme="glass"> 下生效，标准界面一条都不匹配）
+ *
+ * 9 套方案（默认 ocean 海盐蓝）：ocean / terracotta / mint / violet / rose / graphite / aurora（多彩）/ cyber · nebula（暗色）。
+ * 运行时（theme/palettes.ts + 首帧脚本）在 app 模块载入前摆好：<html data-cpm-palette="<id>">（暗色方案另加 data-cpm-dark）、
+ *   :root 上的 --cpm-pal-<token>（原值）/ --cpm-pal-<token>-rgb（"r, g, b"）/ --cpm-pal-accent-gradient / 派生色；tokens.ts / antdTheme.ts
+ *   的颜色常量在载入时取方案值——产品里用 ACCENT 的内联样式、antd 派生色自动跟着变。本文件补 CSS 这一侧：
+ *   环境光背景、Mac 原生材质的染色雾、玻璃配方（glass-a2.css 的 --a2g-*）里带颜色的量（浅着色 / 选中平涂 / 焦点环 / 开关…）、
+ *   glass.css 里写死的暖色表面（浮层、气泡、卡片、弹层、Tooltip…）、多彩方案的渐变、两套暗色方案。
+ *
+ * 来历：演示台 variants/a2-palettes.css 转来——子选项改成产品属性（palette / dark），演示台里只服务于常规档、solid / soft 主按钮、
+ *   其余胶囊样式、外观预览卡的分支删掉；通透档的色值并进各方案的基础块（通透是定稿）；按内联色值 / 结构认元素的选择器换成类名钩子。
+ *
+ * 作用域：每条规则都带 data-cpm-palette 且排除 terracotta——陶土的值就是 glass.css / glass-a2.css 里的缺省值，配色 = 陶土时
+ *   本文件一条都不匹配。
+ *
+ * 选择器与优先级：
+ *   A 段  html[data-cpm-theme='glass'][data-cpm-palette='<id>']                                  (0,2,1) 每套方案的色值
+ *   B–D 段 html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])      (0,3,1) 通用映射 + 组件
+ *   E 段  …[data-cpm-dark]                                                                          (0,4,1) 暗色（cyber、nebula）
+ *
+ * 变量（只增不改）：
+ *   --pal-*   本文件自用的原始色值（每套方案一份）：
+ *             bg / ambient / fog（环境光底色、背景层、Mac 原生材质的雾）
+ *             ink / ink-rgb / ink-2 / ink-2-side / ink-2-native / ink-3（字色；*-rgb 是空格分隔三元组，rgb(var() / α) 用）
+ *             accent / accent-rgb / accent-ink / shadow-rgb（强调色、深强调色小字、染色投影）
+ *             glass-fill / surface / overlay / overlay-arrow / aside / card / bubble-user / bubble-user-edge / tooltip / tooltip-arrow / auth / ask
+             （暗色方案的 overlay / tooltip 读派生变量 --cpm-pal-elevated-rgb / --cpm-pal-surface-hi-rgb：浮层比页面、卡片亮一档才分得开，
+              Tooltip 再亮一档；兜底 = 该方案的派生值，test/overlay-contrast.test.ts 守兜底一致与对比度）
+ *             grad / grad-soft / grad-soft-strong / grad-nav（只有多彩 / 科技方案有：满色渐变 / 浅渐变选中底 / 侧栏选中）
+ *   --cpm-pal-ambient-{1..4}-rgb  环境光四团的颜色（glass.css 的 body::before 读）
+ *   --a2g-*   glass-a2.css 第 1 节的配方变量：本文件只改带颜色的。
+ *
+ * 多彩（aurora）/ 科技（cyber、nebula）：开始胶囊（读 --cpm-pal-accent-gradient）、开关打开态、分段选中、通道胶囊选中、勾选圆、
+ * 暗色（cyber、nebula）：color-scheme: dark；玻璃配方按 SPEC §6.6 深色列重配（约 6% 白雾、上下两道 .3 左右的亮沿、两侧内暗带、
+ *   外圈深色暗边环、无浅色投影）；页面 / 卡片 / 表格 / 输入框 / 下拉 / 弹窗 / Tooltip / 滚动条都按暗底重配（状态色见下一条）；
+ *   Mac 原生分支里 -apple-visual-effect 元素一律 color-scheme: dark（原生玻璃走暗色）。
+ * 语义色小字（浅色方案的状态色 #15803d / #b45309 / #b91c1c、类别蓝 #0072b2）按内联色值认——组件里写在内联样式上，
+ *   这里只在对比度不够的底上换同色相的深 / 亮一档。暗色方案的状态色不经过这里：tokens.ts 的 STATUS_* 按明暗直接取亮一档
+ *   （palettes.ts 的 STATUS_DARK），标准档与玻璃档同值。
+ * 对比度（WCAG 2.x，截图实测）：正文 / 次要字 ≥ 4.5:1。
+ * 开销：只换颜色与静态渐变，不加 backdrop-filter、不加动画；科技方案的网格 / 星点是 body::before 里的静态渐变层。
+ * ============================================================================= */
+
+/* ─── A0. 环境光四团的颜色（glass.css 的 body::before 读）：不挂玻璃档——设置 › 外观里「液态玻璃」那张迷你预览在标准档也按方案画环境光。
+   只是变量，标准界面没有规则读它们，逐像素不变；陶土的值 = glass.css 里的原色 */
+html[data-cpm-palette='terracotta'] {
+  --cpm-pal-ambient-1-rgb: 217, 119, 87;
+  --cpm-pal-ambient-2-rgb: 233, 196, 142;
+  --cpm-pal-ambient-3-rgb: 126, 160, 142;
+  --cpm-pal-ambient-4-rgb: 144, 181, 207;
+}
+html[data-cpm-palette='ocean'] {
+  --cpm-pal-ambient-1-rgb: 92, 158, 245;
+  --cpm-pal-ambient-2-rgb: 168, 150, 250;
+  --cpm-pal-ambient-3-rgb: 104, 202, 234;
+  --cpm-pal-ambient-4-rgb: 138, 174, 240;
+}
+html[data-cpm-palette='mint'] {
+  --cpm-pal-ambient-1-rgb: 52, 196, 160;
+  --cpm-pal-ambient-2-rgb: 104, 212, 236;
+  --cpm-pal-ambient-3-rgb: 150, 222, 186;
+  --cpm-pal-ambient-4-rgb: 120, 190, 236;
+}
+html[data-cpm-palette='violet'] {
+  --cpm-pal-ambient-1-rgb: 140, 100, 245;
+  --cpm-pal-ambient-2-rgb: 238, 132, 200;
+  --cpm-pal-ambient-3-rgb: 118, 128, 245;
+  --cpm-pal-ambient-4-rgb: 188, 168, 250;
+}
+html[data-cpm-palette='rose'] {
+  --cpm-pal-ambient-1-rgb: 238, 122, 170;
+  --cpm-pal-ambient-2-rgb: 250, 176, 200;
+  --cpm-pal-ambient-3-rgb: 204, 176, 244;
+  --cpm-pal-ambient-4-rgb: 244, 186, 206;
+}
+html[data-cpm-palette='graphite'] {
+  --cpm-pal-ambient-1-rgb: 255, 255, 255;
+  --cpm-pal-ambient-2-rgb: 190, 194, 204;
+  --cpm-pal-ambient-3-rgb: 150, 154, 166;
+  --cpm-pal-ambient-4-rgb: 214, 216, 224;
+}
+html[data-cpm-palette='aurora'] {
+  --cpm-pal-ambient-1-rgb: 66, 126, 255;
+  --cpm-pal-ambient-2-rgb: 236, 84, 170;
+  --cpm-pal-ambient-3-rgb: 251, 176, 72;
+  --cpm-pal-ambient-4-rgb: 140, 98, 245;
+}
+html[data-cpm-palette='cyber'] {
+  --cpm-pal-ambient-1-rgb: 37, 99, 235;
+  --cpm-pal-ambient-2-rgb: 34, 211, 238;
+  --cpm-pal-ambient-3-rgb: 79, 70, 229;
+  --cpm-pal-ambient-4-rgb: 6, 182, 212;
+}
+html[data-cpm-palette='nebula'] {
+  --cpm-pal-ambient-1-rgb: 217, 70, 239;
+  --cpm-pal-ambient-2-rgb: 99, 102, 241;
+  --cpm-pal-ambient-3-rgb: 139, 92, 246;
+  --cpm-pal-ambient-4-rgb: 236, 72, 153;
+}
+/* ─── A. 每套方案的色值（--pal-* 自用；--a2g-* 覆盖 glass-a2.css 第 1 节里带颜色的量；通透档的色值已并进各方案） ─────── */
+/* 海盐蓝 ocean：系统蓝强调、冰蓝底带一点淡紫光，干净通透的 Apple 默认感 */
+html[data-cpm-theme='glass'][data-cpm-palette='ocean'] {
+  --pal-bg: #EAF0F8;
+  --pal-ambient: radial-gradient(52vmax 44vmax at 4% 6%, rgba(92, 158, 245, 0.26), rgba(92, 158, 245, 0) 70%),
+    radial-gradient(48vmax 40vmax at 96% 0%, rgba(168, 150, 250, 0.2), rgba(168, 150, 250, 0) 70%),
+    radial-gradient(46vmax 42vmax at 100% 100%, rgba(104, 202, 234, 0.2), rgba(104, 202, 234, 0) 70%),
+    radial-gradient(50vmax 40vmax at 30% 104%, rgba(138, 174, 240, 0.2), rgba(138, 174, 240, 0) 70%),
+    #EAF0F8;
+  --pal-fog: rgba(240, 244, 250, 0.64);
+  --pal-ink: #162030;
+  --pal-ink-rgb: 22 32 48;
+  --pal-ink-2: #4D5869;
+  --pal-ink-2-side: #465163;
+  --pal-ink-2-native: #3F4A5B;
+  --pal-accent: #0966CF;
+  --pal-accent-rgb: 9 102 207;
+  --pal-accent-ink: #054896;
+  --pal-shadow-rgb: 18 38 72;
+  --pal-glass-fill: rgba(250, 252, 255, 0.56);
+  --pal-surface: rgba(248, 250, 253, 0.6);
+  --pal-overlay: rgba(248, 250, 254, 0.74);
+  --pal-overlay-arrow: rgba(248, 250, 254, 0.90);
+  --pal-aside: rgba(250, 252, 255, 0.46);
+  --pal-card: rgba(252, 253, 255, 0.5);
+  --pal-bubble-user: rgba(200, 222, 250, 0.52);
+  --pal-bubble-user-edge: rgba(9, 102, 207, 0.14);
+  --pal-tooltip: rgba(18, 26, 40, 0.8);
+  --pal-tooltip-arrow: rgba(18, 26, 40, 0.86);
+  --pal-auth: rgba(255, 249, 234, 0.68);
+  --pal-ask: rgba(238, 245, 253, 0.7);
+  --a2g-fill-sunken: rgba(22, 32, 48, 0.035);
+  --a2g-caustic-hot: 242 248 255;
+  --a2g-tint-fill: rgba(0, 86, 206, 0.64);
+  --a2g-tint-ink: #fff;
+  --a2g-tint-soft: rgba(9, 102, 207, 0.12);
+  --a2g-tint-soft-hover: rgba(9, 102, 207, 0.216);
+  --a2g-tint-soft-edge: 0 0 0 0.5px rgba(5, 72, 150, 0.3);
+  --a2g-tint-soft-wash: rgba(246, 249, 253, 0.5);
+  --a2g-tint-soft-wash-hover: rgba(246, 249, 253, 0.56);
+  --a2g-tint-soft-wash-press: rgba(246, 249, 253, 0.62);
+  --a2g-tint-soft-glow: rgba(9, 102, 207, 0.12);
+  --a2g-tint-soft-glow-hover: rgba(9, 102, 207, 0.18);
+  --a2g-tint-soft-press: rgba(9, 102, 207, 0.256);
+  --a2g-check-bevel: inset 0 1px 0 rgba(140, 190, 250, 0.9), inset 0 -1px 0 rgba(172, 212, 255, 0.9);
+  --a2g-accent: #0756B3;
+  --a2g-accent-ink: #054896;
+  --a2g-select: rgba(22, 32, 48, 0.08);
+  --a2g-select-strong: rgba(22, 32, 48, 0.1);
+  --a2g-select-hover: rgba(22, 32, 48, 0.045);
+  --a2g-ink: #162030;
+  --a2g-ink-2: #4D5869;
+  --a2g-vib-rest: rgba(22, 32, 48, 0);
+  --a2g-vib-hover: rgba(22, 32, 48, 0.07);
+  --a2g-vib-press: rgba(22, 32, 48, 0.12);
+  --a2g-vib-fill: rgba(22, 32, 48, 0.06);
+  --a2g-vib-input: rgba(22, 32, 48, 0.045);
+  --a2g-grip: rgba(9, 102, 207, 0.55);
+  --a2g-hairline: rgba(22, 32, 48, 0.09);
+  --a2g-fill-sunken-hover: rgba(22, 32, 48, 0.075);
+  --a2g-focus-ring: rgba(9, 102, 207, 0.2);
+  --a2g-switch-off: rgba(22, 32, 48, 0.14);
+  --a2g-switch-off-hover: rgba(22, 32, 48, 0.2);
+  --a2g-switch-on-shade: rgba(2, 30, 80, 0.22);
+  --a2g-switch-on-hover: rgba(0, 86, 188, 0.95);
+  --a2g-knob-on-core: rgba(30, 120, 222, 0.62);
+  --a2g-knob-on-rim: rgba(5, 72, 150, 0.45);
+  --a2g-knob-on-shadow: rgba(9, 102, 207, 0.36);
+  --a2g-knob-off-core: rgba(200, 207, 218, 0.5);
+  --a2g-knob-off-rim: rgba(22, 32, 48, 0.28);
+  --a2g-knob-off-shadow: rgba(18, 38, 72, 0.22);
+  --a2g-disabled-ink: rgba(22, 32, 48, 0.4);
+}
+/* 薄荷 mint：青绿强调、薄荷与水蓝的环境光，清新透气 */
+html[data-cpm-theme='glass'][data-cpm-palette='mint'] {
+  --pal-bg: #E8F3EF;
+  --pal-ambient: radial-gradient(52vmax 44vmax at 4% 6%, rgba(52, 196, 160, 0.24), rgba(52, 196, 160, 0) 70%),
+    radial-gradient(48vmax 40vmax at 96% 0%, rgba(104, 212, 236, 0.2), rgba(104, 212, 236, 0) 70%),
+    radial-gradient(46vmax 42vmax at 100% 100%, rgba(150, 222, 186, 0.2), rgba(150, 222, 186, 0) 70%),
+    radial-gradient(50vmax 40vmax at 30% 104%, rgba(120, 190, 236, 0.16), rgba(120, 190, 236, 0) 70%),
+    #E8F3EF;
+  --pal-fog: rgba(238, 246, 243, 0.64);
+  --pal-ink: #132420;
+  --pal-ink-rgb: 19 36 32;
+  --pal-ink-2: #495953;
+  --pal-ink-2-side: #43534D;
+  --pal-ink-2-native: #3C4B46;
+  --pal-accent: #0A776B;
+  --pal-accent-rgb: 10 119 107;
+  --pal-accent-ink: #05544B;
+  --pal-shadow-rgb: 16 44 38;
+  --pal-glass-fill: rgba(250, 254, 252, 0.56);
+  --pal-surface: rgba(247, 251, 249, 0.6);
+  --pal-overlay: rgba(247, 251, 250, 0.74);
+  --pal-overlay-arrow: rgba(247, 251, 250, 0.90);
+  --pal-aside: rgba(250, 253, 252, 0.46);
+  --pal-card: rgba(252, 255, 254, 0.5);
+  --pal-bubble-user: rgba(192, 234, 222, 0.52);
+  --pal-bubble-user-edge: rgba(10, 119, 107, 0.14);
+  --pal-tooltip: rgba(14, 30, 27, 0.8);
+  --pal-tooltip-arrow: rgba(14, 30, 27, 0.86);
+  --pal-auth: rgba(255, 249, 232, 0.68);
+  --pal-ask: rgba(236, 246, 250, 0.7);
+  --a2g-fill-sunken: rgba(19, 36, 32, 0.035);
+  --a2g-caustic-hot: 240 253 249;
+  --a2g-tint-fill: rgba(0, 104, 92, 0.64);
+  --a2g-tint-ink: #fff;
+  --a2g-tint-soft: rgba(10, 119, 107, 0.128);
+  --a2g-tint-soft-hover: rgba(10, 119, 107, 0.23);
+  --a2g-tint-soft-edge: 0 0 0 0.5px rgba(5, 84, 75, 0.3);
+  --a2g-tint-soft-wash: rgba(245, 251, 249, 0.5);
+  --a2g-tint-soft-wash-hover: rgba(245, 251, 249, 0.56);
+  --a2g-tint-soft-wash-press: rgba(245, 251, 249, 0.62);
+  --a2g-tint-soft-glow: rgba(10, 119, 107, 0.12);
+  --a2g-tint-soft-glow-hover: rgba(10, 119, 107, 0.18);
+  --a2g-tint-soft-press: rgba(10, 119, 107, 0.272);
+  --a2g-check-bevel: inset 0 1px 0 rgba(128, 214, 194, 0.9), inset 0 -1px 0 rgba(164, 232, 214, 0.9);
+  --a2g-accent: #07655B;
+  --a2g-accent-ink: #05544B;
+  --a2g-select: rgba(19, 36, 32, 0.08);
+  --a2g-select-strong: rgba(19, 36, 32, 0.1);
+  --a2g-select-hover: rgba(19, 36, 32, 0.045);
+  --a2g-ink: #132420;
+  --a2g-ink-2: #495953;
+  --a2g-vib-rest: rgba(19, 36, 32, 0);
+  --a2g-vib-hover: rgba(19, 36, 32, 0.07);
+  --a2g-vib-press: rgba(19, 36, 32, 0.12);
+  --a2g-vib-fill: rgba(19, 36, 32, 0.06);
+  --a2g-vib-input: rgba(19, 36, 32, 0.045);
+  --a2g-grip: rgba(10, 119, 107, 0.55);
+  --a2g-hairline: rgba(19, 36, 32, 0.09);
+  --a2g-fill-sunken-hover: rgba(19, 36, 32, 0.075);
+  --a2g-focus-ring: rgba(10, 119, 107, 0.2);
+  --a2g-switch-off: rgba(19, 36, 32, 0.14);
+  --a2g-switch-off-hover: rgba(19, 36, 32, 0.2);
+  --a2g-switch-on-shade: rgba(2, 46, 40, 0.22);
+  --a2g-switch-on-hover: rgba(0, 98, 86, 0.95);
+  --a2g-knob-on-core: rgba(30, 132, 120, 0.62);
+  --a2g-knob-on-rim: rgba(5, 84, 75, 0.45);
+  --a2g-knob-on-shadow: rgba(10, 119, 107, 0.36);
+  --a2g-knob-off-core: rgba(198, 212, 207, 0.5);
+  --a2g-knob-off-rim: rgba(19, 36, 32, 0.28);
+  --a2g-knob-off-shadow: rgba(16, 44, 38, 0.22);
+  --a2g-disabled-ink: rgba(19, 36, 32, 0.4);
+}
+/* 星云紫 violet：紫色强调、淡紫叠粉的环境光，柔和又有个性 */
+html[data-cpm-theme='glass'][data-cpm-palette='violet'] {
+  --pal-bg: #EFEBF8;
+  --pal-ambient: radial-gradient(52vmax 44vmax at 4% 6%, rgba(140, 100, 245, 0.24), rgba(140, 100, 245, 0) 70%),
+    radial-gradient(48vmax 40vmax at 96% 0%, rgba(238, 132, 200, 0.18), rgba(238, 132, 200, 0) 70%),
+    radial-gradient(46vmax 42vmax at 100% 100%, rgba(118, 128, 245, 0.16), rgba(118, 128, 245, 0) 70%),
+    radial-gradient(50vmax 40vmax at 30% 104%, rgba(188, 168, 250, 0.22), rgba(188, 168, 250, 0) 70%),
+    #EFEBF8;
+  --pal-fog: rgba(244, 241, 250, 0.64);
+  --pal-ink: #1F1830;
+  --pal-ink-rgb: 31 24 48;
+  --pal-ink-2: #564F6B;
+  --pal-ink-2-side: #4F4864;
+  --pal-ink-2-native: #48415C;
+  --pal-accent: #7344E8;
+  --pal-accent-rgb: 115 68 232;
+  --pal-accent-ink: #5027B9;
+  --pal-shadow-rgb: 40 28 72;
+  --pal-glass-fill: rgba(253, 252, 255, 0.56);
+  --pal-surface: rgba(250, 249, 254, 0.6);
+  --pal-overlay: rgba(250, 249, 254, 0.74);
+  --pal-overlay-arrow: rgba(250, 249, 254, 0.90);
+  --pal-aside: rgba(252, 251, 255, 0.46);
+  --pal-card: rgba(253, 252, 255, 0.5);
+  --pal-bubble-user: rgba(222, 210, 250, 0.52);
+  --pal-bubble-user-edge: rgba(115, 68, 232, 0.14);
+  --pal-tooltip: rgba(28, 22, 44, 0.8);
+  --pal-tooltip-arrow: rgba(28, 22, 44, 0.86);
+  --pal-auth: rgba(255, 249, 234, 0.68);
+  --pal-ask: rgba(240, 244, 253, 0.7);
+  --a2g-fill-sunken: rgba(31, 24, 48, 0.035);
+  --a2g-caustic-hot: 248 244 255;
+  --a2g-tint-fill: rgba(96, 50, 224, 0.64);
+  --a2g-tint-ink: #fff;
+  --a2g-tint-soft: rgba(115, 68, 232, 0.12);
+  --a2g-tint-soft-hover: rgba(115, 68, 232, 0.216);
+  --a2g-tint-soft-edge: 0 0 0 0.5px rgba(80, 39, 185, 0.3);
+  --a2g-tint-soft-wash: rgba(249, 247, 254, 0.5);
+  --a2g-tint-soft-wash-hover: rgba(249, 247, 254, 0.56);
+  --a2g-tint-soft-wash-press: rgba(249, 247, 254, 0.62);
+  --a2g-tint-soft-glow: rgba(115, 68, 232, 0.12);
+  --a2g-tint-soft-glow-hover: rgba(115, 68, 232, 0.18);
+  --a2g-tint-soft-press: rgba(115, 68, 232, 0.256);
+  --a2g-check-bevel: inset 0 1px 0 rgba(196, 172, 252, 0.9), inset 0 -1px 0 rgba(214, 196, 255, 0.9);
+  --a2g-accent: #6033D3;
+  --a2g-accent-ink: #5027B9;
+  --a2g-select: rgba(31, 24, 48, 0.08);
+  --a2g-select-strong: rgba(31, 24, 48, 0.1);
+  --a2g-select-hover: rgba(31, 24, 48, 0.045);
+  --a2g-ink: #1F1830;
+  --a2g-ink-2: #564F6B;
+  --a2g-vib-rest: rgba(31, 24, 48, 0);
+  --a2g-vib-hover: rgba(31, 24, 48, 0.07);
+  --a2g-vib-press: rgba(31, 24, 48, 0.12);
+  --a2g-vib-fill: rgba(31, 24, 48, 0.06);
+  --a2g-vib-input: rgba(31, 24, 48, 0.045);
+  --a2g-grip: rgba(115, 68, 232, 0.55);
+  --a2g-hairline: rgba(31, 24, 48, 0.09);
+  --a2g-fill-sunken-hover: rgba(31, 24, 48, 0.075);
+  --a2g-focus-ring: rgba(115, 68, 232, 0.2);
+  --a2g-switch-off: rgba(31, 24, 48, 0.14);
+  --a2g-switch-off-hover: rgba(31, 24, 48, 0.2);
+  --a2g-switch-on-shade: rgba(40, 16, 96, 0.22);
+  --a2g-switch-on-hover: rgba(92, 50, 210, 0.95);
+  --a2g-knob-on-core: rgba(126, 84, 244, 0.62);
+  --a2g-knob-on-rim: rgba(80, 39, 185, 0.45);
+  --a2g-knob-on-shadow: rgba(115, 68, 232, 0.36);
+  --a2g-knob-off-core: rgba(212, 206, 224, 0.5);
+  --a2g-knob-off-rim: rgba(31, 24, 48, 0.28);
+  --a2g-knob-off-shadow: rgba(40, 28, 72, 0.22);
+  --a2g-disabled-ink: rgba(31, 24, 48, 0.4);
+}
+/* 樱花 rose：玫瑰粉强调、樱花粉与淡丁香的环境光，温柔 */
+html[data-cpm-theme='glass'][data-cpm-palette='rose'] {
+  --pal-bg: #F7EDF0;
+  --pal-ambient: radial-gradient(52vmax 44vmax at 4% 6%, rgba(238, 122, 170, 0.22), rgba(238, 122, 170, 0) 70%),
+    radial-gradient(48vmax 40vmax at 96% 0%, rgba(250, 176, 200, 0.28), rgba(250, 176, 200, 0) 70%),
+    radial-gradient(46vmax 42vmax at 100% 100%, rgba(204, 176, 244, 0.18), rgba(204, 176, 244, 0) 70%),
+    radial-gradient(50vmax 40vmax at 30% 104%, rgba(244, 186, 206, 0.22), rgba(244, 186, 206, 0) 70%),
+    #F7EDF0;
+  --pal-fog: rgba(250, 243, 245, 0.64);
+  --pal-ink: #2A1A21;
+  --pal-ink-rgb: 42 26 33;
+  --pal-ink-2: #614F58;
+  --pal-ink-2-side: #5A4851;
+  --pal-ink-2-native: #52414A;
+  --pal-accent: #BD3465;
+  --pal-accent-rgb: 189 52 101;
+  --pal-accent-ink: #8C1F49;
+  --pal-shadow-rgb: 70 30 44;
+  --pal-glass-fill: rgba(255, 252, 253, 0.56);
+  --pal-surface: rgba(253, 249, 250, 0.6);
+  --pal-overlay: rgba(254, 250, 251, 0.74);
+  --pal-overlay-arrow: rgba(254, 250, 251, 0.90);
+  --pal-aside: rgba(255, 252, 253, 0.46);
+  --pal-card: rgba(255, 253, 254, 0.5);
+  --pal-bubble-user: rgba(248, 212, 226, 0.52);
+  --pal-bubble-user-edge: rgba(189, 52, 101, 0.14);
+  --pal-tooltip: rgba(40, 24, 32, 0.8);
+  --pal-tooltip-arrow: rgba(40, 24, 32, 0.86);
+  --pal-auth: rgba(255, 249, 234, 0.68);
+  --pal-ask: rgba(240, 244, 252, 0.7);
+  --a2g-fill-sunken: rgba(42, 26, 33, 0.035);
+  --a2g-caustic-hot: 255 244 248;
+  --a2g-tint-fill: rgba(186, 30, 84, 0.64);
+  --a2g-tint-ink: #fff;
+  --a2g-tint-soft: rgba(189, 52, 101, 0.112);
+  --a2g-tint-soft-hover: rgba(189, 52, 101, 0.203);
+  --a2g-tint-soft-edge: 0 0 0 0.5px rgba(140, 31, 73, 0.3);
+  --a2g-tint-soft-wash: rgba(253, 248, 250, 0.5);
+  --a2g-tint-soft-wash-hover: rgba(253, 248, 250, 0.56);
+  --a2g-tint-soft-wash-press: rgba(253, 248, 250, 0.62);
+  --a2g-tint-soft-glow: rgba(189, 52, 101, 0.12);
+  --a2g-tint-soft-glow-hover: rgba(189, 52, 101, 0.18);
+  --a2g-tint-soft-press: rgba(189, 52, 101, 0.24);
+  --a2g-check-bevel: inset 0 1px 0 rgba(246, 170, 198, 0.9), inset 0 -1px 0 rgba(252, 196, 214, 0.9);
+  --a2g-accent: #A52957;
+  --a2g-accent-ink: #8C1F49;
+  --a2g-select: rgba(42, 26, 33, 0.08);
+  --a2g-select-strong: rgba(42, 26, 33, 0.1);
+  --a2g-select-hover: rgba(42, 26, 33, 0.045);
+  --a2g-ink: #2A1A21;
+  --a2g-ink-2: #614F58;
+  --a2g-vib-rest: rgba(42, 26, 33, 0);
+  --a2g-vib-hover: rgba(42, 26, 33, 0.07);
+  --a2g-vib-press: rgba(42, 26, 33, 0.12);
+  --a2g-vib-fill: rgba(42, 26, 33, 0.06);
+  --a2g-vib-input: rgba(42, 26, 33, 0.045);
+  --a2g-grip: rgba(189, 52, 101, 0.55);
+  --a2g-hairline: rgba(42, 26, 33, 0.09);
+  --a2g-fill-sunken-hover: rgba(42, 26, 33, 0.075);
+  --a2g-focus-ring: rgba(189, 52, 101, 0.2);
+  --a2g-switch-off: rgba(42, 26, 33, 0.14);
+  --a2g-switch-off-hover: rgba(42, 26, 33, 0.2);
+  --a2g-switch-on-shade: rgba(84, 10, 36, 0.22);
+  --a2g-switch-on-hover: rgba(170, 32, 80, 0.95);
+  --a2g-knob-on-core: rgba(204, 66, 114, 0.62);
+  --a2g-knob-on-rim: rgba(140, 31, 73, 0.45);
+  --a2g-knob-on-shadow: rgba(189, 52, 101, 0.36);
+  --a2g-knob-off-core: rgba(222, 208, 214, 0.5);
+  --a2g-knob-off-rim: rgba(42, 26, 33, 0.28);
+  --a2g-knob-off-shadow: rgba(70, 30, 44, 0.22);
+  --a2g-disabled-ink: rgba(42, 26, 33, 0.4);
+}
+/* 石墨 graphite：黑白灰单色、银色玻璃，强调色近黑，Apple Pro 式的专业克制 */
+html[data-cpm-theme='glass'][data-cpm-palette='graphite'] {
+  --pal-bg: #ECECEF;
+  --pal-ambient: radial-gradient(52vmax 44vmax at 4% 6%, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 70%),
+    radial-gradient(48vmax 40vmax at 96% 0%, rgba(190, 194, 204, 0.32), rgba(190, 194, 204, 0) 70%),
+    radial-gradient(46vmax 42vmax at 100% 100%, rgba(150, 154, 166, 0.2), rgba(150, 154, 166, 0) 70%),
+    radial-gradient(50vmax 40vmax at 30% 104%, rgba(214, 216, 224, 0.4), rgba(214, 216, 224, 0) 70%),
+    #ECECEF;
+  --pal-fog: rgba(242, 242, 244, 0.64);
+  --pal-ink: #1D1D1F;
+  --pal-ink-rgb: 29 29 31;
+  --pal-ink-2: #545459;
+  --pal-ink-2-side: #4D4D52;
+  --pal-ink-2-native: #46464B;
+  --pal-accent: #2C2C2E;
+  --pal-accent-rgb: 44 44 46;
+  --pal-accent-ink: #1D1D1F;
+  --pal-shadow-rgb: 28 28 32;
+  --pal-glass-fill: rgba(252, 252, 253, 0.56);
+  --pal-surface: rgba(250, 250, 251, 0.62);
+  --pal-overlay: rgba(250, 250, 251, 0.76);
+  --pal-overlay-arrow: rgba(250, 250, 251, 0.92);
+  --pal-aside: rgba(252, 252, 253, 0.46);
+  --pal-card: rgba(255, 255, 255, 0.5);
+  --pal-bubble-user: rgba(222, 222, 227, 0.6);
+  --pal-bubble-user-edge: rgba(44, 44, 46, 0.14);
+  --pal-tooltip: rgba(28, 28, 30, 0.82);
+  --pal-tooltip-arrow: rgba(28, 28, 30, 0.88);
+  --pal-auth: rgba(255, 249, 234, 0.68);
+  --pal-ask: rgba(240, 244, 250, 0.7);
+  --a2g-fill-sunken: rgba(29, 29, 31, 0.035);
+  --a2g-caustic-hot: 250 250 252;
+  --a2g-tint-fill: rgba(24, 24, 26, 0.64);
+  --a2g-tint-ink: #fff;
+  --a2g-tint-soft: rgba(44, 44, 46, 0.075);
+  --a2g-tint-soft-hover: rgba(44, 44, 46, 0.135);
+  --a2g-tint-soft-edge: 0 0 0 0.5px rgba(29, 29, 31, 0.3);
+  --a2g-tint-soft-wash: rgba(250, 250, 251, 0.5);
+  --a2g-tint-soft-wash-hover: rgba(250, 250, 251, 0.56);
+  --a2g-tint-soft-wash-press: rgba(250, 250, 251, 0.62);
+  --a2g-tint-soft-glow: rgba(44, 44, 46, 0.12);
+  --a2g-tint-soft-glow-hover: rgba(44, 44, 46, 0.18);
+  --a2g-tint-soft-press: rgba(44, 44, 46, 0.16);
+  --a2g-check-bevel: inset 0 1px 0 rgba(150, 150, 156, 0.9), inset 0 -1px 0 rgba(176, 176, 182, 0.9);
+  --a2g-accent: #1D1D1F;
+  --a2g-accent-ink: #1D1D1F;
+  --a2g-select: rgba(29, 29, 31, 0.08);
+  --a2g-select-strong: rgba(29, 29, 31, 0.1);
+  --a2g-select-hover: rgba(29, 29, 31, 0.045);
+  --a2g-ink: #1D1D1F;
+  --a2g-ink-2: #545459;
+  --a2g-vib-rest: rgba(29, 29, 31, 0);
+  --a2g-vib-hover: rgba(29, 29, 31, 0.07);
+  --a2g-vib-press: rgba(29, 29, 31, 0.12);
+  --a2g-vib-fill: rgba(29, 29, 31, 0.06);
+  --a2g-vib-input: rgba(29, 29, 31, 0.045);
+  --a2g-grip: rgba(44, 44, 46, 0.55);
+  --a2g-hairline: rgba(29, 29, 31, 0.09);
+  --a2g-fill-sunken-hover: rgba(29, 29, 31, 0.075);
+  --a2g-focus-ring: rgba(44, 44, 46, 0.2);
+  --a2g-switch-off: rgba(29, 29, 31, 0.14);
+  --a2g-switch-off-hover: rgba(29, 29, 31, 0.2);
+  --a2g-switch-on-shade: rgba(0, 0, 0, 0.22);
+  --a2g-switch-on-hover: rgba(24, 24, 26, 0.95);
+  --a2g-knob-on-core: rgba(58, 58, 60, 0.62);
+  --a2g-knob-on-rim: rgba(29, 29, 31, 0.45);
+  --a2g-knob-on-shadow: rgba(44, 44, 46, 0.36);
+  --a2g-knob-off-core: rgba(208, 208, 212, 0.5);
+  --a2g-knob-off-rim: rgba(29, 29, 31, 0.28);
+  --a2g-knob-off-shadow: rgba(28, 28, 32, 0.22);
+  --a2g-disabled-ink: rgba(29, 29, 31, 0.4);
+}
+/* 极光 aurora：蓝→紫→粉的极光渐变给主操作与选中态，环境光是克制的多色光斑 */
+html[data-cpm-theme='glass'][data-cpm-palette='aurora'] {
+  --pal-bg: #F1EFF8;
+  --pal-ambient: radial-gradient(52vmax 44vmax at 4% 6%, rgba(66, 126, 255, 0.22), rgba(66, 126, 255, 0) 70%),
+    radial-gradient(48vmax 40vmax at 96% 0%, rgba(236, 84, 170, 0.17), rgba(236, 84, 170, 0) 70%),
+    radial-gradient(46vmax 42vmax at 100% 100%, rgba(251, 176, 72, 0.2), rgba(251, 176, 72, 0) 70%),
+    radial-gradient(50vmax 40vmax at 30% 104%, rgba(140, 98, 245, 0.2), rgba(140, 98, 245, 0) 70%),
+    #F1EFF8;
+  --pal-fog: rgba(244, 242, 250, 0.64);
+  --pal-ink: #1B1830;
+  --pal-ink-rgb: 27 24 48;
+  --pal-ink-2: #544F69;
+  --pal-ink-2-side: #4D4862;
+  --pal-ink-2-native: #46415A;
+  --pal-accent: #6246EA;
+  --pal-accent-rgb: 98 70 234;
+  --pal-accent-ink: #4227B8;
+  --pal-shadow-rgb: 36 30 72;
+  --pal-glass-fill: rgba(253, 252, 255, 0.56);
+  --pal-surface: rgba(250, 249, 254, 0.6);
+  --pal-overlay: rgba(250, 249, 254, 0.74);
+  --pal-overlay-arrow: rgba(250, 249, 254, 0.90);
+  --pal-aside: rgba(252, 251, 255, 0.46);
+  --pal-card: rgba(253, 252, 255, 0.5);
+  --pal-bubble-user: linear-gradient(105deg, rgba(204, 218, 255, 0.56), rgba(226, 208, 252, 0.56) 55%, rgba(248, 212, 232, 0.56));
+  --pal-bubble-user-edge: rgba(98, 70, 234, 0.14);
+  --pal-tooltip: rgba(26, 22, 44, 0.8);
+  --pal-tooltip-arrow: rgba(26, 22, 44, 0.86);
+  --pal-auth: rgba(255, 249, 234, 0.68);
+  --pal-ask: rgba(238, 244, 253, 0.7);
+  --pal-grad: linear-gradient(105deg, #2F6BFF 0%, #6A4DF4 34%, #B13FD0 66%, #E0457E 100%);
+  --pal-grad-soft: linear-gradient(105deg, rgba(47, 107, 255, 0.15) 0%, rgba(106, 77, 244, 0.15) 34%, rgba(177, 63, 208, 0.15) 66%, rgba(224, 69, 126, 0.15) 100%);
+  --pal-grad-soft-strong: linear-gradient(105deg, rgba(47, 107, 255, 0.22) 0%, rgba(106, 77, 244, 0.22) 34%, rgba(177, 63, 208, 0.22) 66%, rgba(224, 69, 126, 0.22) 100%);
+  --pal-grad-nav: linear-gradient(105deg, rgba(47, 107, 255, 0.1) 0%, rgba(106, 77, 244, 0.1) 34%, rgba(177, 63, 208, 0.1) 66%, rgba(224, 69, 126, 0.1) 100%);
+  --a2g-fill-sunken: rgba(27, 24, 48, 0.035);
+  --a2g-caustic-hot: 248 245 255;
+  --a2g-tint-fill: rgba(84, 56, 228, 0.64);
+  --a2g-tint-ink: #fff;
+  --a2g-tint-soft: rgba(98, 70, 234, 0.112);
+  --a2g-tint-soft-hover: rgba(98, 70, 234, 0.203);
+  --a2g-tint-soft-edge: 0 0 0 0.5px rgba(66, 39, 184, 0.3);
+  --a2g-tint-soft-wash: rgba(249, 248, 254, 0.5);
+  --a2g-tint-soft-wash-hover: rgba(249, 248, 254, 0.56);
+  --a2g-tint-soft-wash-press: rgba(249, 248, 254, 0.62);
+  --a2g-tint-soft-glow: rgba(98, 70, 234, 0.12);
+  --a2g-tint-soft-glow-hover: rgba(98, 70, 234, 0.18);
+  --a2g-tint-soft-press: rgba(98, 70, 234, 0.24);
+  --a2g-check-bevel: inset 0 1px 0 rgba(190, 178, 252, 0.9), inset 0 -1px 0 rgba(210, 200, 255, 0.9);
+  --a2g-accent: #5033D4;
+  --a2g-accent-ink: #4227B8;
+  --a2g-select: rgba(27, 24, 48, 0.08);
+  --a2g-select-strong: rgba(27, 24, 48, 0.1);
+  --a2g-select-hover: rgba(27, 24, 48, 0.045);
+  --a2g-ink: #1B1830;
+  --a2g-ink-2: #544F69;
+  --a2g-vib-rest: rgba(27, 24, 48, 0);
+  --a2g-vib-hover: rgba(27, 24, 48, 0.07);
+  --a2g-vib-press: rgba(27, 24, 48, 0.12);
+  --a2g-vib-fill: rgba(27, 24, 48, 0.06);
+  --a2g-vib-input: rgba(27, 24, 48, 0.045);
+  --a2g-grip: rgba(98, 70, 234, 0.55);
+  --a2g-hairline: rgba(27, 24, 48, 0.09);
+  --a2g-fill-sunken-hover: rgba(27, 24, 48, 0.075);
+  --a2g-focus-ring: rgba(98, 70, 234, 0.2);
+  --a2g-switch-off: rgba(27, 24, 48, 0.14);
+  --a2g-switch-off-hover: rgba(27, 24, 48, 0.2);
+  --a2g-switch-on-shade: rgba(34, 16, 96, 0.22);
+  --a2g-switch-on-hover: rgba(80, 54, 214, 0.95);
+  --a2g-knob-on-core: rgba(114, 88, 248, 0.62);
+  --a2g-knob-on-rim: rgba(66, 39, 184, 0.45);
+  --a2g-knob-on-shadow: rgba(98, 70, 234, 0.36);
+  --a2g-knob-off-core: rgba(210, 206, 224, 0.5);
+  --a2g-knob-off-rim: rgba(27, 24, 48, 0.28);
+  --a2g-knob-off-shadow: rgba(36, 30, 72, 0.22);
+  --a2g-disabled-ink: rgba(27, 24, 48, 0.4);
+}
+/* 霓虹 cyber：深海军蓝底、霓虹青 + 电光蓝，暗色玻璃与极淡的网格 */
+html[data-cpm-theme='glass'][data-cpm-palette='cyber'] {
+  --pal-bg: #070C18;
+  --pal-ambient: radial-gradient(52vmax 44vmax at 4% 6%, rgba(37, 99, 235, 0.3), rgba(37, 99, 235, 0) 70%),
+    radial-gradient(48vmax 40vmax at 96% 0%, rgba(34, 211, 238, 0.13), rgba(34, 211, 238, 0) 70%),
+    radial-gradient(46vmax 42vmax at 100% 100%, rgba(79, 70, 229, 0.2), rgba(79, 70, 229, 0) 70%),
+    radial-gradient(50vmax 40vmax at 30% 104%, rgba(6, 182, 212, 0.12), rgba(6, 182, 212, 0) 70%),
+    radial-gradient(130vmax 95vmax at 50% 38%, rgba(7, 12, 24, 0) 34%, rgba(7, 12, 24, 0.94) 80%),
+    repeating-linear-gradient(0deg, rgba(56, 189, 248, 0.055) 0 1px, rgba(56, 189, 248, 0) 1px 44px),
+    repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.055) 0 1px, rgba(56, 189, 248, 0) 1px 44px),
+    #070C18;
+  --pal-fog: rgba(7, 12, 24, 0.72);
+  --pal-ink: #E4EEFF;
+  --pal-ink-rgb: 228 238 255;
+  --pal-ink-2: #9CAEC9;
+  --pal-ink-2-side: #A6B7D0;
+  --pal-ink-2-native: #AFBFD6;
+  --pal-accent: #22D3EE;
+  --pal-accent-rgb: 34 211 238;
+  --pal-accent-ink: #67E8F9;
+  --pal-shadow-rgb: 0 4 12;
+  --pal-glass-fill: rgba(22, 34, 58, 0.56);
+  --pal-surface: rgba(12, 20, 38, 0.64);
+  --pal-overlay: rgba(var(--cpm-pal-elevated-rgb, 35, 44, 62), 0.88);
+  --pal-overlay-arrow: rgba(var(--cpm-pal-elevated-rgb, 35, 44, 62), 0.96);
+  --pal-aside: rgba(13, 22, 40, 0.5);
+  --pal-card: rgba(18, 28, 50, 0.52);
+  --pal-bubble-user: rgba(34, 211, 238, 0.14);
+  --pal-bubble-user-edge: rgba(34, 211, 238, 0.28);
+  --pal-tooltip: rgba(var(--cpm-pal-surface-hi-rgb, 47, 57, 74), 0.92);
+  --pal-tooltip-arrow: rgba(var(--cpm-pal-surface-hi-rgb, 47, 57, 74), 0.96);
+  --pal-auth: rgba(58, 44, 12, 0.72);
+  --pal-ask: rgba(12, 34, 56, 0.72);
+  --pal-grad: linear-gradient(105deg, #22D3EE 0%, #38BDF8 45%, #3B82F6 100%);
+  --pal-grad-soft: linear-gradient(105deg, rgba(34, 211, 238, 0.2) 0%, rgba(56, 189, 248, 0.2) 45%, rgba(59, 130, 246, 0.2) 100%);
+  --pal-grad-soft-strong: linear-gradient(105deg, rgba(34, 211, 238, 0.28) 0%, rgba(56, 189, 248, 0.28) 45%, rgba(59, 130, 246, 0.28) 100%);
+  --pal-grad-nav: linear-gradient(105deg, rgba(34, 211, 238, 0.14) 0%, rgba(56, 189, 248, 0.14) 45%, rgba(59, 130, 246, 0.14) 100%);
+  --a2g-fill-sunken: rgba(228, 238, 255, 0.05);
+  --a2g-caustic-hot: 200 236 255;
+  --a2g-tint-fill: rgba(30, 196, 232, 0.64);
+  --a2g-tint-ink: #04121C;
+  --a2g-tint-soft: rgba(34, 211, 238, 0.12);
+  --a2g-tint-soft-hover: rgba(34, 211, 238, 0.216);
+  --a2g-tint-soft-edge: 0 0 0 0.5px rgba(103, 232, 249, 0.45);
+  --a2g-tint-soft-wash: rgba(20, 34, 58, 0.5);
+  --a2g-tint-soft-wash-hover: rgba(20, 34, 58, 0.56);
+  --a2g-tint-soft-wash-press: rgba(20, 34, 58, 0.62);
+  --a2g-tint-soft-glow: rgba(34, 211, 238, 0.2);
+  --a2g-tint-soft-glow-hover: rgba(34, 211, 238, 0.28);
+  --a2g-tint-soft-press: rgba(34, 211, 238, 0.256);
+  --a2g-check-bevel: inset 0 1px 0 rgba(170, 240, 252, 0.9), inset 0 -1px 0 rgba(200, 248, 255, 0.9);
+  --a2g-accent: #22D3EE;
+  --a2g-accent-ink: #67E8F9;
+  --a2g-select: rgba(228, 238, 255, 0.1);
+  --a2g-select-strong: rgba(228, 238, 255, 0.13);
+  --a2g-select-hover: rgba(228, 238, 255, 0.055);
+  --a2g-ink: #E4EEFF;
+  --a2g-ink-2: #9CAEC9;
+  --a2g-vib-rest: rgba(228, 238, 255, 0);
+  --a2g-vib-hover: rgba(228, 238, 255, 0.09);
+  --a2g-vib-press: rgba(228, 238, 255, 0.15);
+  --a2g-vib-fill: rgba(228, 238, 255, 0.08);
+  --a2g-vib-input: rgba(0, 0, 0, 0.22);
+  --a2g-grip: rgba(34, 211, 238, 0.55);
+  --a2g-hairline: rgba(228, 238, 255, 0.09);
+  --a2g-fill-sunken-hover: rgba(228, 238, 255, 0.09);
+  --a2g-focus-ring: rgba(34, 211, 238, 0.3);
+  --a2g-switch-off: rgba(228, 238, 255, 0.2);
+  --a2g-switch-off-hover: rgba(228, 238, 255, 0.26);
+  --a2g-switch-on-shade: rgba(0, 30, 50, 0.3);
+  --a2g-switch-on-hover: rgba(48, 214, 246, 0.95);
+  --a2g-knob-on-core: rgba(56, 222, 254, 0.62);
+  --a2g-knob-on-rim: rgba(103, 232, 249, 0.45);
+  --a2g-knob-on-shadow: rgba(34, 211, 238, 0.36);
+  --a2g-knob-off-core: rgba(60, 76, 100, 0.5);
+  --a2g-knob-off-rim: rgba(228, 238, 255, 0.3);
+  --a2g-knob-off-shadow: rgba(0, 4, 12, 0.5);
+  --a2g-disabled-ink: rgba(228, 238, 255, 0.34);
+}
+/* 深空 nebula：深紫黑底、品红到靛蓝的渐变光，多彩与暗色的结合 */
+html[data-cpm-theme='glass'][data-cpm-palette='nebula'] {
+  --pal-bg: #0B0815;
+  --pal-ambient: radial-gradient(1.3px 1.3px at 14% 18%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 27% 62%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 39% 12%, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 52% 78%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 63% 30%, rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 71% 88%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 82% 16%, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 88% 54%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 94% 36%, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 8% 84%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 46% 44%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0)),
+    radial-gradient(1.3px 1.3px at 58% 6%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0)),
+    radial-gradient(52vmax 44vmax at 4% 6%, rgba(217, 70, 239, 0.24), rgba(217, 70, 239, 0) 70%),
+    radial-gradient(48vmax 40vmax at 96% 0%, rgba(99, 102, 241, 0.26), rgba(99, 102, 241, 0) 70%),
+    radial-gradient(46vmax 42vmax at 100% 100%, rgba(139, 92, 246, 0.2), rgba(139, 92, 246, 0) 70%),
+    radial-gradient(50vmax 40vmax at 30% 104%, rgba(236, 72, 153, 0.12), rgba(236, 72, 153, 0) 70%),
+    #0B0815;
+  --pal-fog: rgba(11, 8, 21, 0.72);
+  --pal-ink: #EFEAFC;
+  --pal-ink-rgb: 239 234 252;
+  --pal-ink-2: #ADA5C6;
+  --pal-ink-2-side: #B6AECD;
+  --pal-ink-2-native: #BFB7D4;
+  --pal-accent: #C084FC;
+  --pal-accent-rgb: 192 132 252;
+  --pal-accent-ink: #D8B4FE;
+  --pal-shadow-rgb: 2 0 8;
+  --pal-glass-fill: rgba(34, 25, 58, 0.56);
+  --pal-surface: rgba(20, 14, 36, 0.64);
+  --pal-overlay: rgba(var(--cpm-pal-elevated-rgb, 42, 37, 58), 0.88);
+  --pal-overlay-arrow: rgba(var(--cpm-pal-elevated-rgb, 42, 37, 58), 0.96);
+  --pal-aside: rgba(22, 16, 40, 0.5);
+  --pal-card: rgba(30, 22, 52, 0.52);
+  --pal-bubble-user: linear-gradient(110deg, rgba(217, 70, 239, 0.2), rgba(99, 102, 241, 0.2));
+  --pal-bubble-user-edge: rgba(192, 132, 252, 0.28);
+  --pal-tooltip: rgba(var(--cpm-pal-surface-hi-rgb, 55, 50, 71), 0.92);
+  --pal-tooltip-arrow: rgba(var(--cpm-pal-surface-hi-rgb, 55, 50, 71), 0.96);
+  --pal-auth: rgba(56, 40, 14, 0.72);
+  --pal-ask: rgba(24, 26, 62, 0.72);
+  --pal-grad: linear-gradient(110deg, #D946EF 0%, #9D5CF6 48%, #6366F1 100%);
+  --pal-grad-soft: linear-gradient(110deg, rgba(217, 70, 239, 0.2) 0%, rgba(157, 92, 246, 0.2) 48%, rgba(99, 102, 241, 0.2) 100%);
+  --pal-grad-soft-strong: linear-gradient(110deg, rgba(217, 70, 239, 0.28) 0%, rgba(157, 92, 246, 0.28) 48%, rgba(99, 102, 241, 0.28) 100%);
+  --pal-grad-nav: linear-gradient(110deg, rgba(217, 70, 239, 0.14) 0%, rgba(157, 92, 246, 0.14) 48%, rgba(99, 102, 241, 0.14) 100%);
+  --a2g-fill-sunken: rgba(239, 234, 252, 0.05);
+  --a2g-caustic-hot: 226 210 255;
+  --a2g-tint-fill: rgba(150, 72, 236, 0.64);
+  --a2g-tint-ink: #FFFFFF;
+  --a2g-tint-soft: rgba(192, 132, 252, 0.15);
+  --a2g-tint-soft-hover: rgba(192, 132, 252, 0.27);
+  --a2g-tint-soft-edge: 0 0 0 0.5px rgba(216, 180, 254, 0.45);
+  --a2g-tint-soft-wash: rgba(34, 25, 58, 0.5);
+  --a2g-tint-soft-wash-hover: rgba(34, 25, 58, 0.56);
+  --a2g-tint-soft-wash-press: rgba(34, 25, 58, 0.62);
+  --a2g-tint-soft-glow: rgba(192, 132, 252, 0.2);
+  --a2g-tint-soft-glow-hover: rgba(192, 132, 252, 0.28);
+  --a2g-tint-soft-press: rgba(192, 132, 252, 0.32);
+  --a2g-check-bevel: inset 0 1px 0 rgba(226, 180, 255, 0.9), inset 0 -1px 0 rgba(236, 200, 255, 0.9);
+  --a2g-accent: #C084FC;
+  --a2g-accent-ink: #D8B4FE;
+  --a2g-select: rgba(239, 234, 252, 0.1);
+  --a2g-select-strong: rgba(239, 234, 252, 0.13);
+  --a2g-select-hover: rgba(239, 234, 252, 0.055);
+  --a2g-ink: #EFEAFC;
+  --a2g-ink-2: #ADA5C6;
+  --a2g-vib-rest: rgba(239, 234, 252, 0);
+  --a2g-vib-hover: rgba(239, 234, 252, 0.09);
+  --a2g-vib-press: rgba(239, 234, 252, 0.15);
+  --a2g-vib-fill: rgba(239, 234, 252, 0.08);
+  --a2g-vib-input: rgba(0, 0, 0, 0.22);
+  --a2g-grip: rgba(192, 132, 252, 0.55);
+  --a2g-hairline: rgba(239, 234, 252, 0.09);
+  --a2g-fill-sunken-hover: rgba(239, 234, 252, 0.09);
+  --a2g-focus-ring: rgba(192, 132, 252, 0.3);
+  --a2g-switch-off: rgba(239, 234, 252, 0.2);
+  --a2g-switch-off-hover: rgba(239, 234, 252, 0.26);
+  --a2g-switch-on-shade: rgba(40, 6, 70, 0.3);
+  --a2g-switch-on-hover: rgba(164, 94, 250, 0.95);
+  --a2g-knob-on-core: rgba(172, 102, 255, 0.62);
+  --a2g-knob-on-rim: rgba(216, 180, 254, 0.45);
+  --a2g-knob-on-shadow: rgba(192, 132, 252, 0.36);
+  --a2g-knob-off-core: rgba(74, 64, 100, 0.5);
+  --a2g-knob-off-rim: rgba(239, 234, 252, 0.3);
+  --a2g-knob-off-shadow: rgba(2, 0, 8, 0.5);
+  --a2g-disabled-ink: rgba(239, 234, 252, 0.34);
+}
+/* ─── B. 通用映射：glass.css 的 --cpm-*、页面底色、环境光、原生材质的雾 ─────────────────────────────── */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) {
+  --cpm-bg-container: var(--pal-glass-fill);
+  --cpm-text-primary: var(--pal-ink);
+  --cpm-text-secondary: var(--pal-ink-2);
+  --cpm-border-subtle: rgb(var(--pal-ink-rgb) / 0.09);
+  --cpm-surface-subtle: rgb(var(--pal-ink-rgb) / 0.05);
+  --cpm-accent-soft-bg: rgb(var(--pal-accent-rgb) / 0.15);
+  --cpm-sidebar-line: rgb(var(--pal-ink-rgb) / 0.1);
+  background: var(--pal-bg);
+}
+/* 原生材质：html / body 透明（系统玻璃从窗口背后透出）——上面那条底色比 glass.css 的 native 透明规则优先级高，这里还原 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-material='native'] {
+  background: transparent;
+}
+/* 浏览器：环境光（静态、position:fixed，同 glass.css 的四团大半径柔光，换成本方案的色） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) body::before {
+  background: var(--pal-ambient);
+}
+/* Mac App：系统玻璃上那层固定的雾换成本方案的染色雾（暗色方案是暗雾） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-material='native'] body::after {
+  background: var(--pal-fog);
+}
+/* 侧栏次要字：去框后直接压在环境光最浓的左上角——比正文次要字再深一档（Mac 原生材质下再深一档） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-glass-sidebar,
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-onboarding-rail {
+  --cpm-text-secondary: var(--pal-ink-2-side);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-material='native'] .cpm-glass-sidebar,
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-material='native'] .cpm-onboarding-rail {
+  --cpm-text-secondary: var(--pal-ink-2-native);
+}
+/* ─── C. 组件：glass.css / glass-a2.css 里写死暖色的地方，按本方案重画（结构、数值口径不变，只换色相） ───────── */
+/* C1. 常驻浮层（语音栏 / 会话舱 / 授权 · 提问卡）：半透明面 + 染色投影 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card.is-floating) {
+  background-color: var(--pal-surface) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 0 0 0.5px rgb(var(--pal-shadow-rgb) / 0.07),
+    0 1px 2px rgb(var(--pal-shadow-rgb) / 0.05),
+    0 12px 40px rgb(var(--pal-shadow-rgb) / 0.1) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-prompt-card.is-floating.cpm-prompt-auth {
+  background-color: var(--pal-auth) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-prompt-card.is-floating.cpm-prompt-ask {
+  background-color: var(--pal-ask) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-dock-dot {
+  box-shadow:
+    0 0 0 0.5px rgb(var(--pal-shadow-rgb) / 0.14),
+    0 4px 14px rgb(var(--pal-shadow-rgb) / 0.22) !important;
+}
+/* C2. 卡片与普通面（滚动区内：半透明填充，不模糊） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-card {
+  background: var(--pal-card);
+  box-shadow:
+    0 0 0 0.5px rgb(var(--pal-shadow-rgb) / 0.06),
+    0 1px 2px rgb(var(--pal-shadow-rgb) / 0.04),
+    0 6px 20px rgb(var(--pal-shadow-rgb) / 0.05);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-card .ant-card-head {
+  border-bottom-color: rgb(var(--pal-ink-rgb) / 0.07);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-card {
+  box-shadow:
+    0 0 0 0.5px rgb(var(--pal-shadow-rgb) / 0.06),
+    0 1px 2px rgb(var(--pal-shadow-rgb) / 0.04),
+    0 6px 20px rgb(var(--pal-shadow-rgb) / 0.05);
+}
+/* 提示条「信息」原来是浅陶土底 + 陶土描边 → 本方案强调色的浅底 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-alert-info {
+  background: color-mix(in srgb, var(--pal-accent) 9%, rgb(255 255 255 / 0.62));
+  border-color: rgb(var(--pal-accent-rgb) / 0.26);
+}
+/* 表格表头 / 行悬停（antdGlassTheme 写死暖墨，不在常量替换范围） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-table-wrapper .ant-table-thead > tr > :is(th, td) {
+  background: rgb(var(--pal-ink-rgb) / 0.035);
+}
+/* C3. 设置页左栏 / 组内 tab 的字色与平涂 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-settings-nav-item {
+  color: var(--pal-ink-2);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-settings-nav-item:hover,
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-settings-nav-on {
+  color: var(--pal-ink);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-settings-tab-item {
+  color: var(--pal-ink-2);
+  background: rgb(var(--pal-ink-rgb) / 0.05);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-settings-tab-item:hover {
+  color: var(--pal-ink);
+  background: rgb(var(--pal-ink-rgb) / 0.085);
+}
+/* C4. 对话页：页头分隔、右栏、气泡、任务卡 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-chat-header {
+  border-bottom-color: rgb(var(--pal-ink-rgb) / 0.07) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-chat-aside {
+  background: var(--pal-aside) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 0 0 0.5px rgb(var(--pal-shadow-rgb) / 0.06),
+    0 8px 30px rgb(var(--pal-shadow-rgb) / 0.07);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-bubble-assistant {
+  box-shadow:
+    0 0 0 0.5px rgb(var(--pal-shadow-rgb) / 0.07),
+    0 1px 2px rgb(var(--pal-shadow-rgb) / 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+/* 我的气泡：原来是浅陶土玻璃 → 本方案强调色的浅玻璃（多彩方案是浅渐变） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-bubble-user {
+  background: var(--pal-bubble-user) !important;
+  box-shadow:
+    0 0 0 0.5px var(--pal-bubble-user-edge),
+    0 1px 2px rgb(var(--pal-shadow-rgb) / 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-task-card {
+  box-shadow:
+    0 0 0 0.5px rgb(var(--pal-shadow-rgb) / 0.07),
+    0 1px 2px rgb(var(--pal-shadow-rgb) / 0.04);
+}
+/* C5. antd 浮层（弹窗 / 抽屉 / 下拉 / 气泡 / 日期 / 通知 / 全局提示）：本方案的浮层白 + 染色投影；遮罩、Tooltip、选中项 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :is(.ant-modal .ant-modal-content, .ant-drawer .ant-drawer-content, .ant-dropdown .ant-dropdown-menu, .ant-select-dropdown, .ant-popover .ant-popover-inner, .ant-picker-dropdown .ant-picker-panel-container, .ant-notification .ant-notification-notice, .ant-message .ant-message-notice-content) {
+  background-color: var(--pal-overlay);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 0 0 0.5px rgb(var(--pal-shadow-rgb) / 0.08),
+    0 2px 6px rgb(var(--pal-shadow-rgb) / 0.05),
+    0 18px 48px rgb(var(--pal-shadow-rgb) / 0.14);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-drawer .ant-drawer-header {
+  border-bottom-color: rgb(var(--pal-ink-rgb) / 0.07);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :is(.ant-modal-mask, .ant-drawer-mask) {
+  background-color: rgb(var(--pal-shadow-rgb) / 0.2);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-popover .ant-popover-arrow::before {
+  background: var(--pal-overlay-arrow);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-tooltip .ant-tooltip-inner {
+  background-color: var(--pal-tooltip);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 20px rgb(var(--pal-shadow-rgb) / 0.18);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-tooltip .ant-tooltip-arrow::before {
+  background: var(--pal-tooltip-arrow);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+  background-color: rgb(var(--pal-accent-rgb) / 0.14);
+}
+/* 侧栏选中：平涂圆角矩形；多彩方案叠一层极淡的渐变（仍不凸起、无投影） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :is(.cpm-side-nav.active, .cpm-side-row.is-active, .cpm-side-rail-btn.is-active:not(.is-accent), .cpm-settings-nav-on) {
+  background-image: var(--pal-grad-nav, none) !important;
+}
+/* C7. 通道胶囊选中：浅着色层（多彩方案 = 浅渐变）；勾选圆 = 满色（多彩方案 = 渐变）；开关打开态同理 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-channel-toggle[aria-pressed='true'] {
+  background-image:
+    radial-gradient(ellipse 50px 28px at var(--a2-lx) var(--a2-ly), rgb(var(--a2g-spec) / calc(var(--a2g-spec-alpha) * var(--a2-li))), rgb(var(--a2g-spec) / calc(0.3 * var(--a2g-spec-alpha) * var(--a2-li))) 45%, rgb(var(--a2g-spec) / 0) 100%),
+    radial-gradient(ellipse 46px 18px at calc(100% - var(--a2-lx)) calc(100% - var(--a2-ly) + 4px), rgb(var(--a2g-caustic-hot) / calc(var(--a2g-caustic-alpha) * var(--a2-li))), rgb(var(--a2g-caustic-hot) / 0) 100%),
+    var(--a2g-sheen),
+    var(--a2g-caustic),
+    var(--pal-grad-soft, linear-gradient(var(--a2g-tint-soft), var(--a2g-tint-soft))) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-channel-toggle[aria-pressed='true']:not(:disabled):is(:hover, :active) {
+  --pal-grad-soft: var(--pal-grad-soft-strong);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-channel-toggle[aria-pressed='true'] > .cpm-channel-check {
+  background: var(--pal-grad, var(--a2g-tint-fill)) !important;
+  color: var(--a2g-tint-ink) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-switch.ant-switch-checked {
+  background: var(--pal-grad, var(--a2g-tint-fill));
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-switch.ant-switch-checked:hover:not(.ant-switch-disabled) {
+  background: var(--pal-grad, var(--a2g-switch-on-hover));
+}
+/* 分段选中段：平涂灰胶囊；多彩方案叠浅渐变（字仍是主色） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :is(.ant-segmented .ant-segmented-item-selected, .cpm-seg-btn[aria-pressed='true'], .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled)) {
+  background-image: var(--pal-grad-soft, none) !important;
+}
+/* antd Checkbox / Radio 选中的对勾、圆点：强调色底上用着色玻璃的字色（霓虹方案是深色） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-checkbox-checked .ant-checkbox-inner::after {
+  border-color: var(--a2g-tint-ink);
+}
+/* C8. 小字补强（对比度实测 < 4.5 的几处；只在新配色里改，陶土不动） */
+/* 设置页左栏的计数：产品写死 opacity .85、选中项用强调色 → 不透明，选中项用深强调色 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :is(.cpm-settings-nav-item, .cpm-settings-nav-on) > span:last-child {
+  opacity: 1 !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .cpm-settings-nav-on > span:last-child {
+  color: var(--a2g-accent-ink) !important;
+}
+/* 分段 / 自绘分段的选中段里：次要字（计数）提到主色——选中底比轨道亮，次要字会掉到 4.5 以下 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :is(.cpm-seg-btn[aria-pressed='true'], .ant-segmented .ant-segmented-item-selected) {
+  --cpm-text-secondary: var(--pal-ink);
+}
+/* 侧栏选中项：glass.css 的 .cpm-side-row.is-active / .cpm-side-nav.active（带 !important 的凸起白块投影 + 内高光，优先级 (0,3,0)）
+   压过了 glass-a2.css 的 box-shadow: none !important（(0,2,1)）——暗底上那道白内高光尤其扎眼；新配色里按 A2 本意（macOS 26：平涂、无高光无投影）清掉 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :is(.cpm-side-row.is-active, .cpm-side-nav.active) {
+  box-shadow: none !important;
+}
+/* ─── C9. 浅色方案（非暗色）专属：antd 从强调色派生的浅底、预置 Tag、写死的类别色 / 状态色小字 ─────────────────────
+   antd 由 colorPrimary / colorInfo 派生浅色时按 HSV 明度逐级 +5%：强调色越深（薄荷 / 石墨），「最浅」那档仍是中灰 / 中青，
+   配强调色字对比度只有 ~2.5——「处理中」这类 processing Tag 改成强调色的浅玻璃 + 深强调色字。 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark]) .ant-tag.ant-tag-processing {
+  color: var(--a2g-accent-ink);
+  background: rgb(var(--pal-accent-rgb) / 0.1);
+  border-color: rgb(var(--pal-accent-rgb) / 0.28);
+}
+/* antd 预置色 Tag 的字在浅底上只有 2.5–3.4：同色相加深两档（语义色不变） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark]) .ant-tag:is(.ant-tag-green, .ant-tag-success) {
+  color: #237804;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark]) .ant-tag.ant-tag-cyan {
+  color: #006d75;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark]) .ant-tag:is(.ant-tag-orange, .ant-tag-warning) {
+  color: #ad4e00;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark]) .ant-tag.ant-tag-gold {
+  color: #876800;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark]) .ant-tag.ant-tag-lime {
+  color: #3f6600;
+}
+/* 产品内联写死的类别蓝（Okabe-Ito #0072b2，「工具」标签 / JSON 数字）与状态色小字：同色相加深到 ≥ 4.5（环境光最浓处实测） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark]) :is([style^='color: rgb(0, 114, 178)'], [style*='; color: rgb(0, 114, 178)']) {
+  color: #00659e !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark]) :is([style^='color: rgb(180, 83, 9)'], [style*='; color: rgb(180, 83, 9)']) {
+  color: #9c4707 !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark]) :is([style^='color: rgb(21, 128, 61)'], [style*='; color: rgb(21, 128, 61)']) {
+  color: #12733a !important;
+}
+/* Mac App（原生材质）：窗口背后是系统玻璃 + 壁纸（亮度随壁纸变），次要字 / 链接 / 状态字各深一档（tahoe 默认壁纸实测 ≥ 4.5） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark])[data-cpm-material='native'] {
+  --cpm-text-secondary: var(--pal-ink-2-native);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark])[data-cpm-material='native'] :is(.ant-typography.ant-typography-secondary, .ant-typography-secondary) {
+  color: var(--pal-ink-2-native);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark])[data-cpm-material='native'] :is(a:not(.ant-btn), .ant-typography-link, .ant-btn.ant-btn-variant-link, .ant-btn-color-link.ant-btn-variant-text) {
+  color: var(--pal-accent-ink);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark])[data-cpm-material='native'] :is([style^='color: rgb(180, 83, 9)'], [style*='; color: rgb(180, 83, 9)']) {
+  color: #8a3e05 !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):not([data-cpm-dark])[data-cpm-material='native'] :is([style^='color: rgb(185, 28, 28)'], [style*='; color: rgb(185, 28, 28)']) {
+  color: #a3191b !important;
+}
+/* ─── E. 暗色方案（cyber、nebula：<html data-cpm-dark>） ──────────────────────────────────────
+   E1. 玻璃配方里不带颜色的量按 SPEC §6.6 深色列重配：约 8% 白雾；上沿 1pt 白 .2、下沿 .12（上下两道亮沿对称）；两侧内暗带比填充暗；
+       外圈 0.5pt 深色暗边环；投影只剩很淡的黑（暗底上看不到浅色投影）；指针光 / 按压光减弱（暗底上白光更显眼）。 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] {
+  color-scheme: dark;
+  --a2g-fill: rgba(255, 255, 255, 0.06);
+  --a2g-fill-hover: rgba(255, 255, 255, 0.11);
+  --a2g-fill-press: rgba(255, 255, 255, 0.17);
+  --a2g-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 16%, rgba(255, 255, 255, 0) 84%, rgba(255, 255, 255, 0.14) 100%);
+  --a2g-caustic: radial-gradient(ellipse 62% 46% at 50% 108%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 72%);
+  --a2g-rim: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.2));
+  --a2g-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.26), inset 1px 0 0 rgba(255, 255, 255, 0.14), inset -1px 0 0 rgba(255, 255, 255, 0.14);
+  --a2g-edge: 0 0 0 0.5px rgba(0, 0, 0, 0.45);
+  --a2g-edge-hover: 0 0 0 0.5px rgba(0, 0, 0, 0.7);
+  --a2g-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --a2g-shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.26), 0 4px 12px rgba(0, 0, 0, 0.2);
+  --a2g-spec-alpha: 0.4;
+  --a2g-caustic-alpha: 0.28;
+  --a2g-ripple-alpha: 0.16;
+  --a2g-danger-ink: #fca5a5;
+  --a2g-danger-soft: rgba(248, 113, 113, 0.12);
+  --a2g-danger-soft-hover: rgba(248, 113, 113, 0.2);
+  --a2g-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+/* E2. 常驻浮层：暗玻璃（上沿 .1 白亮线 + 深色暗边环 + 深投影），亮边环减弱 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card.is-floating) {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 38%) !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 0.5px rgba(0, 0, 0, 0.6),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 12px 40px rgba(0, 0, 0, 0.45) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel)::before {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.05) 38%, rgba(255, 255, 255, 0.03) 62%, rgba(255, 255, 255, 0.12));
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-prompt-card:not(.is-floating) {
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-dock-dot {
+  border-color: rgba(255, 255, 255, 0.3) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.6),
+    0 4px 14px rgba(0, 0, 0, 0.5) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-side-status {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-side-status.is-warn {
+  background: rgba(245, 158, 11, 0.14) !important;
+}
+/* E3. 卡片 / 表格 / 提示条 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 0 0 0.5px rgba(0, 0, 0, 0.5),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 6px 20px rgba(0, 0, 0, 0.2);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-card {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 0 0 0.5px rgba(0, 0, 0, 0.5),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 6px 20px rgba(0, 0, 0, 0.2);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td {
+  background: rgba(255, 255, 255, 0.04);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-alert-info {
+  background: rgb(var(--pal-accent-rgb) / 0.1);
+  border-color: rgb(var(--pal-accent-rgb) / 0.3);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-alert-warning {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.32);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-alert-error {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.32);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-alert-success {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.3);
+}
+/* E4. 对话页：右栏、气泡、任务卡 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-chat-aside {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 0.5px rgba(0, 0, 0, 0.5),
+    0 8px 30px rgba(0, 0, 0, 0.3);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-bubble-assistant {
+  background: rgba(255, 255, 255, 0.07) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.45),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-bubble-user {
+  box-shadow:
+    0 0 0 0.5px var(--pal-bubble-user-edge),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-task-card {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.45),
+    0 1px 2px rgba(0, 0, 0, 0.2);
+}
+/* E5. antd 浮层：暗玻璃；遮罩压暗；下拉项悬停 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.ant-modal .ant-modal-content, .ant-drawer .ant-drawer-content, .ant-dropdown .ant-dropdown-menu, .ant-select-dropdown, .ant-popover .ant-popover-inner, .ant-picker-dropdown .ant-picker-panel-container, .ant-notification .ant-notification-notice, .ant-message .ant-message-notice-content) {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 42%);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 0.5px rgba(0, 0, 0, 0.6),
+    0 2px 6px rgba(0, 0, 0, 0.3),
+    0 18px 48px rgba(0, 0, 0, 0.5);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.ant-modal-mask, .ant-drawer-mask) {
+  background-color: rgba(0, 0, 0, 0.5);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.ant-dropdown-menu-item:hover, .ant-select-item-option-active:not(.ant-select-item-option-disabled)) {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-tooltip .ant-tooltip-inner {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 0.5px rgba(255, 255, 255, 0.08),
+    0 6px 20px rgba(0, 0, 0, 0.45);
+}
+/* E6. 按钮：纯文字按钮悬停的淡玻璃、禁用、虚线、表格里的小按钮 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):not(:disabled):not(.ant-btn-disabled):hover {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-btn:is(.ant-btn-variant-text, .ant-btn-variant-link):not(:disabled):not(.ant-btn-disabled):active {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed, .ant-btn-variant-solid):is(:disabled, .ant-btn-disabled) {
+  background: rgba(255, 255, 255, 0.04) !important;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-btn.ant-btn-variant-dashed:not(:disabled):not(.ant-btn-disabled) {
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.ant-table, .cpm-task-card) .ant-btn:is(.ant-btn-variant-outlined, .ant-btn-variant-dashed):not(:disabled):not(.ant-btn-disabled) {
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+/* E7. 输入框 / 选择框（下凹暗玻璃：更深的平填充 + 细亮描边 + 上沿暗影） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.ant-input-outlined, .ant-input-affix-wrapper, .ant-input-number-outlined, .ant-picker-outlined, .ant-select-outlined:not(.ant-select-customize-input) .ant-select-selector) {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.18);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.3),
+    0 0.5px 0 rgba(255, 255, 255, 0.05);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.ant-input-outlined:hover, .ant-input-affix-wrapper:hover, .ant-select-outlined:not(.ant-select-disabled):hover .ant-select-selector) {
+  background: rgba(0, 0, 0, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.ant-input-outlined:focus, .ant-input-outlined:focus-within, .ant-input-affix-wrapper-focused, .ant-select-focused .ant-select-selector) {
+  background: rgba(0, 0, 0, 0.1);
+  box-shadow:
+    0 0 0 3px var(--a2g-focus-ring),
+    inset 0 1px 2px rgba(0, 0, 0, 0.25) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.ant-select-disabled .ant-select-selector, .ant-input-disabled, .ant-input-affix-wrapper-disabled) {
+  background: rgba(255, 255, 255, 0.03) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.cpm-voicebar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner) :is(.ant-input-outlined, .ant-input-affix-wrapper) {
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.3);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.cpm-voicebar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner) :is(.ant-input-outlined, .ant-input-affix-wrapper):is(:focus, :focus-within, .ant-input-affix-wrapper-focused) {
+  background: rgba(0, 0, 0, 0.12);
+}
+/* 侧栏搜索胶囊（下凹） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-glass-sidebar > .cpm-side-search {
+  box-shadow:
+    inset 0 1px 1.5px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.08),
+    0 0.5px 0 rgba(255, 255, 255, 0.05);
+}
+/* E8. 分段滑块 / 交互透镜、通道胶囊没勾的圆：白雾 → 暗玻璃 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .ant-segmented .ant-segmented-thumb {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  background-image:
+    radial-gradient(ellipse 60% 34% at 50% 104%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 72%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0) 18%);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.2),
+    0 6px 16px -4px rgba(0, 0, 0, 0.5) !important;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-seg-lens-glass {
+  background: rgba(255, 255, 255, 0.1);
+  background-clip: content-box;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark][data-cpm-refraction='off'] .cpm-seg-lens-glass {
+  background: rgba(40, 44, 60, 0.92);
+  background-clip: content-box;
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-seg-lens-rim {
+  background:
+    radial-gradient(ellipse 60% 34% at 50% 104%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 72%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 18%);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.24),
+    inset 5px 0 8px -5px rgba(0, 0, 0, 0.3),
+    inset -5px 0 8px -5px rgba(0, 0, 0, 0.3),
+    0 8px 18px -6px rgba(0, 0, 0, 0.5);
+}
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] .cpm-channel-toggle[aria-pressed='false'] > .cpm-channel-check {
+  border-color: rgba(255, 255, 255, 0.3) !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.3);
+}
+/* E9. 语义状态色（正常 / 警告 / 严重）不在这里调：tokens.ts 的 STATUS_* 按明暗取值，暗色方案本身就是亮一档（palettes.ts 的 STATUS_DARK，
+   字 #4ade80 / #fbbf24 / #f87171、实心点 #22c55e / #f59e0b / #ef4444、浅底 12%），标准档与玻璃档同值，不再按内联色值认元素。
+   类别蓝（Okabe-Ito #0072b2）在暗底上换同序列的天蓝 #56b4e9（身份色语义不变） */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is([style^='color: rgb(0, 114, 178)'], [style*='; color: rgb(0, 114, 178)']) {
+  color: #56b4e9 !important;
+}
+/* antd 空状态插图：暗底上压暗 */
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :is(.ant-empty-img-default, .ant-empty-img-simple, .ant-empty-image svg) {
+  opacity: 0.38;
+}
+/* 霓虹：强调色是亮青，着色玻璃上用深字（--a2g-tint-ink）；antd 其余「主色底 + 白字」的地方同理（侧栏任务数 Badge、可勾选 Tag、步骤条当前步、主色浮动按钮、暗色菜单选中项） */
+html[data-cpm-theme='glass'][data-cpm-palette='cyber'] :is(.cpm-side-badge .ant-badge-count, .ant-tag-checkable-checked, .ant-steps-item-process .ant-steps-item-icon .ant-steps-icon, .ant-float-btn-primary .ant-float-btn-icon, .ant-menu-dark .ant-menu-item-selected) {
+  color: var(--a2g-tint-ink) !important;
+}
+/* ─── F. Mac App（原生材质）浅色方案：写在内联样式上的强调色小字（ACCENT / ACCENT_HOVER）换深强调色 ─────── */
+html[data-cpm-theme='glass'][data-cpm-palette='ocean'][data-cpm-material='native'] :is([style^='color: rgb(9, 102, 207)'], [style*='; color: rgb(9, 102, 207)'], [style^='color: rgb(7, 86, 179)'], [style*='; color: rgb(7, 86, 179)']),
+html[data-cpm-theme='glass'][data-cpm-palette='mint'][data-cpm-material='native'] :is([style^='color: rgb(10, 119, 107)'], [style*='; color: rgb(10, 119, 107)'], [style^='color: rgb(7, 101, 91)'], [style*='; color: rgb(7, 101, 91)']),
+html[data-cpm-theme='glass'][data-cpm-palette='violet'][data-cpm-material='native'] :is([style^='color: rgb(115, 68, 232)'], [style*='; color: rgb(115, 68, 232)'], [style^='color: rgb(96, 51, 211)'], [style*='; color: rgb(96, 51, 211)']),
+html[data-cpm-theme='glass'][data-cpm-palette='rose'][data-cpm-material='native'] :is([style^='color: rgb(189, 52, 101)'], [style*='; color: rgb(189, 52, 101)'], [style^='color: rgb(165, 41, 87)'], [style*='; color: rgb(165, 41, 87)']),
+html[data-cpm-theme='glass'][data-cpm-palette='graphite'][data-cpm-material='native'] :is([style^='color: rgb(44, 44, 46)'], [style*='; color: rgb(44, 44, 46)'], [style^='color: rgb(28, 28, 30)'], [style*='; color: rgb(28, 28, 30)']),
+html[data-cpm-theme='glass'][data-cpm-palette='aurora'][data-cpm-material='native'] :is([style^='color: rgb(98, 70, 234)'], [style*='; color: rgb(98, 70, 234)'], [style^='color: rgb(80, 51, 212)'], [style*='; color: rgb(80, 51, 212)']) {
+  color: var(--pal-accent-ink) !important;
+}
+/* ─── G. Mac App 原生 Liquid Glass 分支（结构见 glass-a2.css 第 13 节；@supports 不成立时整段忽略） ─────────────
+   - 选中的通道胶囊：原生层自己的浅着色（多彩方案换成浅渐变）；
+   - 暗色方案：-apple-visual-effect 元素一律 color-scheme: dark，原生玻璃走暗色材质（glass-a2.css / 胶囊里写的 light 被这里压过）。 */
+@supports (-apple-visual-effect: -apple-system-glass-material) {
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native)[aria-pressed='true']::before {
+    background: var(--pal-grad-soft, var(--a2g-tint-soft)) !important;
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] *,
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] *::before,
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] *::after {
+    color-scheme: dark !important;
+  }
+}
+
+/* ─── H. Mac App 原生分支 · 暗色方案的 CSS 模拟层：glass-a2.css 第 13 节把玻璃控件的体内光改成乘 --a2-sim（交互时淡出），
+   那一版是浅色玻璃的亮沿；暗色方案换成暗玻璃的亮沿（与 E1 的通透暗色配方同值），免得静止时暗底上压两道白线 */
+@supports (-apple-visual-effect: -apple-system-glass-material) {
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark] :where(.ant-btn.ant-btn-variant-outlined, .ant-btn.ant-btn-variant-dashed, .ant-btn.ant-btn-variant-solid, .cpm-channel-toggle):not(:disabled):not(.ant-btn-disabled):not(:where(.ant-table, .cpm-task-card, .cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown, .ant-notification-notice, .ant-message-notice-content, .ant-input-group-addon, .cpm-video-window) *):not(#a2-native) {
+    --a2g-sheen: linear-gradient(180deg, rgb(255 255 255 / calc(0.16 * var(--a2-sim))) 0%, rgb(255 255 255 / 0) 16%, rgb(255 255 255 / 0) 84%, rgb(255 255 255 / calc(0.14 * var(--a2-sim))) 100%);
+    --a2g-caustic: radial-gradient(ellipse 62% 46% at 50% 108%, rgb(255 255 255 / calc(0.1 * var(--a2-sim))), rgb(255 255 255 / 0) 72%);
+  }
+}

@@ -1,0 +1,362 @@
+/*
+ * CPM-o 浏览器伴读：高亮框 + 讲解气泡 + 内嵌译文。
+ *
+ * 防页面样式污染：
+ * - 所有规则只挂在 __cpmo- 前缀类上；高亮层挂在 <html> 下（不在 <body> 里），页面里「带祖先」的选择器碰不到它；
+ * - 气泡本体 all: initial、内部元素 all: unset（继承属性跟气泡走），再逐项写死字体 / 行高 / 盒模型 / 字距；
+ * - 选择器写成「两个类」，压过页面的通配 / 标签 / 单类选择器。
+ * 配色取自 CPM-o Desktop 缺省方案「海盐蓝」（accent #0966CF）；暗色跟随系统 prefers-color-scheme。
+ */
+
+.__cpmo-root.__cpmo-root {
+  --cpmo-accent: #0966cf;
+  --cpmo-ring: rgba(9, 102, 207, 0.24);
+  --cpmo-pulse: rgba(9, 102, 207, 0.5);
+  --cpmo-primary: #0966cf;
+  --cpmo-primary-hover: #0756b3;
+  --cpmo-primary-active: #054896;
+  --cpmo-on-primary: #ffffff;
+  --cpmo-dim: rgba(10, 16, 28, 0.38);
+  --cpmo-surface: #ffffff;
+  --cpmo-border: rgba(22, 32, 48, 0.1);
+  --cpmo-text: #162030;
+  --cpmo-text-2: #566172;
+  --cpmo-text-3: #6b7587;
+  --cpmo-fill: #eef2f8;
+  --cpmo-fill-hover: #e1e8f2;
+  /* 阴影收短：气泡离框只有 16 px（6 留白 + 10 间距），大投影会落在被高亮的内容上、把焦点区弄脏 */
+  --cpmo-shadow: 0 6px 18px rgba(15, 23, 42, 0.16), 0 1px 3px rgba(15, 23, 42, 0.1);
+  --cpmo-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans CJK SC', 'Noto Sans SC', system-ui, sans-serif;
+
+  all: initial;
+  position: fixed;
+  inset: 0;
+  display: block;
+  z-index: 2147483647;
+  pointer-events: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .__cpmo-root.__cpmo-root {
+    --cpmo-accent: #5aa2f5;
+    --cpmo-ring: rgba(90, 162, 245, 0.3);
+    --cpmo-pulse: rgba(90, 162, 245, 0.55);
+    --cpmo-primary: #2472cc;
+    --cpmo-primary-hover: #2e7ed8;
+    --cpmo-primary-active: #1d63b4;
+    --cpmo-dim: rgba(4, 8, 16, 0.5);
+    --cpmo-surface: #1b2331;
+    --cpmo-border: rgba(255, 255, 255, 0.1);
+    --cpmo-text: #e7ecf3;
+    --cpmo-text-2: #a9b3c2;
+    --cpmo-text-3: #8f9aab;
+    --cpmo-fill: rgba(255, 255, 255, 0.08);
+    --cpmo-fill-hover: rgba(255, 255, 255, 0.14);
+    --cpmo-shadow: 0 6px 18px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.32);
+  }
+}
+
+/* ── 高亮框：超大 box-shadow 即暗化遮罩；整层 pointer-events:none，页面照常可点可滚 ── */
+
+.__cpmo-root .__cpmo-box {
+  all: initial;
+  position: fixed;
+  display: block;
+  box-sizing: border-box;
+  border: 2px solid var(--cpmo-accent);
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 4px var(--cpmo-ring),
+    0 0 0 99999px var(--cpmo-dim);
+  pointer-events: none;
+}
+
+/* 换目标时的一圈脉冲：只动伪元素的小阴影，不重绘整屏遮罩 */
+.__cpmo-root .__cpmo-box::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  display: block;
+  box-sizing: border-box;
+  border-radius: 12px;
+  box-shadow: 0 0 0 0 transparent;
+  pointer-events: none;
+}
+
+.__cpmo-root .__cpmo-box-pop::after {
+  animation: __cpmo-pulse 0.6s ease-out;
+}
+
+@keyframes __cpmo-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--cpmo-pulse);
+  }
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+
+/* ── 讲解气泡 ── */
+
+.__cpmo-root .__cpmo-bubble {
+  all: initial;
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: block;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 232px;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 12px 14px;
+  background: var(--cpmo-surface);
+  border: 1px solid var(--cpmo-border);
+  border-radius: 12px;
+  box-shadow: var(--cpmo-shadow);
+  color: var(--cpmo-text);
+  font-family: var(--cpmo-font);
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.55;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  text-shadow: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  pointer-events: auto;
+  cursor: auto;
+}
+
+.__cpmo-root .__cpmo-bubble * {
+  all: unset;
+  box-sizing: border-box;
+}
+
+/* 换目标时（__cpmo-moving，约 400 ms）框和气泡滑过去；平时不带过渡，滚动时紧贴内容、首次出现不从角落飞入 */
+.__cpmo-root.__cpmo-moving .__cpmo-box {
+  transition:
+    left 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
+    top 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
+    width 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
+    height 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.__cpmo-root.__cpmo-moving .__cpmo-bubble {
+  transition:
+    top 0.24s ease,
+    left 0.24s ease;
+}
+
+.__cpmo-root .__cpmo-bubble.__cpmo-dragging {
+  transition: none;
+}
+
+.__cpmo-root .__cpmo-bubble-enter {
+  animation: __cpmo-enter 0.18s ease-out;
+}
+
+@keyframes __cpmo-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 头部：小字、弱色；左边标识 + 名字，右边步骤计数；整行是拖拽柄 */
+.__cpmo-root .__cpmo-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--cpmo-text-2);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.__cpmo-root .__cpmo-dragging .__cpmo-head {
+  cursor: grabbing;
+}
+
+.__cpmo-root .__cpmo-mark {
+  display: block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cpmo-accent);
+}
+
+.__cpmo-root .__cpmo-label {
+  display: block;
+}
+
+.__cpmo-root .__cpmo-counter {
+  display: block;
+  margin-left: auto;
+  padding-left: 12px;
+  font-weight: 500;
+  color: var(--cpmo-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.__cpmo-root .__cpmo-counter:empty {
+  display: none;
+}
+
+/* 正文：讲解词 */
+.__cpmo-root .__cpmo-note {
+  display: block;
+  max-height: min(240px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--cpmo-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.__cpmo-root .__cpmo-note:empty {
+  display: none;
+}
+
+/* 按钮行：「结束」是弱化的文字按钮靠左（与正文左缘对齐），导航按钮靠右，只有一个主按钮 */
+.__cpmo-root .__cpmo-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+
+.__cpmo-root .__cpmo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.__cpmo-root .__cpmo-btn:focus-visible {
+  outline: 2px solid var(--cpmo-accent);
+  outline-offset: 2px;
+}
+
+.__cpmo-root .__cpmo-btn-primary {
+  background: var(--cpmo-primary);
+  color: var(--cpmo-on-primary);
+}
+
+.__cpmo-root .__cpmo-btn-primary:hover {
+  background: var(--cpmo-primary-hover);
+}
+
+.__cpmo-root .__cpmo-btn-primary:active {
+  background: var(--cpmo-primary-active);
+}
+
+.__cpmo-root .__cpmo-btn-secondary {
+  background: var(--cpmo-fill);
+  color: var(--cpmo-text);
+}
+
+.__cpmo-root .__cpmo-btn-secondary:hover {
+  background: var(--cpmo-fill-hover);
+}
+
+.__cpmo-root .__cpmo-btn-ghost {
+  margin: 0 auto 0 -8px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--cpmo-text-2);
+}
+
+.__cpmo-root .__cpmo-btn-ghost:hover {
+  background: var(--cpmo-fill);
+  color: var(--cpmo-text);
+}
+
+/* ── 内嵌译文（原文 + 译文伴读）：留在页面文流里、继承页面字体；半透明强调色在亮 / 暗页面上都成立 ── */
+
+.__cpmo-trans.__cpmo-trans {
+  display: block;
+  box-sizing: border-box;
+  float: none;
+  margin: 6px 0 12px;
+  padding: 6px 10px 6px 12px;
+  border: 0;
+  border-left: 3px solid rgba(56, 132, 230, 0.6);
+  border-radius: 0 6px 6px 0;
+  background: rgba(56, 132, 230, 0.08);
+  color: inherit;
+  font-size: 0.95em;
+  font-style: normal;
+  line-height: 1.65;
+  text-indent: 0;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  opacity: 0.92;
+}
+
+/* ── 无障碍 / 打印 ── */
+
+@media (prefers-reduced-motion: reduce) {
+  .__cpmo-root.__cpmo-moving .__cpmo-box,
+  .__cpmo-root.__cpmo-moving .__cpmo-bubble,
+  .__cpmo-root .__cpmo-btn {
+    transition: none;
+  }
+
+  .__cpmo-root .__cpmo-box-pop::after,
+  .__cpmo-root .__cpmo-bubble-enter {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .__cpmo-root .__cpmo-box {
+    border-color: Highlight;
+  }
+
+  .__cpmo-root .__cpmo-bubble {
+    border-color: CanvasText;
+  }
+
+  .__cpmo-root .__cpmo-btn {
+    border-color: ButtonText;
+  }
+}
+
+@media print {
+  .__cpmo-root.__cpmo-root {
+    display: none;
+  }
+}

@@ -1,0 +1,77 @@
+/** 「readingCompanion」 면 문구(zh-CN/readingCompanion.ts와 같은 구조): 브라우저 읽기 도우미 패널. 설정 › 브라우저 읽기 도우미(주 입구)와 기능 페이지 › 포그라운드 도구 맨 위의 도우미 카드가 함께 쓴다. Chrome 버튼 이름은 Chrome 한국어 화면 표기를 따른다. */
+import type { readingCompanion as zh } from '../zh-CN/readingCompanion';
+import type { Shape } from '../zh-CN';
+
+export const readingCompanion: Shape<typeof zh> = {
+  title: '브라우저 읽기 도우미',
+  intro: '내 Chrome 웹페이지에서 음성 모델이 말하면서 하이라이트하고 단계별로 안내합니다. 백그라운드에서는 긴 글 읽기, 번역, 페이지 대신 조작도 할 수 있습니다',
+  openSettings: '설정에서 열기',
+  enable: {
+    label: '브라우저 읽기 도우미 사용',
+    help: '스위치 하나로 두 가지를 켭니다: 로컬 읽기 도우미 서비스(127.0.0.1에서 Chrome 확장 프로그램의 연결을 기다림, 토큰 인증)와 음성 모델의 읽기 도우미 도구 세 개(page_read 페이지 읽기, page_highlight 하이라이트와 설명, page_tour 단계별 안내). 끄면 둘 다 꺼집니다. 도구는 다음 세션부터 쓸 수 있습니다',
+    on: '브라우저 읽기 도우미를 켰습니다',
+    off: '브라우저 읽기 도우미를 껐습니다',
+    fixed: '완료: 읽기 도우미와 음성 모델의 읽기 도우미 도구가 모두 켜졌습니다',
+    saveFailed: (reason) => `저장 실패: ${reason}`,
+  },
+  partial: {
+    toolsOff: '읽기 도우미는 켜져 있지만 음성 모델의 읽기 도우미 도구가 꺼져 있어 아직 쓸 수 없습니다',
+    masterOff: '음성 모델의 읽기 도우미 도구는 켜져 있지만 읽기 도우미가 꺼져 있어, 호출해도 「사용 안 함」만 돌아옵니다',
+    fix: '둘 다 켜기',
+  },
+  status: {
+    title: '연결 상태',
+    help: '로컬 읽기 도우미 서비스와 Chrome 확장 프로그램의 연결. 확장 프로그램을 설치하면 자동으로 연결되고, 브라우저가 확장 프로그램 백그라운드를 정지하면 자동으로 다시 연결됩니다',
+    loading: '연결 상태를 읽는 중…',
+    off: '꺼짐',
+    offDetail: '포트를 열지 않음',
+    starting: '수신 대기를 시작하는 중…',
+    waiting: '확장 프로그램 연결 대기 중',
+    waitingDetail: (port) => `127.0.0.1:${port}`,
+    connected: '연결됨',
+    version: (version) => `v${version}`,
+    reconnecting: '확장 프로그램 재연결 중',
+    reconnectingDetail: '브라우저가 확장 프로그램 백그라운드를 정지했습니다. 보통 몇 초 안에 자동으로 돌아옵니다',
+    portInUse: (port) => `포트 ${port}이(가) 사용 중입니다`,
+    portInUseDetail: '30초마다 자동 재시도',
+    listenFailed: (port) => `포트 ${port}에서 수신 대기할 수 없습니다`,
+    changePort: '포트 변경',
+    unavailable: '서버에 브라우저 읽기 도우미가 로드되지 않았습니다',
+    loadFailed: (reason) => `연결 상태를 읽을 수 없습니다: ${reason}`,
+  },
+  export: {
+    button: '확장 프로그램 내보내기',
+    again: '다시 내보내기',
+    disabledHint: '먼저 「브라우저 읽기 도우미 사용」을 켜세요',
+    done: '확장 프로그램을 내보냈습니다',
+    failed: (reason) => `내보내기 실패: ${reason}`,
+    copyPath: '경로 복사',
+    copied: '복사됨',
+    reloadHint: '이미 설치했다면 chrome://extensions에서 해당 카드의 새로고침 버튼(⟳)을 누르면 적용됩니다',
+  },
+  errors: {
+    disabled: '브라우저 읽기 도우미가 꺼져 있습니다. 켠 뒤 내보내세요',
+    export_failed: '다운로드 폴더에 확장 프로그램을 쓰지 못했습니다',
+    not_wired: '서버에 브라우저 읽기 도우미가 로드되지 않았습니다',
+  },
+  guide: {
+    title: '확장 프로그램 설치(한 번만)',
+    step1: (dir) => `「확장 프로그램 내보내기」를 누르면 다운로드 폴더의 ${dir} 폴더에 저장됩니다`,
+    copyUrl: '주소 복사',
+    step2Before: 'Chrome 주소창에서',
+    step2After: '을(를) 열고 오른쪽 위 「개발자 모드」를 켭니다',
+    step3: (dir) => `「압축해제된 확장 프로그램을 로드합니다」를 누르고 내보낸 ${dir} 폴더를 선택합니다`,
+    reload: '다음부터는 다시 내보낸 뒤 확장 프로그램 카드의 새로고침 버튼(⟳)만 누르면 됩니다',
+  },
+  background: {
+    title: '백그라운드에서 더 할 수 있는 일(선택)',
+    help: '백그라운드 작업 모델에 맡기는 읽기 도우미 기능입니다. 각각 따로 켜며 기본값은 꺼짐입니다. 기능 페이지 「백그라운드 도구」의 브라우저 읽기 도우미 그룹과 같은 스위치입니다',
+    read: { label: '긴 글 읽고 설명 대본 준비', help: '현재 페이지의 긴 본문 단락을 백그라운드에서 읽고, 포그라운드 안내가 바로 쓸 수 있는 단계별 설명 대본을 준비합니다' },
+    translate: { label: '웹페이지 번역', meta: '본문이 작업 모델로 전송됩니다', help: '번역을 명시적으로 요청할 때만 씁니다: 페이지 본문을 작업 모델에 넘겨 번역하고, 번역문을 원문 아래에 삽입합니다. 본문은 작업 모델의 엔드포인트(클라우드일 수 있음)로 전송됩니다' },
+    act: { label: '웹페이지에서 대신 조작', meta: '조작 전 승인 카드 표시', help: '클릭, 입력란 채우기, 특정 위치로 스크롤, 탭 목록 보기 / 전환 / 열기. 매번 조작하기 전에 먼저 승인 카드로 물어봅니다' },
+  },
+  pointer: {
+    tools: '도구별 스위치는 「기능」 페이지에 있습니다',
+  },
+  advancedNote: '포트나 토큰을 바꾸면 확장 프로그램을 다시 내보낸 뒤, chrome://extensions에서 해당 카드의 새로고침 버튼(⟳)을 누르세요.',
+};

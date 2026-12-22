@@ -1,0 +1,151 @@
+/*
+ * 设置 › 音色（VoiceLibraryView / VoiceCard / 导入与录制弹窗）。
+ * 颜色全部走主题变量（玻璃 / 配色主题在 theme/*.css 里定义 --cpm-*），原值兜底。
+ */
+.cpm-voice-library {
+  gap: 8px;
+}
+
+.cpm-voice-intro {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.cpm-voice-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cpm-voice-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--cpm-border-subtle, #e8e6dc);
+  border-radius: 10px;
+  background: var(--cpm-bg-container, #fff);
+}
+
+.cpm-voice-card[data-in-use='true'] {
+  border-color: rgb(var(--cpm-pal-accent-rgb, 217, 119, 87));
+  background: var(--cpm-accent-soft-bg, rgba(217, 119, 87, 0.1));
+}
+
+.cpm-voice-card-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cpm-voice-card-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+.cpm-voice-card-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-voice-card-credit {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+  opacity: 0.85;
+}
+
+.cpm-voice-card-credit a {
+  color: inherit;
+  text-decoration: underline dotted;
+}
+
+.cpm-voice-default-tag {
+  margin-inline-start: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 400;
+}
+
+/* 预置音色 / 我的音色两段的小标题 */
+.cpm-voice-group-title {
+  margin: 6px 0 0;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-voice-card-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cpm-voice-rename-input {
+  max-width: 260px;
+}
+
+/* 导入 / 录制弹窗 */
+.cpm-voice-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cpm-voice-modal-hint {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-voice-script {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--cpm-surface-subtle, #f0eee6);
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+.cpm-voice-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cpm-voice-draft-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-voice-recorder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cpm-voice-recorder-clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}

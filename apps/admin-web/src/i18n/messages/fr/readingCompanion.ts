@@ -1,0 +1,77 @@
+/** Textes de la surface « readingCompanion » (même structure que zh-CN/readingCompanion.ts) : le panneau du compagnon de lecture du navigateur, partagé par Réglages › Compagnon de lecture du navigateur (entrée principale) et la carte en haut de Capacités › Outils de premier plan. Les noms de boutons suivent l'interface française de Chrome. */
+import type { readingCompanion as zh } from '../zh-CN/readingCompanion';
+import type { Shape } from '../zh-CN';
+
+export const readingCompanion: Shape<typeof zh> = {
+  title: 'Compagnon de lecture du navigateur',
+  intro: 'Sur vos propres pages Chrome, le modèle vocal surligne et vous guide pas à pas tout en parlant ; en arrière-plan, il peut aussi lire les longs articles, traduire et agir sur la page à votre place',
+  openSettings: 'Ouvrir dans les Réglages',
+  enable: {
+    label: 'Activer le compagnon de lecture du navigateur',
+    help: 'Un seul interrupteur active deux choses : le service local du compagnon (attend sur 127.0.0.1 la connexion de l’extension Chrome, authentifiée par jeton) et les trois outils compagnon du modèle vocal (page_read lit la page, page_highlight surligne et explique, page_tour fait la visite guidée pas à pas) ; le désactiver éteint les deux. Les outils sont disponibles dès la session suivante',
+    on: 'Compagnon de lecture du navigateur activé',
+    off: 'Compagnon de lecture du navigateur désactivé',
+    fixed: 'C’est fait : le compagnon et les outils compagnon du modèle vocal sont tous deux activés',
+    saveFailed: (reason) => `Échec de l’enregistrement : ${reason}`,
+  },
+  partial: {
+    toolsOff: 'Le compagnon est activé, mais les outils compagnon du modèle vocal sont désactivés : il ne peut pas encore s’en servir',
+    masterOff: 'Les outils compagnon du modèle vocal sont activés, mais le compagnon lui-même est désactivé : ils répondront seulement « non activé »',
+    fix: 'Activer les deux',
+  },
+  status: {
+    title: 'État de la connexion',
+    help: 'Connexion entre le service local du compagnon et l’extension Chrome. Une fois installée, l’extension se connecte d’elle-même, et se reconnecte quand le navigateur suspend son service worker',
+    loading: 'Lecture de l’état de connexion…',
+    off: 'Désactivé',
+    offDetail: 'Aucun port ouvert',
+    starting: 'Ouverture de l’écoute…',
+    waiting: 'En attente de l’extension',
+    waitingDetail: (port) => `127.0.0.1:${port}`,
+    connected: 'Connecté',
+    version: (version) => `v${version}`,
+    reconnecting: 'Reconnexion de l’extension',
+    reconnectingDetail: 'Le navigateur a suspendu le service worker de l’extension ; il revient en général en quelques secondes',
+    portInUse: (port) => `Le port ${port} est occupé`,
+    portInUseDetail: 'Nouvel essai toutes les 30 s',
+    listenFailed: (port) => `Impossible d’écouter sur le port ${port}`,
+    changePort: 'Changer de port',
+    unavailable: 'Le serveur n’a pas chargé le compagnon de lecture',
+    loadFailed: (reason) => `Impossible de lire l’état de connexion : ${reason}`,
+  },
+  export: {
+    button: 'Exporter l’extension',
+    again: 'Exporter de nouveau',
+    disabledHint: 'Activez d’abord l’option « Activer le compagnon de lecture du navigateur »',
+    done: 'Extension exportée',
+    failed: (reason) => `Échec de l’export : ${reason}`,
+    copyPath: 'Copier le chemin',
+    copied: 'Copié',
+    reloadHint: 'Si l’extension est déjà installée, cliquez sur son bouton d’actualisation (⟳) dans chrome://extensions pour prendre la nouvelle copie',
+  },
+  errors: {
+    disabled: 'Le compagnon de lecture du navigateur est désactivé ; activez-le avant d’exporter',
+    export_failed: 'Impossible d’écrire l’extension dans le dossier Téléchargements',
+    not_wired: 'Le serveur n’a pas chargé le compagnon de lecture',
+  },
+  guide: {
+    title: 'Installer l’extension (une seule fois)',
+    step1: (dir) => `Cliquez sur « Exporter l’extension » : elle est écrite dans le dossier ${dir} de Téléchargements`,
+    copyUrl: 'Copier l’adresse',
+    step2Before: 'Dans Chrome, ouvrez',
+    step2After: 'et activez le « Mode développeur » (en haut à droite)',
+    step3: (dir) => `Cliquez sur « Charger l’extension non empaquetée » et choisissez le dossier ${dir} exporté`,
+    reload: 'Après un nouvel export, il suffit de cliquer sur le bouton d’actualisation (⟳) de la carte de l’extension',
+  },
+  background: {
+    title: 'Plus en arrière-plan (facultatif)',
+    help: 'Capacités du compagnon confiées au modèle de tâches en arrière-plan ; chacune a son propre interrupteur, désactivé par défaut. Ce sont les mêmes interrupteurs que le groupe compagnon de lecture du navigateur dans Capacités › Outils d’arrière-plan',
+    read: { label: 'Lire les longs articles, préparer une visite commentée', help: 'Lit en arrière-plan les longs paragraphes de la page courante et prépare une visite commentée pas à pas que la visite guidée de premier plan utilise directement' },
+    translate: { label: 'Traduire les pages', meta: 'Le texte de la page part au modèle de tâches', help: 'Uniquement quand vous demandez explicitement une traduction : le texte de la page est envoyé au modèle de tâches et la traduction est insérée sous l’original. Le texte part vers le point de terminaison du modèle de tâches (qui peut être dans le cloud)' },
+    act: { label: 'Agir sur les pages à ma place', meta: 'Demande d’abord une autorisation', help: 'Cliquer, remplir des champs, défiler jusqu’à un endroit, et lister / changer / ouvrir des onglets ; une carte d’autorisation vous demande votre accord avant chaque action' },
+  },
+  pointer: {
+    tools: 'Les interrupteurs par outil sont sur la page Capacités',
+  },
+  advancedNote: 'Après avoir changé le port ou le jeton, exportez de nouveau l’extension puis cliquez sur son bouton d’actualisation (⟳) dans chrome://extensions.',
+};

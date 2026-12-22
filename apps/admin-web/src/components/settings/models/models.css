@@ -1,0 +1,530 @@
+/*
+ * 设置 › 模型与端点（ModelListPane / SavedModelList / ModelEntryEditor / MoreModelsSection 导入）：
+ * 分区标题行、条目行里的摘要 / 动作、就地编辑器的头 / 字段列 / 脚。
+ * 行本身是 compact 的 SettingRow（.cpm-row*，样式在 compact.css）；这里只补模型面特有的几类元素。
+ * 颜色全部走主题变量（玻璃 / 配色主题在 theme/*.css 里定义 --cpm-*），原值兜底。
+ */
+.cpm-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* ─── 模型卡（前台 / 后台 / 更多模型能力）：与就绪清单同一套卡面（.cpm-card 在玻璃主题下另有半透明面 + 亮边 + 投影） ─── */
+.cpm-model-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cpm-model-card {
+  padding: 14px 10px 10px;
+  border: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+  border-radius: 14px;
+  background: var(--cpm-bg-container, #faf9f5);
+}
+
+.cpm-model-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 30px;
+  padding: 0 8px;
+  margin-bottom: 2px;
+}
+
+/* 标题不让位给按钮：放不下时按钮整组折到下一行（右对齐），标题本身只在比整行还宽时才省略 */
+.cpm-model-section-title {
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+.cpm-model-card-desc {
+  margin: 0 8px 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-model-section-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+/* 更多模型能力卡没有说明行：标题与第一行之间补一点空 */
+.cpm-more-models .cpm-model-section-head {
+  margin-bottom: 6px;
+}
+
+/* 卡片里的一行说明（旧核心不支持 / 配置文件只读 / 账户来源 / 认不出的条目） */
+.cpm-model-note {
+  padding: 6px 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+/* 认不出的条目计数：只是告知，压低一档 */
+.cpm-model-note[data-note='unreadable'] {
+  padding: 4px 10px 0;
+  font-size: 11.5px;
+}
+
+.cpm-model-note-info {
+  margin: 0 0 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--cpm-surface-subtle, #f0eee6);
+}
+
+/* ─── 条目行 ─── */
+.cpm-model-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cpm-model-entry {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 7px 8px 7px 10px;
+  border-radius: 10px;
+  transition: background-color 0.12s ease;
+}
+
+.cpm-model-entry-usable {
+  cursor: pointer;
+}
+
+.cpm-model-entry-usable:hover,
+.cpm-model-entry:focus-within {
+  background: var(--cpm-surface-subtle, #f0eee6);
+}
+
+.cpm-model-entry-usable:focus-visible {
+  outline: 2px solid var(--cpm-cfg-accent, #d97757);
+  outline-offset: -2px;
+}
+
+/* 使用中：强调色浅底 + 左侧色条，一眼能认出（不只靠一个小绿字） */
+.cpm-model-entry-active,
+.cpm-model-entry-active:focus-within {
+  background: color-mix(in srgb, var(--cpm-cfg-accent, #d97757) 9%, transparent);
+}
+
+.cpm-model-entry-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--cpm-cfg-accent, #d97757);
+}
+
+.cpm-model-entry-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cpm-model-entry-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cpm-model-entry-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+.cpm-model-entry-active .cpm-model-entry-name {
+  font-weight: 600;
+}
+
+.cpm-model-entry-provider {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+  background: color-mix(in srgb, var(--cpm-text-secondary, #6b675c) 10%, transparent);
+}
+
+.cpm-model-entry-inuse {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--cpm-cfg-accent, #d97757);
+  background: color-mix(in srgb, var(--cpm-cfg-accent, #d97757) 14%, transparent);
+}
+
+/* 使用中但有问题时徽标后跟一句状态（缺配置 / 连不上 …）；虚拟行常驻 */
+.cpm-model-entry-state {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-model-entry-state[data-tone='ok'] {
+  color: var(--cpm-cfg-status-ok, #2e7d32);
+}
+
+.cpm-model-entry-state[data-tone='warn'] {
+  color: var(--cpm-cfg-status-warning, #b26a00);
+}
+
+.cpm-model-entry-state[data-tone='fail'] {
+  color: var(--cpm-cfg-status-critical, #b3261e);
+}
+
+.cpm-model-entry-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* 第二行的地址摘要（端点 / 模型 · host），等宽、省略；与测试结果同排时让测试结果先收缩（flex-shrink 1 : 4） */
+.cpm-model-entry-summary {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: bottom;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+/* 行内测试连通性结果 */
+.cpm-model-entry-check {
+  flex: 0 4 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-model-entry-check[data-check='ok'] {
+  color: var(--cpm-cfg-status-ok, #2e7d32);
+}
+
+.cpm-model-entry-check[data-check='fail'] {
+  color: var(--cpm-cfg-status-critical, #b3261e);
+}
+
+.cpm-model-entry-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cpm-model-entry-actions .ant-btn-icon-only {
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-model-entry-actions .cpm-model-delete:hover {
+  color: var(--cpm-cfg-status-critical, #b3261e) !important;
+}
+
+/* 「使用」平时收起（点整行也是使用），悬停 / 键盘聚焦到行时露出；正在使用中（转圈）时常驻 */
+.cpm-model-entry-actions .cpm-model-use {
+  font-weight: 500;
+  color: var(--cpm-cfg-accent, #d97757);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.cpm-model-entry:hover .cpm-model-use,
+.cpm-model-entry:focus-within .cpm-model-use,
+.cpm-model-entry .cpm-model-use.ant-btn-loading {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .cpm-model-entry-actions .cpm-model-use {
+    opacity: 1;
+  }
+}
+
+/* 行首服务商标记：浅底深字，色相按服务商 */
+.cpm-model-mark {
+  --mark: #7a7568;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--mark) 82%, #000);
+  background: color-mix(in srgb, var(--mark) 15%, transparent);
+}
+
+.cpm-model-mark[data-provider='omni'] { --mark: #3b5bdb; }
+.cpm-model-mark[data-provider='gpt-live'],
+.cpm-model-mark[data-provider='openai'] { --mark: #2f7d6d; }
+.cpm-model-mark[data-provider='moss-live'] { --mark: #7048b6; }
+.cpm-model-mark[data-provider='anthropic'] { --mark: #b5643c; }
+.cpm-model-mark[data-provider='dashscope'] { --mark: #5b4fd6; }
+.cpm-model-mark[data-provider='deepseek'] { --mark: #3a66c4; }
+.cpm-model-mark[data-provider='zhipu'] { --mark: #2b6cb0; }
+.cpm-model-mark[data-provider='moonshot'] { --mark: #444; }
+.cpm-model-mark[data-provider='ollama'] { --mark: #5c5c5c; }
+.cpm-model-mark[data-provider='custom'] { --mark: #6b675c; font-size: 9.5px; }
+
+html[data-cpm-dark] .cpm-model-mark {
+  color: color-mix(in srgb, var(--mark) 55%, #fff);
+  background: color-mix(in srgb, var(--mark) 26%, transparent);
+}
+
+/* 条目多时的「显示全部 N 条 / 收起」 */
+.cpm-model-more {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 0 50px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-model-more:hover {
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+  background: var(--cpm-surface-subtle, #f0eee6);
+}
+
+.cpm-model-more .anticon {
+  font-size: 9px;
+}
+
+/* 空列表引导 */
+.cpm-model-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0 8px;
+  padding: 14px 16px;
+  border: 1px dashed var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e0ddd1));
+  border-radius: 10px;
+}
+
+.cpm-model-empty-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+.cpm-model-empty-hint {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-model-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+/* 卡片底栏（只有前台卡有）：一键预设 / 拉取原生配方这类次要工具（按钮形随主题：玻璃档在弹层里是浅灰胶囊，不另外覆盖） */
+.cpm-model-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 8px 0 0;
+  padding: 10px 8px 0;
+  border-top: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+}
+
+
+/* 字段行 meta 里的校验错误 */
+.cpm-model-field-error {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--cpm-status-critical, #b3261e);
+}
+
+/* ─── 就地编辑器 ──────────────────────────────────────────────────────────── */
+.cpm-model-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cpm-model-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 8px;
+  min-width: 0;
+}
+
+.cpm-model-editor-back {
+  padding: 0 !important;
+  height: auto !important;
+  font-size: 13px !important;
+}
+
+.cpm-model-editor-sep {
+  font-size: 12px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-model-editor-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--cpm-text-primary, var(--cpm-pal-text-primary, #29261b));
+}
+
+.cpm-model-editor-fields {
+  /* 字段控件列宽：ModelEntryEditor 的 EDITOR_FIELD_CLASS 控件都占满这一列 */
+  --cpm-model-field-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 字段控件列：每行控件共用一条定宽列、左缘对齐——输入框 / 下拉占满整列，只读徽标（协议）与配方摘要从同一条左缘起排
+   （手册截图反馈 12-01：服务商下拉比输入框窄、右对齐，左缘对不齐）；窄窗时仍受 .cpm-row-ctl 的 max-width: 62% 约束，控件跟着缩 */
+.cpm-model-editor-fields .cpm-row-ctl {
+  flex: 0 0 var(--cpm-model-field-width);
+  justify-content: flex-start;
+}
+
+.cpm-model-editor-fields .cpm-model-field {
+  width: 100%;
+}
+
+/* 配方行：摘要 + 至多三个文字按钮（记下当前配方 / 清除配方 / 改为跟随部署）挤一行会把摘要压到只剩几个字——
+   在字段列里折行：摘要占满第一行，按钮排第二行，左缘仍对齐字段列 */
+.cpm-model-editor-fields [data-key='recipe'] .cpm-row-ctl {
+  flex-wrap: wrap;
+  row-gap: 0;
+  column-gap: 12px;
+  padding: 4px 0;
+}
+
+.cpm-model-editor-fields [data-key='recipe'] .cpm-model-readonly {
+  flex: 1 0 100%;
+  max-width: 100%;
+}
+
+.cpm-model-editor-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 8px 0;
+  border-top: 1px solid var(--cpm-border-subtle, var(--cpm-pal-border-subtle, #e8e6dc));
+}
+
+.cpm-model-editor-foot-spacer {
+  flex: 1 1 auto;
+}
+
+.cpm-model-editor-result {
+  flex: 1 1 100%;
+}
+
+/* 只读摘要（配方快照 / 协议徽标旁的说明） */
+.cpm-model-readonly {
+  display: inline-block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+/* 编辑器标题行右侧「从预设填入」下拉；字段下方「已存在，直接使用」提示 */
+.cpm-model-preset-fill {
+  flex: none;
+}
+
+.cpm-model-duplicate {
+  margin: 2px 8px 0;
+}

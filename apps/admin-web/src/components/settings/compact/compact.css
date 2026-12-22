@@ -1,0 +1,283 @@
+/*
+ * 设置行（SettingRow，compact/SettingRow.tsx 导入）：名称在前 · 控件在后右对齐 · 行内不渲染说明（说明在右侧解释面板）。
+ * 颜色不写死：容器（主弹窗 body / .cpm-cfg-rows）上由 JS 把主题 token 写成 --cpm-cfg-* 变量（随配色 / 玻璃主题），这里只用 var() + 原值兜底；
+ * hover 底用主题的 --cpm-surface-subtle（玻璃档由 glass.css / palettes.css 定义，标准档取兜底值）。
+ */
+.cpm-cfg-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* ─── 行：[状态点?][名称][meta] ……… [控件] ───────────────────────────────── */
+.cpm-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 2px 10px;
+  border-radius: 8px;
+  min-width: 0;
+  transition: background-color 0.2s ease, box-shadow 0.35s ease;
+}
+
+.cpm-row:hover,
+.cpm-row:focus-within {
+  background: var(--cpm-surface-subtle, #F0EEE6);
+}
+
+.cpm-row-dense {
+  min-height: 32px;
+  padding: 0 8px;
+}
+
+.cpm-row-dense .cpm-row-main {
+  font-size: 12.5px;
+}
+
+.cpm-row-clickable {
+  cursor: pointer;
+}
+
+.cpm-row-clickable:focus-visible {
+  outline: 2px solid var(--cpm-cfg-accent, #D97757);
+  outline-offset: -2px;
+}
+
+/* 名称前的状态点（诊断项 / 桌宠状态） */
+.cpm-row-status {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cpm-cfg-status-neutral, #D9D5C8);
+}
+
+.cpm-row-status[data-status='ok'] {
+  background: var(--cpm-cfg-status-ok, #2E7D32);
+}
+
+.cpm-row-status[data-status='warn'] {
+  background: var(--cpm-cfg-status-warning, #B26A00);
+}
+
+.cpm-row-status[data-status='fail'] {
+  background: var(--cpm-cfg-status-critical, #B3261E);
+}
+
+.cpm-row-status[data-status='off'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--cpm-cfg-text-secondary, #6B675C);
+}
+
+/* 名称区：占满剩余宽度、省略号 */
+.cpm-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cpm-row-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--cpm-cfg-text-primary, #29261B);
+}
+
+.cpm-row-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--cpm-cfg-text-secondary, #6B675C);
+}
+
+.cpm-row-meta:empty {
+  display: none;
+}
+
+/* 控件区：固定按自身宽度，右对齐 */
+.cpm-row-ctl {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 62%;
+  min-width: 0;
+}
+
+.cpm-row-ctl:empty {
+  display: none;
+}
+
+/* ─── 配置字段行（CompactFieldRow 在 SettingRow 上追加的状态） ─────────────── */
+/* focusField 落点：强调色描边 + 浅底，2.4s 后由 JS 去掉类名，transition 负责淡出 */
+.cpm-cfg-row-focus {
+  box-shadow: 0 0 0 2px var(--cpm-cfg-accent, #D97757);
+  background: var(--cpm-accent-soft-bg, #FBEEE7);
+}
+
+.cpm-cfg-row-readonly .cpm-row-label {
+  font-weight: 400;
+}
+
+.cpm-cfg-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--cpm-cfg-text-secondary, #6B675C);
+}
+
+.cpm-cfg-readonly {
+  display: inline-block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--cpm-cfg-text-secondary, #6B675C);
+}
+
+.cpm-cfg-saved {
+  color: var(--cpm-cfg-status-ok, #2E7D32);
+  white-space: nowrap;
+}
+
+.cpm-cfg-error {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cpm-cfg-status-critical, #B3261E);
+}
+
+.cpm-cfg-warn {
+  color: var(--cpm-cfg-status-warning, #B26A00);
+}
+
+.cpm-cfg-empty {
+  padding: 10px 8px;
+  font-size: 12.5px;
+  color: var(--cpm-cfg-text-secondary, #6B675C);
+}
+
+/* ─── 二级「高级设置」弹窗：尺寸固定的两栏——左栏（自绘头部 标题 + 搜索 · 可滚主体 · 可选「测试连接」脚部）| 右栏侧边解释面板 ───
+   说明长短、搜索结果多少、测试结果长短都只在各自栏内变化（面板内滚动 / 主体内滚动 / 结果单行省略），弹窗外框不随之伸缩。 */
+.cpm-cfg-advanced-modal .ant-modal-content {
+  overflow: hidden;
+}
+
+.cpm-cfg-advanced {
+  display: flex;
+  height: min(680px, calc(100vh - 120px));
+  min-height: 360px;
+  min-width: 0;
+}
+
+.cpm-cfg-advanced-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cpm-cfg-advanced-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--cpm-border-subtle, #E8E6DC);
+}
+
+.cpm-cfg-advanced-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.cpm-cfg-advanced-search {
+  flex: 0 1 280px;
+}
+
+.cpm-cfg-advanced-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
+}
+
+.cpm-cfg-advanced-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 20px;
+  border-top: 1px solid var(--cpm-border-subtle, #E8E6DC);
+}
+
+/* 测试连接结果：单行，过长省略（悬停 title 看全文），不把脚部撑高 */
+.cpm-cfg-advanced-result {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.cpm-cfg-advanced-result .ant-alert-content {
+  min-width: 0;
+}
+
+.cpm-cfg-advanced-result .ant-alert-message {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 右栏：与主弹窗右栏同一个 SettingsHelpPanel（.cpm-settings-help 的排版在 settings-modal.css），这里只定宽；
+   窄屏时主弹窗会收起右栏，二级弹窗不收（说明只在这里），改成更窄的一栏。右上角是弹窗的关闭钮，面板顶部留出它的位置。 */
+.cpm-settings-help.cpm-cfg-advanced-side {
+  width: 280px;
+  padding-top: 18px;
+}
+
+@media (max-width: 1100px) {
+  .cpm-settings-help.cpm-cfg-advanced-side {
+    display: block;
+    width: 240px;
+  }
+}
+
+/* 二级弹窗顶部的配置面附加区块（本机模型卡） */
+.cpm-cfg-advanced-extra { margin: 0 0 12px; }
+.cpm-cfg-advanced-extra .ant-card { margin-bottom: 0; }
+
+/* 关闭前确认（危险开关 / 授权确认）：后果说明在确认框里，定宽、保留注册表说明里的换行 */
+.cpm-cfg-confirm-off {
+  max-width: 320px;
+  white-space: pre-line;
+  font-size: 12.5px;
+  line-height: 1.6;
+}

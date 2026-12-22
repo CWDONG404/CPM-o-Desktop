@@ -1,0 +1,72 @@
+/*
+ * 功能页「设置」抽屉（components/settings/feature）：抽屉宽 min(960px, 100vw)，body 零内边距（Drawer styles.body 内联）；
+ * 两栏 = 左 配置面分组（NamespaceGroupPane，自己滚动）| 右 解释面板（SettingsHelpPanel，定宽撑满高度，样式在 settings-modal.css）。
+ * 颜色沿用 settings-modal.css / compact.css 的变量写法（var(--cpm-*, var(--cpm-pal-*, 原值))），行取色靠容器上的 COMPACT_THEME_STYLE。
+ * 窄屏：设置弹窗在 ≤1100px 收起解释面板，抽屉本身只有 960 宽，到 ≤720px 才收起，改在左栏顶部显示那一句说明。
+ */
+.cpm-feature-settings-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cpm-feature-settings-title-icon {
+  display: inline-flex;
+  color: var(--cpm-pal-accent, #d97757);
+  flex: none;
+}
+
+.cpm-feature-settings {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cpm-feature-settings-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px 28px;
+}
+
+/* 一句说明：宽屏在右侧解释面板的兜底里，这里不重复 */
+.cpm-feature-settings-intro {
+  display: none;
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
+}
+
+.cpm-feature-settings-empty {
+  margin: 48px auto;
+  max-width: 420px;
+}
+
+.cpm-settings-help.cpm-feature-settings-side {
+  width: 300px;
+}
+
+@media (max-width: 1100px) {
+  .cpm-settings-help.cpm-feature-settings-side {
+    display: block;
+    width: 260px;
+  }
+}
+
+@media (max-width: 720px) {
+  .cpm-settings-help.cpm-feature-settings-side {
+    display: none;
+  }
+
+  .cpm-feature-settings-intro {
+    display: block;
+  }
+
+  .cpm-feature-settings-main {
+    padding: 12px 14px 24px;
+  }
+}

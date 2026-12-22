@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN" data-cpm-pet>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>桌宠</title>
+    <!-- 桌宠页（契约 docs/desktop-pet.md §7）：透明窗口里的独立入口，不带主界面的外观 / 配色 / 透明度首帧脚本。
+         Live2D 运行时（Cubism 4 core + Cubism 2 core，两代模型都支持）必须先于业务包加载：pixi-live2d-display 载入时就检查这两个全局。 -->
+    <script src="/pet/vendor/live2dcubismcore.min.js"></script>
+    <script src="/pet/vendor/live2d.min.js"></script>
+  </head>
+  <body class="pet-body">
+    <div id="root"></div>
+    <script type="module" src="/src/pet/main.tsx"></script>
+  </body>
+</html>

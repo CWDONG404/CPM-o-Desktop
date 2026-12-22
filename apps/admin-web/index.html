@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CPM-o Desktop 管理界面</title>
+    <script>
+      // 外观首帧（与 src/theme/appearance.ts 同口径的精简版）：样式与脚本生效前先写好 <html> 属性，
+      // 免得液态玻璃模式先闪一下标准界面。桌面壳在文档开始时就注入 window.__CPM_SHELL_APPEARANCE__（同步读它），
+      // 没有壳时回放上次缓存，都没有按缺省（液态玻璃）；main.tsx 渲染前会按配置 / 壳状态 / 系统偏好重新解析。
+      (function () {
+        var root = document.documentElement;
+        var theme = 'standard', material = 'css', refraction = 'off', inset = 0, nativeGlass = false;
+        try {
+          var shell = window.__CPM_SHELL_APPEARANCE__;
+          if (typeof shell !== 'object' || shell === null) shell = null;
+          var cached = JSON.parse(localStorage.getItem('cpm-harness.appearance.v1') || 'null');
+          if (!cached || cached.v !== 1) cached = null;
+          var reduced = (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches) || (shell && shell.reduceTransparency === true);
+          var preference = shell && (shell.theme === 'glass' || shell.theme === 'standard') ? shell.theme : cached ? cached.preference : 'glass';
+          if (preference === 'glass' && !reduced) {
+            theme = 'glass';
+            if (shell) material = shell.material && shell.material !== 'none' ? 'native' : 'css';
+            else if (cached && cached.material === 'native') material = 'native';
+            refraction = cached && cached.refraction === true ? 'on' : 'off';
+            nativeGlass = !!shell && shell.nativeGlass === true;
+          }
+          var rawInset = shell ? shell.titlebarInset : cached ? cached.titlebarInset : 0;
+          if (typeof rawInset === 'number' && rawInset > 0) inset = Math.min(120, Math.round(rawInset));
+        } catch (e) {}
+        root.setAttribute('data-cpm-theme', theme);
+        root.setAttribute('data-cpm-material', material);
+        root.setAttribute('data-cpm-refraction', refraction);
+        if (nativeGlass) root.setAttribute('data-cpm-native-glass', 'on');
+        root.style.setProperty('--cpm-titlebar-inset', inset + 'px');
+      })();
+    </script>
+    <script data-cpm-first-frame="palette">
+      // 配色首帧（与 src/theme/palettes.ts 同口径）：app 模块载入前摆好 window.__CPM_PALETTE__（方案对象）、
+      // <html data-cpm-palette=<id> [data-cpm-dark]> 与 :root 上的全部 --cpm-pal-* 变量（暗色方案另加 color-scheme: dark）。
+      // 数据 = localStorage 'cpm-harness.palette.v1'（setPalette / installAppearance 写的 derivePalette 结果）；没有缓存、缓存坏了、
+      // 方案不认识 → 缺省方案 DEFAULT（= derivePalette(ocean) 的快照；test/palette-first-frame.test.ts 守一致，改了 ocean 按测试提示换）。
+      // 出任何错都退回 DEFAULT，不抛。
+      (function () {
+        var IDS = ['ocean', 'terracotta', 'mint', 'violet', 'rose', 'graphite', 'aurora', 'cyber', 'nebula'];
+        var DEFAULT = {"v":1,"id":"ocean","dark":false,"accentGradient":null,"tokens":{"accent":"#0966CF","accentHover":"#0756B3","accentActive":"#054896","accentSoftBg":"#E5EFFC","bgLayout":"#EEF2F8","bgContainer":"#F8FAFD","siderBg":"#151E2C","textPrimary":"#162030","textSecondary":"#566172","borderSubtle":"#DDE4EE","surfaceSubtle":"#E8EEF6","glassTextSecondary":"#4D5869","glassTextTertiary":"#5F6A7C","glassFill":"rgba(250, 252, 255, 0.56)","glassFillElevated":"rgba(247, 250, 254, 0.76)","glassBorder":"rgba(22, 32, 48, 0.13)","glassBorderSubtle":"rgba(22, 32, 48, 0.08)"},"vars":{"--cpm-pal-accent":"#0966CF","--cpm-pal-accent-rgb":"9, 102, 207","--cpm-pal-accent-hover":"#0756B3","--cpm-pal-accent-hover-rgb":"7, 86, 179","--cpm-pal-accent-active":"#054896","--cpm-pal-accent-active-rgb":"5, 72, 150","--cpm-pal-accent-soft-bg":"#E5EFFC","--cpm-pal-accent-soft-bg-rgb":"229, 239, 252","--cpm-pal-bg-layout":"#EEF2F8","--cpm-pal-bg-layout-rgb":"238, 242, 248","--cpm-pal-bg-container":"#F8FAFD","--cpm-pal-bg-container-rgb":"248, 250, 253","--cpm-pal-sider-bg":"#151E2C","--cpm-pal-sider-bg-rgb":"21, 30, 44","--cpm-pal-text-primary":"#162030","--cpm-pal-text-primary-rgb":"22, 32, 48","--cpm-pal-text-secondary":"#566172","--cpm-pal-text-secondary-rgb":"86, 97, 114","--cpm-pal-border-subtle":"#DDE4EE","--cpm-pal-border-subtle-rgb":"221, 228, 238","--cpm-pal-surface-subtle":"#E8EEF6","--cpm-pal-surface-subtle-rgb":"232, 238, 246","--cpm-pal-glass-text-secondary":"#4D5869","--cpm-pal-glass-text-secondary-rgb":"77, 88, 105","--cpm-pal-glass-text-tertiary":"#5F6A7C","--cpm-pal-glass-text-tertiary-rgb":"95, 106, 124","--cpm-pal-glass-fill":"rgba(250, 252, 255, 0.56)","--cpm-pal-glass-fill-rgb":"250, 252, 255","--cpm-pal-glass-fill-elevated":"rgba(247, 250, 254, 0.76)","--cpm-pal-glass-fill-elevated-rgb":"247, 250, 254","--cpm-pal-glass-border":"rgba(22, 32, 48, 0.13)","--cpm-pal-glass-border-rgb":"22, 32, 48","--cpm-pal-glass-border-subtle":"rgba(22, 32, 48, 0.08)","--cpm-pal-glass-border-subtle-rgb":"22, 32, 48","--cpm-pal-accent-light-rgb":"0, 112, 244","--cpm-pal-accent-mid-rgb":"10, 100, 199","--cpm-pal-accent-rim-rgb":"12, 100, 200","--cpm-pal-accent-dark-rgb":"20, 79, 144","--cpm-pal-accent-glow-rgb":"90, 148, 255","--cpm-pal-accent-deep-rgb":"0, 22, 47","--cpm-pal-accent-ember-rgb":"0, 22, 48","--cpm-pal-accent-ink-rgb":"13, 42, 83","--cpm-pal-accent-tint-rgb":"170, 202, 240","--cpm-pal-accent-pale-rgb":"239, 245, 253","--cpm-pal-shadow-rgb":"22, 32, 48","--cpm-pal-surface-hi-rgb":"255, 255, 255","--cpm-pal-accent-gradient":"#0966CF","--cpm-pal-color-scheme":"light","--cpm-pal-glass-base":"rgb(223, 232, 245)","--cpm-pal-panel-rgb":"248, 250, 253","--cpm-pal-text-tertiary":"#77818F","--cpm-pal-border-control":"#CED5E0","--cpm-pal-sidebar-bg":"#E3E8EE","--cpm-pal-line-strong":"#CED3DA","--cpm-pal-surface-strong":"#DCE3EB","--cpm-pal-audio-silent":"#E5EAF0","--cpm-pal-sider-trigger":"#101721","--cpm-pal-sider-sub":"#111924","--cpm-pal-video-bg":"#101721","--cpm-pal-video-well":"#192230","--cpm-pal-smoke-rgb":"21, 30, 44","--cpm-pal-ink-rgb":"0, 0, 0"}};
+        var root = document.documentElement;
+        function apply(p) {
+          var css = '', vars = p.vars, key;
+          for (key in vars) {
+            if (Object.prototype.hasOwnProperty.call(vars, key) && /^--cpm-pal-[a-z0-9-]+$/.test(key) && typeof vars[key] === 'string' && !/[;{}<>\\]/.test(vars[key])) css += key + ':' + vars[key] + ';';
+          }
+          if (p.dark === true) css += 'color-scheme:dark;';
+          var style = document.createElement('style');
+          style.setAttribute('data-cpm-palette-vars', '');
+          style.textContent = ':where(:root){' + css + '}';
+          (document.head || root).appendChild(style);
+          root.setAttribute('data-cpm-palette', p.id);
+          if (p.dark === true) root.setAttribute('data-cpm-dark', '');
+          window.__CPM_PALETTE__ = p;
+        }
+        var cached = null;
+        try {
+          cached = JSON.parse(localStorage.getItem('cpm-harness.palette.v1') || 'null');
+          if (!cached || cached.v !== 1 || IDS.indexOf(cached.id) === -1 || typeof cached.vars !== 'object' || cached.vars === null) cached = null;
+        } catch (e) {
+          cached = null;
+        }
+        try {
+          apply(cached || DEFAULT);
+        } catch (e) {
+          try {
+            apply(DEFAULT);
+          } catch (e2) {}
+        }
+      })();
+    </script>
+    <script data-cpm-first-frame="transparency">
+      // 透明度首帧（与 src/theme/appearance.ts 的 applyTransparencyToElement 同口径）：上次的值 localStorage 'cpm-harness.transparency.v1'
+      // = {"v":1,"value":0–100}（setTransparency / installAppearance 写）。不是默认值 50 时写 <html data-cpm-transparency="<值>"> 与
+      // --cpm-glass-transparency（0–1）；默认值 / 没缓存 / 坏缓存什么都不写（DOM 与改版前一致，theme/transparency.css 一条都不匹配）。出错不抛。
+      (function () {
+        try {
+          var c = JSON.parse(localStorage.getItem('cpm-harness.transparency.v1') || 'null');
+          if (!c || c.v !== 1 || typeof c.value !== 'number' || !isFinite(c.value)) return;
+          var v = Math.min(100, Math.max(0, Math.round(c.value)));
+          if (v === 50) return;
+          var root = document.documentElement;
+          root.setAttribute('data-cpm-transparency', String(v));
+          root.style.setProperty('--cpm-glass-transparency', String(v / 100));
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

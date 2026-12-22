@@ -1,0 +1,77 @@
+/** "readingCompanion" surface strings (must mirror zh-CN/readingCompanion.ts): the browser reading companion panel shared by Settings › Browser reading companion (main home) and the companion card at the top of Capabilities › Foreground tools. Chrome button names follow Chrome's own English UI. */
+import type { readingCompanion as zh } from '../zh-CN/readingCompanion';
+import type { Shape } from '../zh-CN';
+
+export const readingCompanion: Shape<typeof zh> = {
+  title: 'Browser reading companion',
+  intro: 'On your own Chrome pages, the voice model highlights and walks you through as it talks; in the background it can also read long articles, translate and act on the page for you',
+  openSettings: 'Open in Settings',
+  enable: {
+    label: 'Enable browser reading companion',
+    help: 'One switch turns on two things: the local companion service (waits on 127.0.0.1 for the Chrome extension, token-authenticated) and the voice model’s three companion tools (page_read reads the page, page_highlight highlights and explains, page_tour walks through it step by step); turning it off turns both off. The tools are available from the next session',
+    on: 'Browser reading companion is on',
+    off: 'Browser reading companion is off',
+    fixed: 'Done: the companion and the voice model’s companion tools are both on',
+    saveFailed: (reason) => `Save failed: ${reason}`,
+  },
+  partial: {
+    toolsOff: 'The companion is on, but the voice model’s companion tools are off, so it cannot use them yet',
+    masterOff: 'The voice model’s companion tools are on, but the companion itself is off; they will only reply “not enabled”',
+    fix: 'Turn both on',
+  },
+  status: {
+    title: 'Connection status',
+    help: 'Connection between the local companion service and the Chrome extension. Once the extension is installed it connects by itself, and reconnects when the browser suspends its background worker',
+    loading: 'Reading connection status…',
+    off: 'Off',
+    offDetail: 'No port is opened',
+    starting: 'Starting to listen…',
+    waiting: 'Waiting for the extension',
+    waitingDetail: (port) => `127.0.0.1:${port}`,
+    connected: 'Connected',
+    version: (version) => `v${version}`,
+    reconnecting: 'Extension reconnecting',
+    reconnectingDetail: 'The browser suspended the extension’s background worker; it usually comes back within seconds',
+    portInUse: (port) => `Port ${port} is in use`,
+    portInUseDetail: 'Retrying every 30 s',
+    listenFailed: (port) => `Could not listen on port ${port}`,
+    changePort: 'Change port',
+    unavailable: 'The server has not loaded the browser reading companion',
+    loadFailed: (reason) => `Could not read the connection status: ${reason}`,
+  },
+  export: {
+    button: 'Export extension',
+    again: 'Export again',
+    disabledHint: 'Turn on “Enable browser reading companion” first',
+    done: 'Extension exported',
+    failed: (reason) => `Export failed: ${reason}`,
+    copyPath: 'Copy path',
+    copied: 'Copied',
+    reloadHint: 'If the extension is already installed, click its reload button (⟳) in chrome://extensions to pick up the new copy',
+  },
+  errors: {
+    disabled: 'The browser reading companion is off; turn it on before exporting',
+    export_failed: 'Could not write the extension to the Downloads folder',
+    not_wired: 'The server has not loaded the browser reading companion',
+  },
+  guide: {
+    title: 'Install the extension (once)',
+    step1: (dir) => `Click “Export extension”; it is written to the ${dir} folder in Downloads`,
+    copyUrl: 'Copy address',
+    step2Before: 'In Chrome, open',
+    step2After: 'and turn on “Developer mode” (top right)',
+    step3: (dir) => `Click “Load unpacked” and choose the ${dir} folder you just exported`,
+    reload: 'After a later re-export, just click the reload button (⟳) on the extension’s card',
+  },
+  background: {
+    title: 'More in the background (optional)',
+    help: 'Companion abilities handed to the background task model; each has its own switch and is off by default. They are the same switches as the browser reading companion group in Capabilities › Background tools',
+    read: { label: 'Read long articles, prepare a walkthrough', help: 'Reads the long-form paragraphs of the current page in the background and prepares a step-by-step walkthrough the foreground tour can use directly' },
+    translate: { label: 'Translate pages', meta: 'Page text goes to the task model', help: 'Only when you explicitly ask for a translation: the page text is sent to the task model and the translation is inserted under the original. The text goes to the task model’s endpoint (which may be in the cloud)' },
+    act: { label: 'Act on pages for me', meta: 'Asks for approval first', help: 'Click, fill in inputs, scroll to a spot, and list / switch / open tabs; an approval card asks you before every action' },
+  },
+  pointer: {
+    tools: 'Per-tool switches are on the Capabilities page',
+  },
+  advancedNote: 'After changing the port or token, export the extension again and click its reload button (⟳) in chrome://extensions.',
+};

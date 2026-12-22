@@ -1,0 +1,1 @@
+  -framework AppKit -framework ApplicationServices -framework CoreGraphics -framework ScreenCaptureKit -framework AVFoundation \

@@ -1,0 +1,4 @@
+    /* 覆盖在语音区上：必须不透明（玻璃档的 --cpm-bg-container 是半透明，底下的语音栏会透出来） */
+    background: rgb(var(--cpm-pal-bg-container-rgb, 250, 249, 245)) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
