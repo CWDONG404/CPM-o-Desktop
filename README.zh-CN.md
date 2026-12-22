@@ -105,35 +105,25 @@ CPM-o Desktop 通过异步消息总线将实时对话与任务执行分开。后
 
 ### 应用演示
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <video src="docs/assets/readme/videos/demo-general-usage.mp4" controls muted loop playsinline preload="metadata" width="100%"></video>
-      <p><b>日常使用</b>：在桌面端与 MiniCPM-o 5.5 对话：边听边说、随时打断、语音分派任务。</p>
-    </td>
-    <td width="50%" valign="top">
-      <video src="docs/assets/readme/videos/demo-coding-front-door-zh.mp4" controls muted loop playsinline preload="metadata" width="100%"></video>
-      <p><b>用语音改代码</b>：「把背景里的山换成海滩，再加几棵椰子树。」MiniCPM-o 5.5 应声后，将修改要求交给本机的编程 Agent。它修改动画时，你可以继续对话，也可以在 <a href="docs/coding-front-door.md">Coding 前台</a>查看转写、代码差异和终端输出。</p>
-    </td>
-  </tr>
-</table>
+https://github.com/user-attachments/assets/985834ef-94cb-404c-bc31-2157f89417e5
+
+**日常使用**：在桌面端与 MiniCPM-o 5.5 对话：边听边说、随时打断、语音分派任务。
+
+https://github.com/user-attachments/assets/6e38e0f3-2389-4067-b491-9018fe88b89b
+
+**用语音改代码**：「把背景里的山换成海滩，再加几棵椰子树。」MiniCPM-o 5.5 应声后，将修改要求交给本机的编程 Agent。它修改动画时，你可以继续对话，也可以在 [Coding 前台](docs/coding-front-door.md)查看转写、代码差异和终端输出。
 
 ### 从桌面到硬件
 
 以下硬件版本基于 CPM-o Desktop 演化而来，重点展示 MiniCPM-o 5.5 的能力。
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <video src="docs/assets/readme/videos/demo-o5-gesture-robot-vacuum.mp4" controls muted loop playsinline preload="metadata" width="100%"></video>
-      <p><b>手势控制扫地机</b>：视频模式下连续手势识别，按设定手势自动控制扫地机。</p>
-    </td>
-    <td width="50%" valign="top">
-      <video src="docs/assets/readme/videos/demo-o5-unitree-duplex.mp4" controls muted loop playsinline preload="metadata" width="100%"></video>
-      <p><b>宇树机器人：前进与后退</b>：与 MiniCPM-o 5.5 全双工语音对话，控制机器人前进与后退。</p>
-    </td>
-  </tr>
-</table>
+https://github.com/user-attachments/assets/e142edab-a506-4c7b-94f1-8673a843a9ce
+
+**手势控制扫地机**：视频模式下连续手势识别，按设定手势自动控制扫地机。
+
+https://github.com/user-attachments/assets/326567ab-4231-4b19-8c14-aa6ac8b88ba4
+
+**宇树机器人：前进与后退**：与 MiniCPM-o 5.5 全双工语音对话，控制机器人前进与后退。
 
 ### τ-Voice
 

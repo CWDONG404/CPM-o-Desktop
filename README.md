@@ -105,35 +105,25 @@ The foreground adapter translates each provider's protocol into the same interna
 
 ### App in action
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <video src="docs/assets/readme/videos/demo-general-usage.mp4" controls muted loop playsinline preload="metadata" width="100%"></video>
-      <p><b>Everyday use</b> — talking to MiniCPM-o 5.5 in the desktop app: listening, interrupting and delegating tasks hands-free.</p>
-    </td>
-    <td width="50%" valign="top">
-      <video src="docs/assets/readme/videos/demo-coding-front-door-en.mp4" controls muted loop playsinline preload="metadata" width="100%"></video>
-      <p><b>Coding by voice</b> — “Replace the mountains with a beach and add some palm trees.” MiniCPM-o 5.5 acknowledges the request and passes the edit to a local coding agent while you keep talking. The <a href="docs/coding-front-door.md">coding interface</a> shows the transcript, diff and terminal output.</p>
-    </td>
-  </tr>
-</table>
+https://github.com/user-attachments/assets/985834ef-94cb-404c-bc31-2157f89417e5
+
+**Everyday use** — talking to MiniCPM-o 5.5 in the desktop app: listening, interrupting and delegating tasks hands-free.
+
+https://github.com/user-attachments/assets/21e8d0c2-dac7-4821-ad3a-508fe239c971
+
+**Coding by voice** — “Replace the mountains with a beach and add some palm trees.” MiniCPM-o 5.5 acknowledges the request and passes the edit to a local coding agent while you keep talking. The [coding interface](docs/coding-front-door.md) shows the transcript, diff and terminal output.
 
 ### From desktop to hardware
 
 The hardware versions below evolved from CPM-o Desktop to showcase the capabilities of MiniCPM-o 5.5.
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <video src="docs/assets/readme/videos/demo-o5-gesture-robot-vacuum.mp4" controls muted loop playsinline preload="metadata" width="100%"></video>
-      <p><b>Gesture-controlled robot vacuum</b> — continuous gesture recognition in video mode; the robot vacuum follows the configured hand gestures.</p>
-    </td>
-    <td width="50%" valign="top">
-      <video src="docs/assets/readme/videos/demo-o5-unitree-duplex.mp4" controls muted loop playsinline preload="metadata" width="100%"></video>
-      <p><b>Unitree robot in full duplex</b> — talking with MiniCPM-o 5.5 in full duplex while the robot walks forward and backward.</p>
-    </td>
-  </tr>
-</table>
+https://github.com/user-attachments/assets/e142edab-a506-4c7b-94f1-8673a843a9ce
+
+**Gesture-controlled robot vacuum** — continuous gesture recognition in video mode; the robot vacuum follows the configured hand gestures.
+
+https://github.com/user-attachments/assets/326567ab-4231-4b19-8c14-aa6ac8b88ba4
+
+**Unitree robot in full duplex** — talking with MiniCPM-o 5.5 in full duplex while the robot walks forward and backward.
 
 ### τ-Voice
 
