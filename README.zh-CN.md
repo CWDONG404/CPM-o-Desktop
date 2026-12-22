@@ -226,8 +226,9 @@ pnpm dev
 
 ```bibtex
 @misc{cpmo_desktop,
-  author = {{Modelbest Inc}},
+  author = {{ModelBest Inc}},
   title  = {{CPM-o Desktop: An Open-Source Full-Duplex Omni Agent Harness for MiniCPM-o 5.5}},
+  year   = {2026},
   url    = {https://github.com/OpenBMB/CPM-o-Desktop}
 }
 ```
