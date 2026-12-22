@@ -15,7 +15,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from 'cordis';
+import {
+  CARD_TYPES,
+  OUTPUT_SAMPLE_RATE,
+  UNIT_PCM16_BYTES,
+  type InteractionServerMessage,
+  type O5ClientEvent,
 } from '@cpmo/protocol';
+import examplesDocument from '../../protocol/test-fixtures/show-card-v2-examples.json';
 import { CONTENT_BLOCK_AUTO_SHOW_MAX, MEMORY_DB } from '../src/constants';
 import { SqliteService } from '../src/services/sqlite';
 import { ContentBlockStore } from '../src/services/content-blocks';
@@ -204,6 +211,12 @@ afterEach(async () => {
 });
 
 const silenceChunk = () => Buffer.alloc(UNIT_PCM16_BYTES).toString('base64');
+
+function showCardArgs(type: (typeof CARD_TYPES)[number]): string {
+  const example = examplesDocument.examples.find((item) => item.card.type === type);
+  if (example === undefined) throw new Error(`missing show_card fixture: ${type}`);
+  return JSON.stringify({ card: example.card });
+}
 
 const lastState = (messages: InteractionServerMessage[]) =>
   [...messages].reverse().find((m) => m.type === 'session.state') as
@@ -658,6 +671,7 @@ describe('interaction-bridge', () => {
       type: 'response.tool_call.done',
       tool_call_id: 'tc_card',
       name: 'show_card',
+      args_raw: showCardArgs('text'),
     });
     await tick();
     const cardCall = ctx.metrics
@@ -1067,6 +1081,60 @@ describe('两遍式转写下行（录音 + 转写，引擎用替身）', () => {
   });
 });
 
+describe('show_card v2 工具调用闭环', () => {
+  it('六种 card.type 分别经 tool_call → delegation.card → shown 回填', async () => {
+    const { ctx, messages, outbound } = await createHarness();
+    for (const type of CARD_TYPES) {
+      ctx.o5.handleServerEvent({
+        type: 'response.tool_call.done',
+        tool_call_id: `tc_card_${type}`,
+        name: 'show_card',
+        args_raw: showCardArgs(type),
+      });
+    }
+    await tick();
+
+    const cards = messages.filter((message) => message.type === 'delegation.card') as Array<
+      Extract<InteractionServerMessage, { type: 'delegation.card' }>
+    >;
+    expect(cards.map((message) => message.card.type)).toEqual(CARD_TYPES);
+    for (const type of CARD_TYPES) {
+      const result = outbound.find(
+        (event) => event.type === 'input.tool_result' && event.tool_call_id === `tc_card_${type}`,
+      ) as Extract<O5ClientEvent, { type: 'input.tool_result' }> | undefined;
+      expect(result?.result).toBe('{"status":"shown"}');
+    }
+  });
+
+  it('坏 JSON、旧接口、额外字段和非法卡片均拒绝且不发送卡片', async () => {
+    const { ctx, messages, outbound } = await createHarness();
+    const invalidArgs = [
+      '{',
+      '{"card_ref":"legacy"}',
+      JSON.stringify(examplesDocument.examples[0]!.card),
+      JSON.stringify({ card: examplesDocument.examples[0]!.card, extra: true }),
+      JSON.stringify({ card: { type: 'hint', body: 'legacy' } }),
+      JSON.stringify({ card: { type: 'feedback', caption: 'x', emoji: null, animation: null } }),
+    ];
+    invalidArgs.forEach((args_raw, index) => {
+      ctx.o5.handleServerEvent({
+        type: 'response.tool_call.done',
+        tool_call_id: `tc_invalid_${index}`,
+        name: 'show_card',
+        args_raw,
+      });
+    });
+    await tick();
+
+    expect(messages.some((message) => message.type === 'delegation.card')).toBe(false);
+    const results = outbound.filter(
+      (event) => event.type === 'input.tool_result' && event.tool_call_id.startsWith('tc_invalid_'),
+    ) as Array<Extract<O5ClientEvent, { type: 'input.tool_result' }>>;
+    expect(results).toHaveLength(invalidArgs.length);
+    expect(results.every((event) => event.result === '{"status":"rejected","reason":"invalid_card"}')).toBe(true);
+  });
+});
+
 describe('内容块闭环（大段代码/文件编辑/长文 → 默认随结论展示，show_card 可按需再调出；展示入口 2026-09-16 统一）', () => {
   /** stub LLM：第一轮调 publish_content_block 登记 count 段代码，之后给结论；requests 留痕（断言守卫没有误补轮）。 */
   function publishingLlm(count = 1): LlmClient & { requests: string[][] } {
@@ -1329,6 +1397,7 @@ describe('回填口播保障（2026-09-03 真机排障：tool_result 进了模�
     expect(row.result.startsWith('后台回复如下')).toBe(false);
 
     // 非委派前台工具（show_card）回填 JSON 原样
+    ctx.o5.handleServerEvent({ type: 'response.tool_call.done', tool_call_id: 'tc_card', name: 'show_card', args_raw: showCardArgs('text') });
     await tick();
     const card = outbound.filter((e) => e.type === 'input.tool_result').find((e) => (e as { tool_call_id: string }).tool_call_id === 'tc_card') as { result: string };
     expect(card.result).toBe('{"status":"shown"}');
@@ -1768,9 +1837,20 @@ describe('交互卡片（card.event → brain → card.update）', () => {
   it('点选路由：应用侧挂 handler 时按 actionId 产新卡，executeTool(card_event) 返回 card', async () => {
     const { ctx } = await createHarness();
     ctx.brain.setCardInteractHandler((event) => {
+      if (event.actionId === 'drill_1')
+        return {
+          type: 'list',
+          title: '细分',
+          rows: [{ title: '细分', subtitle: null, trailing: '42', selected: null }],
+        };
       return undefined;
     });
     const hit = await ctx.brain.executeTool('card_event', { action_id: 'drill_1' }, { taskId: 't1' });
+    expect(hit.card).toEqual({
+      type: 'list',
+      title: '细分',
+      rows: [{ title: '细分', subtitle: null, trailing: '42', selected: null }],
+    });
     const miss = await ctx.brain.executeTool('card_event', { action_id: 'unknown' }, { taskId: 't1' });
     expect(miss.card).toBeUndefined();
   });
@@ -1779,6 +1859,7 @@ describe('交互卡片（card.event → brain → card.update）', () => {
     const { ctx, messages, duplex } = await createHarness();
     ctx.brain.setCardInteractHandler((event) => {
       if (event.actionId === 'ok_1')
+        return { type: 'text', title: '已确认', lines: ['已确认（后台返回）。'], emoji: null, tone: 'success' };
       return undefined;
     });
     // 模拟浏览器上行 card.event
@@ -1788,7 +1869,10 @@ describe('交互卡片（card.event → brain → card.update）', () => {
       type: 'card.update';
       cardId?: string;
       eventId?: string;
+      card: { type: string; lines?: string[] };
     };
+    expect(update.card.type).toBe('text');
+    expect(update.card.lines).toContain('已确认（后台返回）。');
     expect(update.eventId).toBe('evt-1');
     // 无 handler 的动作不产卡（不推任何帧）
     const before = messages.filter((m) => m.type === 'card.update').length;

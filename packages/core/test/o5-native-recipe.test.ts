@@ -261,5 +261,9 @@ describe('工具面 → 委派分布推断', () => {
     });
     expect(recipe?.toolNames).toEqual(['delegate_task', 'show_card']);
     expect(recipe?.delegationDistribution).toBe('delegate_only');
+    expect(recipe?.delegationHint).toContain('固定使用 message 单工具投信');
+    const control = inferDelegationDistribution(['delegate_task', 'delegation_control']);
+    expect(control.hint).toContain('不兼容');
+    expect(control.hint).not.toContain('建议打开');
   });
 });

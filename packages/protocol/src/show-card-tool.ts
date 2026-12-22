@@ -1,3 +1,5 @@
+import type { ToolDefinition } from './o5-events';
+
 /**
  * show_card 六型卡片分支（text / feedback / list / score / weather / map）：两个定义共用，分支顺序即训练口径。
  */
@@ -197,6 +199,7 @@ export const SHOW_CARD_DESCRIPTION =
  * Model-facing show_card v2 definition（默认）：只有 card 一个入参，与训练侧 2026-10-15 / 10-16 tool_description 逐字一致
  * （10-15 起去掉了 tool_call_id 的相关描述）。
  */
+export const SHOW_CARD_TOOL_DEFINITION = {
   type: 'function',
   function: {
     name: 'show_card',
@@ -221,13 +224,28 @@ export const SHOW_CARD_DESCRIPTION =
  * card 可填 null（null 分支排在六型之后，六型分支下标与默认定义一致）。要训练侧覆盖这个入参后再打开。
  */
 export const SHOW_CARD_CONTENT_BLOCK_TOOL_DEFINITION = {
+  type: 'function',
+  function: {
+    name: 'show_card',
+    description:
       SHOW_CARD_DESCRIPTION +
       '另有一种用法：当工具结果里提示「已备好内容卡片」（后台备好的大段代码/文件改动/长文）且用户确实要看时，把提示里给出的 tool_call_id 填进 tool_call_id 参数、card 填 null，即可展示那张已备好的内容卡片；展示后只口述一句结论，不要念卡片正文。card 与 tool_call_id 恰好填一个、另一个填 null。',
+    strict: true,
+    parameters: {
+      type: 'object',
+      properties: {
+        card: {
           description: '六种卡片之一，按 type 字段区分，字段见各分支定义；展示后台已备好的内容卡片时填 null。',
           anyOf: [...SHOW_CARD_BRANCHES, { type: 'null' }],
+        },
         tool_call_id: {
           type: ['string', 'null'],
           description:
             '展示后台已备好的内容卡片时使用：填入该卡片所属 delegate_task 调用的 tool_call_id（来自工具结果里「已备好内容卡片」提示给出的值，不是本次 show_card 自己的调用 id），并把 card 填 null。展示自有六型卡片时此项填 null。',
         },
+      },
       required: ['card', 'tool_call_id'],
+      additionalProperties: false,
+    },
+  },
+} as const satisfies ToolDefinition;

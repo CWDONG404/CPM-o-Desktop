@@ -309,6 +309,7 @@ export const brainTaskToolRefSchema = z.object({
 });
 
 /**
+ * 任务只读快照（管理接口及 query_task_progress 的返回视图）：
  * 刻意不暴露后台消息历史——那属于任务线程，只给 runner 消费；
  * 进度走 BrainTaskMessage 旁路通道（messages after 增量）。
  */
@@ -380,6 +381,7 @@ export interface DelegationTaskView {
   lastProgress?: BrainTaskProgress;
   /** mailbox 中待消费的追加指令条数（下一轮模型请求前生效）。 */
   pendingSends: number;
+  /** 未闭合的前台管道数（每条 = 一个等着回填的 delegate_task 调用）。 */
   openPipes: number;
   /** 任务级记忆命名空间（对外 API memoryNamespace；缺省=配置域）。 */
   memoryNamespace?: string;

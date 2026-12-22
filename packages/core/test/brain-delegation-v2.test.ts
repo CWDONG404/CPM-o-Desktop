@@ -398,6 +398,8 @@ describe('委派 v2：中间消息环形（128 条上界 + after 增量）', () 
   });
 });
 
+describe('bridge 集成（进度工具 + 管理接口 + delegation.message 透传）', () => {
+  it('进度查询立即回填，管理接口追加指令仍进 mailbox，中间消息透传', async () => {
     const llm = new SteppedLlm();
     const ctx = new Context();
     ctx.plugin(SqliteService, { path: MEMORY_DB });
@@ -466,6 +468,8 @@ describe('委派 v2：中间消息环形（128 条上界 + after 增量）', () 
     expect(progressText).toContain('还在办');
     expect(ctx.brain.list()).toHaveLength(1);
 
+    // 管理接口控制能力保留，不经过前台模型工具。
+    expect(ctx.brain.control({ action: 'send', task_id: taskId, message: '顺便查下汇率' }).ok).toBe(true);
     await tick();
     expect(ctx.brain.snapshot(taskId)?.pendingSends).toBe(1);
 

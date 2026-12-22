@@ -6,6 +6,7 @@
  * - 中途回复：工具轮前导带【回复:id】→ front_reply 总线即时回填该管道并从任务摘除；
  * - roster：多管道时本次请求尾部临时拼【前台未闭合】（不写任务历史）；
  * - scratchpad：任务结束抽取 tool_result 要点，同会话下一任务尾部注入，不进 system；
+ * - 遗留 delegationControlEnabled 不再暴露独立控制工具。
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { Context } from 'cordis';
@@ -51,6 +52,7 @@ class SteppedLlm implements LlmClient {
   }
 }
 
+async function createCtx(llm: LlmClient, options: { withO5?: boolean } = {}): Promise<Context> {
   const ctx = new Context();
   ctx.plugin(SqliteService, { path: MEMORY_DB });
   ctx.plugin(AgentBusService);
@@ -96,9 +98,11 @@ describe('deferForMailbox：结论轮前二次取 mailbox', () => {
 describe('sendPipe：单工具投信管道', () => {
   it('活任务期间追加 → mailbox 注入 + 管道登记；重传去重；结论按最新管道路由、旧管道 leftovers', async () => {
     const llm = new SteppedLlm();
+    const ctx = await createCtx(llm);
     const task = ctx.brain.delegate('明天北京天气', 'default', 'sess_p', 'tc_1');
     await waitFor(() => llm.pending === 1);
     expect(ctx.brain.pipesOf(task.id).map((p) => p.toolCallId)).toEqual(['tc_1']);
+    expect(ctx.brain.sendPipe(task.id, 'empty', ' ')).toMatchObject({ sent: false, code: 'empty' });
 
     expect(ctx.brain.sendPipe(task.id, 'tc_2', '那上海呢')).toEqual({ sent: true });
     expect(ctx.brain.sendPipe(task.id, 'tc_2', '那上海呢')).toEqual({ sent: true }); // 重传去重
@@ -123,6 +127,7 @@ describe('sendPipe：单工具投信管道', () => {
 
   it('【回复:id】分段路由；口播文本不含标记', async () => {
     const llm = new SteppedLlm();
+    const ctx = await createCtx(llm);
     const task = ctx.brain.delegate('北京天气', 'default', 'sess_r', 'tc_1');
     await waitFor(() => llm.pending === 1);
     ctx.brain.sendPipe(task.id, 'tc_2', '上海天气');
@@ -140,6 +145,7 @@ describe('sendPipe：单工具投信管道', () => {
 
   it('中途回复：工具轮前导带【回复:id】→ front_reply 即时回填该管道并摘除', async () => {
     const llm = new SteppedLlm();
+    const ctx = await createCtx(llm);
     const frontReplies: BusMessage[] = [];
     ctx.bus.subscribe(BUS_TOPIC_TASK_FRONT_REPLY, (m) => frontReplies.push(m), { subscriber: 'test:front' });
     const task = ctx.brain.delegate('北京天气', 'default', 'sess_f', 'tc_1');
@@ -149,6 +155,10 @@ describe('sendPipe：单工具投信管道', () => {
     await waitFor(() => frontReplies.length === 1);
     expect(frontReplies[0]!.summary).toBe('tc_1|北京晴。我再查上海。');
     expect(ctx.brain.pipesOf(task.id).map((p) => p.toolCallId)).toEqual(['tc_2']);
+    const pending = ctx.brain.snapshot(task.id)?.pendingSends;
+    expect(ctx.brain.sendPipe(task.id, 'tc_1', '重传已回复调用')).toEqual({ sent: true });
+    expect(ctx.brain.snapshot(task.id)?.pendingSends).toBe(pending);
+    expect(ctx.brain.pipesOf(task.id).map((p) => p.toolCallId)).toEqual(['tc_2']);
     await waitFor(() => llm.pending === 1);
     llm.release(finalRound('上海多云。'));
     await waitFor(() => ctx.brain.observe(task.id)?.status === 'done');
@@ -157,6 +167,7 @@ describe('sendPipe：单工具投信管道', () => {
 
   it('管道上限：超出时最旧管道以【忽略】ACK 即时闭合', async () => {
     const llm = new SteppedLlm();
+    const ctx = await createCtx(llm);
     const frontReplies: BusMessage[] = [];
     ctx.bus.subscribe(BUS_TOPIC_TASK_FRONT_REPLY, (m) => frontReplies.push(m), { subscriber: 'test:cap' });
     const task = ctx.brain.delegate('q1', 'default', 'sess_c', 'tc_1');
@@ -200,6 +211,8 @@ describe('scratchpad 会话便签', () => {
   });
 });
 
+describe('遗留 delegationControlEnabled 不再生效', () => {
+  it('无论旧配置如何，始终过滤控制工具', async () => {
     const llm = new SteppedLlm();
     const ctx = await createCtx(llm, { withO5: true });
     const tools: ToolDefinition[] = ['show_card', 'delegate_task', 'delegation_control'].map((name) => ({
@@ -210,6 +223,7 @@ describe('scratchpad 会话便签', () => {
       ctx.o5.buildInit({ taskPrompt: 'x', tools }).system.tools.map((tool) => tool.function.name);
     expect(names()).toEqual(['show_card', 'delegate_task']);
     ctx.configCenter.set('o5-adapter', 'delegationControlEnabled', true);
+    expect(names()).toEqual(['show_card', 'delegate_task']);
     ctx.configCenter.set('o5-adapter', 'delegateTaskEnabled', false);
     expect(names()).toEqual(['show_card']); // 委派关 → 控制面随之剔除
   });

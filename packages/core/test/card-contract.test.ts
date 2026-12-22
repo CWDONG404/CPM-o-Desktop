@@ -2,10 +2,12 @@
  * 展示卡片链路单测：协议层归一化（coerceCard）+ 后台搜索工具产卡。
  *
  * 覆盖：
+ * - show_card v2 十条官方示例全部通过；旧类型与非法严格结构全部拒绝；
  * - web_search 命中足够多结果 → list 卡随 tool_result 下发；不足下限 / 开关关 → 不产卡（口播原样保留）。
  */
 import { describe, expect, it } from 'vitest';
 import { CARD_TYPES, coerceCard, coerceShowCardArguments } from '@cpmo/protocol';
+import examplesDocument from '../../protocol/test-fixtures/show-card-v2-examples.json';
 import { createWebSearchTool } from '../src/plugins/brain/center-tools';
 import { WebSearchChain, type WebSearchResult } from '../src/plugins/brain/web-search';
 import type { BrainToolContext } from '../src/plugins/brain/tools';
@@ -40,19 +42,54 @@ function results(count: number): WebSearchResult[] {
 }
 
 describe('coerceCard（协议层归一化）', () => {
+  it('附件中的十条 v2 示例全部通过，覆盖六种 type', () => {
+    expect(examplesDocument.examples).toHaveLength(10);
+    const seen = new Set<string>();
+    for (const example of examplesDocument.examples) {
+      const card = coerceCard(example.card);
+      expect(card, `卡型 ${example.card.type} 应通过`).not.toBeNull();
+      seen.add(example.card.type);
     }
+    expect([...seen].sort()).toEqual([...CARD_TYPES].sort());
   });
 
+  it('旧 type / 非对象 / null / 数组一律回 null（不抛错）', () => {
+    for (const type of ['hint', 'emoji', 'animation', 'stat', 'choice', 'custom', 'chart']) {
+      expect(coerceCard({ type }), `旧卡型 ${type} 应拒绝`).toBeNull();
+    }
     expect(coerceCard('hint')).toBeNull();
     expect(coerceCard(null)).toBeNull();
     expect(coerceCard(undefined)).toBeNull();
     expect(coerceCard(42)).toBeNull();
   });
 
+  it('缺显式 null、空集合、额外字段和非法枚举均拒绝', () => {
+    expect(coerceCard({ type: 'text', title: 'x', lines: ['y'], emoji: null })).toBeNull();
+    expect(coerceCard({ type: 'text', title: 'x', lines: [], emoji: null, tone: null })).toBeNull();
+    expect(coerceCard({ type: 'text', title: 'x', lines: ['y'], emoji: null, tone: null, extra: true })).toBeNull();
+    expect(
+      coerceCard({
+        type: 'weather', city: '北京', condition: 'hot', desc: '热', temp: 30, unit: '℃',
+        humidity: null, wind: null, high: null, low: null,
+      }),
+    ).toBeNull();
   });
 
+  it('feedback 必须恰好选择 emoji 或 animation', () => {
+    expect(coerceCard({ type: 'feedback', caption: 'x', emoji: null, animation: null })).toBeNull();
+    expect(coerceCard({ type: 'feedback', caption: 'x', emoji: '🎉', animation: 'success' })).toBeNull();
   });
+
+  it('地图坐标、markers 和 route.path 做运行时防御', () => {
+    const sample = structuredClone(examplesDocument.examples.find((item) => item.card.type === 'map')!.card);
+    expect(coerceCard({ ...sample, markers: [] })).toBeNull();
+    expect(coerceCard({ ...sample, markers: [{ ...sample.markers![0], latitude: 91 }] })).toBeNull();
+    expect(coerceCard({ ...sample, routes: [{ mode: 'walking', distanceMeters: 1, durationSeconds: 1, path: [] }] })).toBeNull();
+  });
+});
+
 describe('coerceShowCardArguments（顶层 function 参数：card / tool_call_id 互斥两通路）', () => {
+  const card = examplesDocument.examples[0]!.card;
 
   it('自产六型卡片：{ card }（tool_call_id 缺省或 null）→ { kind:"card" }', () => {
     expect(coerceShowCardArguments({ card })).toEqual({ kind: 'card', card });
@@ -87,6 +124,10 @@ describe('web_search 产卡（工具结果直出）', () => {
     const out = await tool.execute({ query: '杭州天气' }, CONTEXT);
     expect(out.card).toBeDefined();
     expect(out.card?.type).toBe('list');
+    if (out.card?.type !== 'list') throw new Error('expected list card');
+    expect(out.card.rows).toHaveLength(5);
+    expect(out.card.rows.every((row) => row.selected === null)).toBe(true);
+    expect(out.card.title).toContain('杭州天气');
     // 口播照常给全，卡片只是附带（不替代文本）
     expect(out.spoken).toContain('搜到 8 条');
   });

@@ -48,6 +48,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cpm-typing-caret,
+  .cpm-card-feedback-animation i,
   .cpm-card-feedback-success,
   .cpm-process-dot-live {
     animation: none;
@@ -109,6 +111,89 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .cpm-process-body {
     animation: none;
+  }
+}
+
+.cpm-card-feedback-animation {
+  display: inline-flex;
+  width: 48px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+}
+
+.cpm-card-feedback-animation i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #507d71;
+  animation: cpm-card-pulse 1.2s ease-in-out infinite;
+}
+
+.cpm-card-feedback-animation i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.cpm-card-feedback-animation i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.cpm-card-feedback-wave i {
+  width: 6px;
+  height: 28px;
+  border-radius: 3px;
+}
+
+.cpm-card-feedback-spinner i:not(:first-child),
+.cpm-card-feedback-thinking i:not(:first-child) {
+  display: none;
+}
+
+.cpm-card-feedback-spinner i:first-child,
+.cpm-card-feedback-thinking i:first-child {
+  width: 28px;
+  height: 28px;
+  border: 3px solid rgb(80 125 113 / 20%);
+  border-top-color: #507d71;
+  background: transparent;
+  animation: cpm-card-spin 0.85s linear infinite;
+}
+
+.cpm-card-feedback-success {
+  color: #31845f;
+  font-size: 32px;
+  animation: cpm-card-success 0.45s ease-out both;
+}
+
+@keyframes cpm-card-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes cpm-card-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cpm-card-success {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 

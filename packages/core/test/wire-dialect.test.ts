@@ -64,6 +64,7 @@ describe('createWireCodec / SemanticV3Codec', () => {
           { kind: 'text', text: '你是一个语音助手。' },
           { kind: 'audio', audio: { source: 'path', file_path: '/ref.wav' } },
         ],
+        tools: [{ type: 'function', function: { name: 'lookup', strict: true, parameters: { type: 'object' } } }],
       },
     };
     // 帧形状快照：docs/fc-duplex/semantic-realtime-api-v3.md 顶部示例同形
@@ -79,6 +80,7 @@ describe('createWireCodec / SemanticV3Codec', () => {
             { kind: 'text', text: '你是一个语音助手。' },
             { kind: 'audio', audio: { source: 'path', file_path: '/ref.wav' } },
           ],
+          tools: [{ type: 'function', function: { name: 'lookup', strict: true, parameters: { type: 'object' } } }],
         },
       },
     });

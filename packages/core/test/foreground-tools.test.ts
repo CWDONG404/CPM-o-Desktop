@@ -18,6 +18,26 @@ function functionOf(name: string) {
   return FOREGROUND_TOOLS.find((tool) => tool.function.name === name);
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('expected object');
+  return value as Record<string, unknown>;
+}
+
+function assertStrictObjects(value: unknown): void {
+  if (Array.isArray(value)) {
+    value.forEach(assertStrictObjects);
+    return;
+  }
+  if (typeof value !== 'object' || value === null) return;
+  const node = value as Record<string, unknown>;
+  if (node.type === 'object') {
+    expect(node.additionalProperties).toBe(false);
+    const properties = asRecord(node.properties);
+    expect(new Set(node.required as string[])).toEqual(new Set(Object.keys(properties)));
+  }
+  Object.values(node).forEach(assertStrictObjects);
+}
+
 describe('foreground tool definitions', () => {
   it('retrieve_memory accepts only query and has an independent enabled-by-default switch', () => {
     const definition = functionOf('retrieve_memory')!;
@@ -106,10 +126,12 @@ describe('foreground tool definitions', () => {
 
     expect(functionOf('delegate_task')).toBeDefined();
     expect(functionOf('show_card')).toBeDefined();
+    expect(functionOf('delegation_control')).toBeUndefined();
     expect(functionOf('query_task_progress')).toBeUndefined();
   });
 
   it('delegate_task：2026-10-16 起只有 message 一个入参（发起/追加/换题/取消/催进度都走 message）', () => {
+    const tool = functionOf('delegate_task');
     const props = (tool!.function.parameters as { properties: Record<string, unknown> }).properties;
     // 查进度也发带 message 的委派，不再有 task_id / after 入参（旧查询形态在桥里兼容处理）
     expect(Object.keys(props)).toEqual(['message']);
@@ -117,14 +139,31 @@ describe('foreground tool definitions', () => {
     expect(tool!.function.description).toContain('交给后台');
     expect(tool!.function.strict).toBeNull();
   });
+
   it('show_card 默认：一入参（card），六个 anyOf 分支，strict；contentBlockEnabled 打开时顶层多 tool_call_id', () => {
+    const tool = functionOf('show_card');
+    expect(tool?.function.strict).toBe(true);
+    const parameters = asRecord(tool?.function.parameters);
     // 2026-10-16 起：默认只有 card 一个入参，不含 tool_call_id（contentBlockEnabled 打开才换成 SHOW_CARD_CONTENT_BLOCK_TOOL_DEFINITION）
     expect(parameters.required).toEqual(['card']);
     expect(Object.keys(asRecord(parameters.properties))).toEqual(['card']);
+    expect(JSON.stringify(parameters)).not.toContain('card_ref');
+
     // card union 六型（无 null 分支）
+    const card = asRecord(asRecord(parameters.properties).card);
+    const branches = card.anyOf as Array<Record<string, unknown>>;
     const objectBranches = branches.filter((branch) => branch.type === 'object');
     expect(objectBranches).toHaveLength(6);
     expect(objectBranches.map((branch) => asRecord(asRecord(branch.properties).type).const)).toEqual([
+      'text',
+      'feedback',
+      'list',
+      'score',
+      'weather',
+      'map',
+    ]);
+    assertStrictObjects(parameters);
+  });
 });
 
 describe('filterForegroundTools（工具面钳制）', () => {

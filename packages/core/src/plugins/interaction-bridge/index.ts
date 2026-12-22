@@ -92,6 +92,7 @@ import {
   PROMPT_LANGUAGE_BASES,
   PROMPT_TEMPLATE_VARIABLES,
   SHOW_CARD_CONTENT_BLOCK_TOOL_DEFINITION,
+  SHOW_CARD_TOOL_DEFINITION,
   customPromptLanguageTagIssue,
   listPromptLanguages,
   resolvePromptLanguage,
@@ -99,6 +100,7 @@ import {
   type PromptLanguageBase,
   type PromptLanguageInfo,
   coerceCard,
+  coerceShowCardArguments,
   formatUtcOffset,
   type ContentBlockRecord,
   promptTemplateValues,
@@ -834,6 +836,8 @@ export function buildForegroundTaskPrompt(
     },
     maxChars,
   );
+}
+
 /** 按 Unicode 字符截断，避免把 emoji/代理对切成半个字符。 */
 export function truncateCharacters(text: string, maxChars: number): string {
   const characters = Array.from(text);
@@ -998,6 +1002,9 @@ export const interactionConfigSpec = defineConfigSpec({
     playbackPrerollEnabled: z.boolean(),
     /** 开播缓冲时长（ms）：只在 playbackPrerollEnabled 开着时生效。 */
     playbackPrerollMs: z.number().int().min(PLAYBACK_PREROLL_MIN_MS).max(PLAYBACK_PREROLL_MAX_MS),
+    amapJsApiKey: z.string(),
+    amapJsSecurityCode: z.string(),
+    amapJsServiceHost: z.string(),
     /** 高德 Web 服务 API Key（服务端 REST，与 JS Key 不同）：map_search 前台工具查 POI 用。 */
     amapWebApiKey: z.string(),
     frontendTextMaxChars: z.number().int().min(1).max(4_000),
@@ -1116,6 +1123,9 @@ export const interactionConfigSpec = defineConfigSpec({
     speakNudgeMaxAttempts: 0,
     playbackPrerollEnabled: true,
     playbackPrerollMs: DEFAULT_PLAYBACK_PREROLL_MS,
+    amapJsApiKey: '',
+    amapJsSecurityCode: '',
+    amapJsServiceHost: '',
     amapWebApiKey: '',
     frontendTextMaxChars: DEFAULT_FRONTEND_TEXT_MAX_CHARS,
     contextMaxChars: TASK_PROMPT_CONTEXT_MAX_CHARS,
@@ -1328,9 +1338,23 @@ export const interactionConfigSpec = defineConfigSpec({
         '只在「播放前先缓冲」打开时生效；改动从下一次开始会话起生效（正在进行的会话不变）。',
       tier: 'common',
     },
+    amapJsApiKey: {
+      label: '高德地图 JS API Key',
+      help: '地图卡片的高德底图客户端 Key；需同时配置安全代理地址或安全密钥，否则自动使用 OSM。',
+      tier: 'advanced',
+    },
+    amapJsSecurityCode: {
+      label: '高德地图安全密钥',
+      help: '仅用于客户端 JS API；正式环境优先使用安全代理地址。留空时可由安全代理提供保护。',
+      tier: 'advanced',
+    },
+    amapJsServiceHost: {
+      label: '高德地图安全代理',
       help:
         '高德 JS API 安全代理地址；配置后优先于安全密钥。' +
         '这里若填的是自建网关的高德服务地址（路径以 /services/amap 结尾），它同时用作 map_search 的 REST 请求地址（走 Bearer 鉴权）。',
+      tier: 'advanced',
+    },
     amapWebApiKey: {
       label: '高德 Web 服务 API Key',
       help:
@@ -1506,7 +1530,10 @@ export interface InteractionBridgeConfig {
  */
 export function parseDelegateArgs(argsRaw: string): { message: string; taskId?: string; after?: number; query?: boolean; agent?: string } {
   try {
+    const parsed: unknown = JSON.parse(argsRaw);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { message: '' };
+    const args = parsed as Record<string, unknown>;
+    const message = typeof args.message === 'string' ? args.message.trim() : '';
     const legacy = typeof args.request === 'string' ? args.request.trim() : '';
     const taskId = typeof args.task_id === 'string' && args.task_id.trim() !== '' ? args.task_id.trim() : undefined;
     const after = typeof args.after === 'number' && Number.isFinite(args.after) ? args.after : undefined;
@@ -4314,6 +4341,8 @@ class CoreInteractionDuplex implements InteractionDuplex {
           { name, refId: toolCallId },
         );
         this.emitDelegationAction({ toolCallId, action: 'rejected', detail: 'empty', ts: Date.now() });
+        return;
+      }
       // 原话按专有名词纠错表改一遍（cloud code → Claude Code …）：改前原话附进上下文，台账照存原始参数
       const delegated = correctDelegationText(this.delegationInput(message), {
         config: ctx.configCenter,
@@ -4431,9 +4460,13 @@ class CoreInteractionDuplex implements InteractionDuplex {
     } else if (name === 'show_card') {
       // v2 两条互斥通路：{ card }=自产六型卡片（原路一字不动）；{ tool_call_id }=展示后台
       // 已备好的内容卡片（大段代码/改动/长文，2026-09-16 起并入 show_card，取代 show_content_block）。
+      let rawArgs: unknown;
       try {
+        rawArgs = argsRaw.trim() === '' ? null : JSON.parse(argsRaw);
       } catch {
+        rawArgs = null;
       }
+      const args = coerceShowCardArguments(rawArgs);
       if (args === null) {
         this.backfill(toolCallId, JSON.stringify({ status: 'rejected', reason: 'invalid_card' }), startedAt, 'done', {
           name,
@@ -6541,6 +6574,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
       }
       this.noteBackfillDropped(toolCallId, metric.name, kind, claim.reason);
       return false;
+    }
     // 防御：会话已收尾却仍有调用在台账里开着（stop() 的 closePipesOnSessionEnd 已把开放调用全部闭合为
     // session_gone，「让后台做完」的调用走上面的补记分支，正常走不到这里）——绝不再推 O5（旧连接已关，
     // 共享的 o5 适配器此时可能已归下一个会话），只落这一条终态日志；没有回填也就不记回填时延与回合 span。

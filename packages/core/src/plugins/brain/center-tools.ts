@@ -57,6 +57,7 @@ function webSearchCard(query: string, results: WebSearchResult[]): BrainToolResu
       title: item.title,
       subtitle: item.content.slice(0, 90),
       trailing: item.url,
+      selected: null,
     })),
   } as BrainToolResult['card'];
 }

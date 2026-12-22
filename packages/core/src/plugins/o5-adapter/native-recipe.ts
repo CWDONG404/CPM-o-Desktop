@@ -148,6 +148,7 @@ export function inferDelegationDistribution(toolNames: readonly string[]): {
       distribution: 'delegate_only',
       hint:
         '部署工具面只有 delegate_task，但仅凭工具名无法确定执行语义：CPM-o Desktop 固定使用 message 单工具投信，' +
+        '同一会话的后续请求进入当前后台任务；请核对 checkpoint 是否支持该协议。',
     };
   }
   return { distribution: 'no_delegation', hint: '工具面无委派工具——该部署不是委派型 checkpoint，delegate_task 大概率不会被调用' };

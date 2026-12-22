@@ -447,6 +447,7 @@ export interface DelegateTask {
   /** coding 前台界面直接发的任务带的界面语言（语音委派看 runtimeContext.locale；只有 coding agent 执行器读它；不落库）。 */
   language?: PromptLanguageBase;
   /**
+   * 前台未闭合管道：本任务挂着的全部前台 delegate_task 调用（含首个）。
    * 每个 tool_call_id 都必须在收尾时被恰好闭合一次（结论 / 【忽略】ACK / 取消文案）。
    */
   pipes?: BrainFrontPipe[];
@@ -619,6 +620,7 @@ const TASK_MESSAGE_CONTENT_MAX_CHARS = 2_000;
 /** 中间消息 bus summary 截断（总线红点纪律：一句话）。 */
 const TASK_MESSAGE_SUMMARY_CHARS = 60;
 
+/** 管理接口控制参数；task_id 可省略为当前会话最新活跃任务。 */
 const delegationControlArgsSchema = z.object({
   action: z.enum(['status', 'messages', 'send', 'cancel']),
   task_id: z.string().min(1).optional(),
@@ -668,6 +670,7 @@ const PROGRESS_PHASE_WORDS: Record<BrainTaskProgress['phase'], string> = {
   cancelled: '已取消',
 };
 
+/** 管理控制及只读进度查询的同步处理结果。 */
 export type DelegationControlResult =
   | { ok: true; action: 'status'; task: BrainTaskSnapshot }
   | { ok: true; action: 'messages'; taskId: string; messages: BrainTaskMessage[]; next: number }
@@ -2365,6 +2368,7 @@ export class BrainCenter extends ConfigurablePlugin<typeof brainConfigSpec.schem
   }
 
   /**
+   * 单工具投信管道：活任务期间前台再次 delegate_task → 不开新任务，
    * 消息进 mailbox（下一轮 ReAct 前以【追加指令 tool_call_id=…】注入）+ 新 tool_call_id
    * 登记为未闭合管道（收尾时按路由回填或以【忽略】闭合）。
    * 拒收（sent:false）时调用方应回落为开新任务——绝不让一个前台调用悬空。
@@ -2384,6 +2388,12 @@ export class BrainCenter extends ConfigurablePlugin<typeof brainConfigSpec.schem
     const task = this.tasks.get(taskId);
     if (!task) return { sent: false, code: 'not_found', reason: `找不到后台任务 ${taskId}` };
     if (task.parentTaskId !== undefined) return { sent: false, code: 'terminal', reason: SUBTASK_NO_PIPE_NOTICE };
+    // 已回复或被上限淘汰的调用也不能再次投信；同一会话的 id 始终归属首次任务。
+    const owner = this.tasksByToolCall.get(BrainCenter.toolCallKey(task.sessionId, toolCallId));
+    if (owner !== undefined) {
+      return owner === taskId ? { sent: true } : { sent: false, code: 'terminal', reason: '该调用已归属其他任务' };
+    }
+    if (message.trim() === '') return { sent: false, code: 'empty', reason: '需要非空 message' };
     const outcome = this.send(taskId, `${message}（tool_call_id=${toolCallId}）`);
     if (!outcome.sent) return outcome;
     this.registerPipe(task, toolCallId, message, true);
@@ -2878,6 +2888,7 @@ export class BrainCenter extends ConfigurablePlugin<typeof brainConfigSpec.schem
   }
 
   /**
+   * 管理接口控制能力的同步实现（不再作为独立工具暴露给前台模型）：
    * 只操作内存注册表，**不进工具执行队列**，调用方立即回填 tool_result；
    * 前端/管理面控制入口共享同一实现（双入口一个 apply）。
    * task_id 省略时解析为最新活跃任务（sessionId 给定则会话内解析）。

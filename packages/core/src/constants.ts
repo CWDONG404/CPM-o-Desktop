@@ -442,6 +442,7 @@ export const BRAIN_MAX_SUBTASKS = 3;
 /** 子任务结果回给父任务的上限（UTF-8 字节；后台内部，不回填前台）。 */
 export const BRAIN_SUBTASK_RESULT_MAX_BYTES = 8_192;
 
+// ─── brain 单工具投信管道（前台委派固定协议） ───
 
 /** 单任务最多同时挂起的前台管道数（超出最旧的先以【忽略】闭合，防 O5 侧调用堆积）。 */
 export const BRAIN_PIPE_MAX_PER_TASK = 4;

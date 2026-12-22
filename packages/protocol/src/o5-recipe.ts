@@ -25,10 +25,13 @@ export interface O5NativeRecipe {
   toolNames: string[];
   /**
    * 由工具面推断的委派训练分布（红线 §14.10：运行时语义必须匹配 checkpoint 训练分布）：
+   * - control_send：工具面含 delegation_control，提示与当前单工具投信协议的兼容风险；
+   * - delegate_only：只有 delegate_task 类工具，仍需核对是否支持 message + 同会话追加语义；
    * - no_delegation：工具面无委派工具（该部署不是委派型 checkpoint）；
    * - unknown：未报工具面。
    */
   delegationDistribution: 'control_send' | 'delegate_only' | 'no_delegation' | 'unknown';
+  /** 对推断结果的一句话兼容性说明（展示用，不自动写配置）。 */
   delegationHint: string;
 }
 

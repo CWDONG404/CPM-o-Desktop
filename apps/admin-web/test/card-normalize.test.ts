@@ -8,12 +8,28 @@ import { describe, expect, it } from 'vitest';
 import type { BrainTaskMessage, DelegationCardMessage, DelegationUpdateMessage } from '@cpmo/protocol';
 import { CARD_TYPES, normalizeCard } from '../src/store/cards';
 import { buildActivityFeed, type ActivityBackstage, type ActivityCard } from '../src/store/activity';
+import examplesDocument from '../../../packages/protocol/test-fixtures/show-card-v2-examples.json';
 
+const LIST_CARD = {
+  type: 'list',
+  title: '搜索结果',
+  rows: [{ title: '第一条', subtitle: null, trailing: 'https://a', selected: null }],
+};
 
 describe('normalizeCard（与协议层 coerceCard 同口径）', () => {
+  it('附件中的十条 v2 示例全部通过', () => {
+    const seen = new Set<string>();
+    for (const example of examplesDocument.examples) {
+      expect(normalizeCard(example.card), `卡型 ${example.card.type} 应通过`).not.toBeNull();
+      seen.add(example.card.type);
     }
+    expect([...seen].sort()).toEqual([...CARD_TYPES].sort());
   });
 
+  it('旧 type / 非对象 / 数组一律回 null（坏卡片不进渲染）', () => {
+    for (const type of ['hint', 'emoji', 'animation', 'stat', 'choice', 'custom', 'chart']) {
+      expect(normalizeCard({ type }), `旧卡型 ${type} 应拒绝`).toBeNull();
+    }
     expect(normalizeCard({})).toBeNull();
     expect(normalizeCard('list')).toBeNull();
     expect(normalizeCard(null)).toBeNull();
@@ -21,6 +37,12 @@ describe('normalizeCard（与协议层 coerceCard 同口径）', () => {
     expect(normalizeCard([LIST_CARD])).toBeNull();
   });
 
+  it('缺显式 null、空集合、额外字段和 feedback 非互斥值回 null', () => {
+    expect(normalizeCard({ type: 'text', title: 'x', lines: ['y'], emoji: null })).toBeNull();
+    expect(normalizeCard({ type: 'text', title: 'x', lines: [], emoji: null, tone: null })).toBeNull();
+    expect(normalizeCard({ type: 'text', title: 'x', lines: ['y'], emoji: null, tone: null, extra: true })).toBeNull();
+    expect(normalizeCard({ type: 'feedback', caption: 'x', emoji: null, animation: null })).toBeNull();
+    expect(normalizeCard({ type: 'feedback', caption: 'x', emoji: '🎉', animation: 'success' })).toBeNull();
   });
 });
 

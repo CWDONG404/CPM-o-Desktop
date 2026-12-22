@@ -39,6 +39,7 @@ export * from './o5-doc';
 export * from './o5-recipe';
 export * from './session-push';
 export * from './card';
+export * from './show-card-tool';
 export * from './content-block';
 export * from './show-content-block-tool';
 export * from './canvas';

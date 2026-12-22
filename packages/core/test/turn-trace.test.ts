@@ -279,6 +279,7 @@ describe('turn-trace bridge 集成（tool_call → 委派 → 回填 → spoken 
       type: 'response.tool_call.done',
       tool_call_id: 'tc-1',
       name: 'show_card',
+      args_raw: JSON.stringify({ card: { type: 'text', title: '状态', lines: ['处理中'], emoji: null, tone: null } }),
     });
     expect(ctx.turnTrace.list()[0]?.status).toBe('running');
     duplex.handleClientMessage({ type: 'control', action: 'interrupt' });
@@ -288,6 +289,7 @@ describe('turn-trace bridge 集成（tool_call → 委派 → 回填 → spoken 
       type: 'response.tool_call.done',
       tool_call_id: 'tc-2',
       name: 'show_card',
+      args_raw: JSON.stringify({ card: { type: 'text', title: '状态', lines: ['继续处理'], emoji: null, tone: null } }),
     });
     expect(ctx.turnTrace.list()[0]?.status).toBe('running');
     duplex.stop();
