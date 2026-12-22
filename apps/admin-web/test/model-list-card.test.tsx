@@ -208,6 +208,7 @@ describe('服务商标记与地址摘要', () => {
     expect(entryWhere({ ...o5, dialect: undefined })).toBe('wss://h:1/v1/realtime · semantic-v5');
     expect(entryWhere({ ...o5, dialect: 'semantic-v4' })).toBe('wss://h:1/v1/realtime · semantic-v5');
     expect(entryWhere({ ...o5, provider: 'gpt-live', backendWsUrl: 'wss://gw.example/v1/live/sessions', voice: 'cedar' })).toBe('gw.example · gpt-live-1 · cedar');
+    expect(entryWhere({ ...o5, provider: 'moss-live', backendWsUrl: 'wss://ruiyumaas.com/v1/realtime' })).toBe('ruiyumaas.com');
     expect(entryWhere(brain(1))).toBe('m-1 · api.deepseek.com');
   });
 });

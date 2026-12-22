@@ -72,6 +72,8 @@ export async function fetchContextLimits(options: {
   tlsInsecureSkipVerify: boolean;
 }, get: RecipeHttpGet = boundedGet): Promise<ContextLimits> {
   try {
+    // 非 O5 部署（GPT-Live / 第三方实时语音 provider）没有 /info：不探
+    if (['gpt-live', 'gemini-live', 'qwen-omni-realtime'].includes(options.dialect)) return {};
     const base = deriveDefaultsBaseUrl(options.backendWsUrl);
     const url = `${base}${['semantic-v4', 'semantic-v5'].includes(options.dialect) ? V4_INFO_PATH : '/info'}`;
     const response = await get(url, { headers: options.headers, tlsInsecureSkipVerify: options.tlsInsecureSkipVerify,

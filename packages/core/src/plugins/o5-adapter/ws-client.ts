@@ -108,6 +108,7 @@ export class O5WsClient {
   private readonly diagnosticHandlers: DiagnosticHandler[] = [];
   private readonly usageHandlers: UsageHandler[] = [];
   /** 实时音频块缓冲（已编码的 wire 文本 + 时长）：连接 / created 门控期间到达的块，就绪后保序冲刷。 */
+  private readonly audioOutbox: Array<{ frames: unknown[]; durationMs: number }> = [];
   private audioOutboxMs = 0;
   private readonly onAudioChunkDropped: ((durationMs: number) => void) | undefined;
   private readonly closeHandshakeTimeoutMs: number;
@@ -364,6 +365,9 @@ export class O5WsClient {
       }
     }
     if (this.canSendAudioNow()) {
+      for (const chunk of this.audioOutbox.splice(0)) {
+        for (const frame of chunk.frames) this.writeFrame(ws, frame);
+      }
       this.audioOutboxMs = 0;
     }
   }
@@ -374,13 +378,22 @@ export class O5WsClient {
   }
 
   /**
+   * 实时音频块（16k PCM16，浏览器块原样）：codec 编码成一帧或一组帧（moss-live 会一拆多，返回 Uint8Array[]），
+   * 就绪即发，否则进音频缓冲（上限 = outboxMaxInputUnits 秒，超出丢最旧并回调）。
+   * 不经 onOutbound / wire 台账——每秒 8 帧，台账里有 unit 级的 input.append 留痕。
    */
   sendAudioChunk(pcm16: Uint8Array): void {
     if (this.closed || this.codec.encodeAudioChunk === undefined) return;
+    const encoded = this.codec.encodeAudioChunk(pcm16);
+    if (encoded === null || encoded === undefined) return;
+    const frames = Array.isArray(encoded) ? encoded : [encoded];
+    if (frames.length === 0) return;
     if (this.ws && this.canSendAudioNow()) {
+      for (const frame of frames) this.writeFrame(this.ws, frame);
       return;
     }
     const durationMs = pcm16.length / PCM16_16K_BYTES_PER_MS;
+    this.audioOutbox.push({ frames, durationMs });
     this.audioOutboxMs += durationMs;
     const capMs = this.outboxMaxInputUnits * 1000;
     while (this.audioOutboxMs > capMs && this.audioOutbox.length > 1) {

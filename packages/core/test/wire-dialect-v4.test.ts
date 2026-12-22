@@ -261,6 +261,7 @@ describe('semantic-v4 方言表', () => {
     expect(DIALECT_CAPABILITIES['semantic-v4']).toEqual(DIALECT_CAPABILITIES['semantic-v3']);
     expect(DIALECT_CAPABILITIES['semantic-v4'].video).toBe(true);
     expect(DIALECTS_WITH_QUEUE_GATE).toContain('semantic-v4');
+    expect(DIALECTS_WITH_STANDALONE).toEqual(['semantic-v4', 'semantic-v5', 'gpt-live', 'gemini-live', 'qwen-omni-realtime']);
     expect(DIALECTS_STANDALONE_NEEDS_FC).toEqual(['semantic-v4', 'semantic-v5']);
     expect(DIALECTS_WITHOUT_ACK).not.toContain('semantic-v4');
     expect(DIALECTS_HOLD_INPUT_UNTIL_CREATED).not.toContain('semantic-v4');

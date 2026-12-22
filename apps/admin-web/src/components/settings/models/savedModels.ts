@@ -67,6 +67,25 @@ export type ModelRole = 'voice' | 'brain';
  * semantic-v4 = MiniCPM-o 5.5 Realtime API v4（`/e/<端点>/v1/realtime` 部署，init 音频以 base64 WAV 上传；规范），
  * 与 semantic-v3 / realtime-plain 同属 MiniCPM-o 5.5；默认仍是 semantic-v3。
  */
+export type VoiceDialect =
+  | 'semantic-v3'
+  | 'semantic-v4'
+  | 'semantic-v5'
+  | 'realtime-plain'
+  | 'gpt-live'
+  | 'moss-live'
+  | 'gemini-live'
+  | 'qwen-omni-realtime';
+export const VOICE_DIALECTS: readonly VoiceDialect[] = [
+  'semantic-v3',
+  'semantic-v4',
+  'semantic-v5',
+  'realtime-plain',
+  'gpt-live',
+  'moss-live',
+  'gemini-live',
+  'qwen-omni-realtime',
+];
 
 /** o5-adapter.decodingPolicy 的词表（与 core O5_DECODING_POLICIES、protocol SAVED_VOICE_DECODING_POLICIES 同词表；只有 semantic-v4 读）。 */
 export type DecodingPolicy = 'constrained_decoding' | 'raise_protocol_error';

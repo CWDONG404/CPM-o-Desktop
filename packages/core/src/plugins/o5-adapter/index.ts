@@ -80,6 +80,7 @@ import { UnitFramer, type MediaMode, type UnitFragment } from './unit-framer';
 import {
   createWireCodec,
   dialectCapabilities,
+  isThirdPartyRealtimeDialect,
   DIALECTS_HOLD_INPUT_UNTIL_CREATED,
   DIALECTS_STANDALONE_NEEDS_FC,
   DIALECTS_WITH_QUEUE_GATE,
@@ -94,6 +95,12 @@ import {
   type WireUsageSnapshot,
 } from './wire-dialect';
 import { GPT_LIVE_DEFAULT_MODEL, GPT_LIVE_DEFAULT_VOICE, GPT_LIVE_DIALECT } from './wire-dialect-gpt-live';
+import { MOSS_DEFAULT_MODEL, MOSS_LIVE_DIALECT } from './moss-live';
+import {
+  QWEN_OMNI_DEFAULT_MODEL,
+  QWEN_OMNI_REALTIME_DIALECT,
+} from './wire-dialect-qwen-omni-realtime';
+import { GEMINI_LIVE_DIALECT } from './wire-dialect-gemini-live';
 import { O5WsClient } from './ws-client';
 import { LocalContextEstimator, type ContextUsage } from './context-estimator';
 import { fetchContextLimits, type ContextLimits } from './context-limits';
@@ -112,6 +119,8 @@ export * from './ws-client';
 export * from './wire-dialect';
 export * from './wire-dialect-gpt-live';
 export * from './moss-live';
+export * from './wire-dialect-qwen-omni-realtime';
+export * from './wire-dialect-gemini-live';
 
 declare module 'cordis' {
   interface Context {
@@ -218,17 +227,36 @@ export function withMossLiveQuery(url: string, model: string, user: string): str
   return parsed.toString().replace(/\+/g, '%20');
 }
 
+/**
+ * qwen-omni-realtime 连接 URL：模型走 `?model=`（URL 里已经写了 model= 时以地址为准，不覆盖）。
+ * providerModel 留空 = 默认（qwen3.8-omni-flash-realtime）。
+ */
+export function withRealtimeModelQuery(url: string, providerModel: string | undefined): string {
+  if (url === '') return url;
+  const parsed = new URL(url);
+  if (parsed.searchParams.has('model')) return url;
+  parsed.searchParams.set('model', providerModel?.trim() || QWEN_OMNI_DEFAULT_MODEL);
+  return parsed.toString();
+}
+
+/**
  * 按协议拼连接地址。moss-live 走 model/user；qwen-omni-realtime 走 model；
  * gemini-live 原样（模型在 setup 帧里）；其余（MiniCPM-o 5.5）协议仍按媒体模式补 mode。
+ */
 export function buildBackendUrl(options: {
   url: string;
   dialect: string;
   mediaMode: MediaMode;
   mossModel: string;
   mossUser: string;
+  providerModel?: string;
   refAudioLang?: 'zh' | 'en';
 }): string {
   if (options.dialect === 'moss-live') return withMossLiveQuery(options.url, options.mossModel, options.mossUser);
+  if (options.dialect === QWEN_OMNI_REALTIME_DIALECT) {
+    return withRealtimeModelQuery(options.url, options.providerModel);
+  }
+  if (options.dialect === GEMINI_LIVE_DIALECT) return options.url;
   const mediaUrl = withMediaModeUrl(options.url, options.mediaMode, options.dialect);
   if (options.dialect !== 'semantic-v5' || options.refAudioLang === undefined || mediaUrl === '') return mediaUrl;
   const parsed = new URL(mediaUrl);
@@ -314,12 +342,37 @@ export function checkVoiceEcho(
 /**
  * 鉴权 headers：token 优先配置中心 o5-adapter.backendToken，回退环境变量
  * O5_BACKEND_TOKEN（env 仅兜底）；有则带 Bearer。
+ * 第三方 provider（传 dialect）：token 再回退各家惯用环境变量（PROVIDER_TOKEN_ENV）；gemini-live 用 `x-goog-api-key` 头（不是 Bearer）。
  * 不传 dialect = MiniCPM-o 5.5 口径，与改动前逐字节一致。
  */
+export function buildAuthHeaders(env: NodeJS.ProcessEnv = process.env, configToken?: string, dialect?: string): Record<string, string> {
+  const token = resolveBackendToken(env, configToken, dialect);
+  if (token === '') return {};
+  if (dialect === GEMINI_LIVE_DIALECT) return { 'x-goog-api-key': token };
+  return { Authorization: `Bearer ${token}` };
 }
 
+/**
+ * 第三方 provider 的 Key 兜底环境变量（配置中心 backendToken 与 O5_BACKEND_TOKEN 都没有时才读）。
+ * Key 只在运行时从这里 / 配置中心读，绝不写进代码、配置样例或日志。
+ */
+export const PROVIDER_TOKEN_ENV: Readonly<Record<string, readonly string[]>> = {
+  [GEMINI_LIVE_DIALECT]: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
+  [QWEN_OMNI_REALTIME_DIALECT]: ['DASHSCOPE_API_KEY'],
+  [MOSS_LIVE_DIALECT]: ['MOSS_API_KEY'],
+};
+
+/** 后端鉴权 token：配置中心 o5-adapter.backendToken 优先，回退环境变量 O5_BACKEND_TOKEN（第三方 provider 再回退 PROVIDER_TOKEN_ENV）；都没有为空串。 */
+export function resolveBackendToken(env: NodeJS.ProcessEnv = process.env, configToken?: string, dialect?: string): string {
   const fromConfig = configToken?.trim();
   const token = fromConfig !== undefined && fromConfig !== '' ? fromConfig : env[ENV_O5_BACKEND_TOKEN];
+  const resolved = token?.trim() ?? '';
+  if (resolved !== '' || dialect === undefined) return resolved;
+  for (const name of PROVIDER_TOKEN_ENV[dialect] ?? []) {
+    const value = env[name]?.trim();
+    if (value !== undefined && value !== '') return value;
+  }
+  return '';
 }
 
 /**
@@ -386,6 +439,16 @@ export const o5ConfigSpec = defineConfigSpec({
     mossInstructions: z.string(),
     /** moss-live：视频 JPEG 的 tagged-v1 前缀，以及 video.state.source。 */
     mossVideoSource: z.enum(['camera', 'screen']),
+    /** 第三方 provider（gemini-live / qwen-omni-realtime）的模型名；'' = 各家默认。moss-live 模型用 mossModel。 */
+    providerModel: z.string().max(200),
+    /** 第三方 provider 的音色；'' = 各家默认。 */
+    providerVoice: z.string().max(100),
+    /** 第三方 provider：请求服务端输入转写（只落台账；委派原文由本机 ASR / 前台模型自己给）。 */
+    providerInputTranscription: z.boolean(),
+    /** 第三方 provider：服务端 VAD 静音收尾时长 ms；0 = 服务端默认。 */
+    providerVadSilenceMs: z.number().int().min(0).max(10_000),
+    /** gemini-live：工具声明成 NON_BLOCKING（委派等待期间模型照常接话）。 */
+    geminiNonBlockingTools: z.boolean(),
     tlsInsecureSkipVerify: z.boolean(),
     queueGate: z.boolean(),
     queueDoneTimeoutMs: z.number().int().positive(),
@@ -444,6 +507,11 @@ export const o5ConfigSpec = defineConfigSpec({
     mossPersonaName: '',
     mossInstructions: '',
     mossVideoSource: 'camera' as const,
+    providerModel: '',
+    providerVoice: '',
+    providerInputTranscription: false,
+    providerVadSilenceMs: 0,
+    geminiNonBlockingTools: true,
     tlsInsecureSkipVerify: false,
     queueGate: true,
     queueDoneTimeoutMs: 30_000,
@@ -617,6 +685,9 @@ export const o5ConfigSpec = defineConfigSpec({
         'semantic-v5：MiniCPM-o 最新实时端点，通过 ref_audio_lang 选择中文或英文音色，不上传本机参考音频（默认）；' +
         'realtime-plain：MiniCPM-o-Demo 的简单实时协议，不支持工具调用，音色由服务端决定；' +
         'gpt-live：OpenAI GPT-Live，模型与音色在「GPT-Live 模型 / 音色」里设；' +
+        'moss-live：MOSS-Live 实时语音（直连 ruiyu 官方接口，默认 wss://ruiyumaas.com/v1/realtime，上游 api.mosi.cn；前台模型自己调工具），模型与人设在「MOSS」各项里设；' +
+        'gemini-live / qwen-omni-realtime / moss-live：第三方前台模型（前台模型自己调工具），' +
+        'gemini / qwen 的模型与音色在「第三方前台模型」各项里设，Key 填「后端鉴权 Token」或设各自环境变量（MOSS 可设 MOSS_API_KEY）。变更下次连接生效。',
       tier: 'common',
     },
     liveModel: {
@@ -652,6 +723,36 @@ export const o5ConfigSpec = defineConfigSpec({
     mossInstructions: {
       label: 'MOSS 业务规则',
       help: 'session.update 的 instructions。只写业务规则，不改人设。留空不发。',
+      tier: 'advanced',
+    },
+    providerModel: {
+      label: '第三方前台模型：模型名',
+      help:
+        'gemini-live / qwen-omni-realtime 生效（moss-live 的模型请用「MOSS 模型 ID」）。留空用默认：gemini-live=models/gemini-4-live，' +
+        'qwen-omni-realtime=qwen3.8-omni-flash-realtime。qwen 的模型拼进地址 ?model=' +
+        '（地址里已写 model= 时以地址为准）；gemini 写进 setup.model。变更下次连接生效。',
+      tier: 'advanced',
+    },
+    providerVoice: {
+      label: '第三方前台模型：音色',
+      help: '留空用默认：gemini-live=Zephyr，qwen-omni-realtime=Tina。变更下次连接生效。',
+      tier: 'advanced',
+    },
+    providerInputTranscription: {
+      label: '第三方前台模型：服务端输入转写',
+      help: '让前台模型服务端回传用户语音字幕（只落台账；会多一路转写计费）。默认关。变更下次连接生效。',
+      tier: 'advanced',
+    },
+    providerVadSilenceMs: {
+      label: '第三方前台模型：VAD 静音收尾(ms)',
+      help: '服务端 VAD 判定用户说完的静音时长；0 = 服务端默认。变更下次连接生效。',
+      tier: 'advanced',
+    },
+    geminiNonBlockingTools: {
+      label: 'Gemini 工具非阻塞',
+      help:
+        'gemini-live 生效：工具声明成 NON_BLOCKING，委派后台等待期间模型照常接话，结论回来时等模型空闲再转述（「【忽略】」静默）。' +
+        '关掉 = 阻塞式（模型等回填才继续）。默认开。变更下次连接生效。',
       tier: 'advanced',
     },
     mossVideoSource: {
@@ -756,6 +857,9 @@ export const o5ConfigSpec = defineConfigSpec({
     // gpt-live：只握手、绝不发 session.start（网关一开 session 就预扣 60 秒费用）；Token 是必需项
     const gptLive = dialect === GPT_LIVE_DIALECT;
     const liveModel = String(config.liveModel ?? '').trim() || GPT_LIVE_DEFAULT_MODEL;
+    const token = resolveBackendToken(process.env, secretOf('backendToken', ENV_O5_BACKEND_TOKEN) ?? '',
+      isThirdPartyRealtimeDialect(dialect) ? dialect : undefined);
+    const thirdParty = isThirdPartyRealtimeDialect(dialect);
     // 配置面给的是 unknown：窄成 ref_audio_lang 的枚举（认不出就不带这个查询参数；semantic-v5 以外的协议 buildBackendUrl 本来也不读它）
     const refAudioLang = config.refAudioLang === 'zh' || config.refAudioLang === 'en' ? config.refAudioLang : undefined;
     const started = Date.now();
@@ -772,9 +876,17 @@ export const o5ConfigSpec = defineConfigSpec({
     if (gptLive && token === '') {
       return { ok: false, latencyMs: 0, detail: 'GPT-Live 需要 Token：先填写「后端鉴权 Token」（Bearer）再测试', checkedAt: started };
     }
+    if (thirdParty && token === '') {
+      const envNames = (PROVIDER_TOKEN_ENV[dialect] ?? []).join(' / ');
+      return { ok: false, latencyMs: 0, detail: `${dialect} 需要 API Key：填写「后端鉴权 Token」或设置环境变量 ${envNames}`, checkedAt: started };
+    }
     try {
       const { WebSocket } = await import('ws');
+      // 第三方 provider：只握手，不发 session.update / setup（不开会话、不计费）
+      const ws = new WebSocket(thirdParty
         ? buildBackendUrl({ url, dialect, mediaMode: 'audio', mossModel: '', mossUser: '', providerModel: String(config.providerModel ?? ''), refAudioLang })
+        : url, {
+        headers: buildAuthHeaders(process.env, token, thirdParty ? dialect : undefined),
         handshakeTimeout: O5_CHECK_TIMEOUT_MS,
         ...(config.tlsInsecureSkipVerify === true ? { rejectUnauthorized: false } : {}),
       });
@@ -795,6 +907,8 @@ export const o5ConfigSpec = defineConfigSpec({
         latencyMs: Date.now() - started,
         detail: gptLive
           ? `WS 握手成功：${url}（GPT-Live，模型 ${liveModel}）；未发 session.start，不开会话、不计费`
+          : thirdParty
+            ? `WS 握手成功：${url}（${dialect}）；未发会话配置，不开会话、不计费`
             : `WS 握手成功：${url}（协议 ${dialect}）；未发 init，不占用会话`,
         checkedAt: Date.now(),
       };
@@ -1057,6 +1171,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
       mediaMode,
       mossModel: this.config.mossModel,
       mossUser: this.config.mossUser,
+      providerModel: this.config.providerModel,
       refAudioLang: this.config.refAudioLang,
     }), {
       codec: createWireCodec(dialect, {
@@ -1067,8 +1182,17 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
         memoryScope: this.config.mossMemoryScope,
         videoSource: this.config.mossVideoSource,
         mediaMode,
+        providerModel: this.config.providerModel,
+        providerVoice: this.config.providerVoice,
+        providerInputTranscription: this.config.providerInputTranscription,
+        providerVadSilenceMs: this.config.providerVadSilenceMs,
+        geminiNonBlockingTools: this.config.geminiNonBlockingTools,
       }),
+      // token 优先配置中心 backendToken（this.config 取原文；描述路径才脱敏），回退环境变量；
       // 第三方 provider 按协议取鉴权头形状（gemini = x-goog-api-key）、再回退各家环境变量，且不带内部 traceparent
+      headers: isThirdPartyRealtimeDialect(dialect)
+        ? buildAuthHeaders(process.env, this.config.backendToken, dialect)
+        : { ...buildAuthHeaders(process.env, this.config.backendToken), traceparent: this.wsTraceparentValue },
       tlsInsecureSkipVerify: this.config.tlsInsecureSkipVerify === true,
       // 网关队列门控：semantic-v3 / realtime-plain 走网关排队帧
       queueGate: DIALECTS_WITH_QUEUE_GATE.includes(dialect) && this.config.queueGate !== false,
@@ -1115,6 +1239,8 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     const tlsInsecureSkipVerify = this.config.tlsInsecureSkipVerify === true;
     this.ws.onLifecycle((event) => {
       this.recordWireFor(owner.sessionId, 'down', lifecycleWirePayload(event));
+      if (generation !== this.transportGeneration || event.type !== 'session.created' || dialect === GPT_LIVE_DIALECT ||
+          isThirdPartyRealtimeDialect(dialect)) return;
       if (sentAudio !== undefined) this.emitVoiceCheck('active', sentAudio, event.raw);
       estimator.created(event.raw);
       this.probeContextLimits(ws, estimator, headers, tlsInsecureSkipVerify,

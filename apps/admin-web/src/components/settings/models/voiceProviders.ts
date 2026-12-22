@@ -42,6 +42,10 @@ export const GPT_LIVE_DIALECT = 'gpt-live' as const;
 /** o5-adapter.dialect 里 MOSS Live 的取值（core WIRE_DIALECTS 同名）。 */
 export const MOSS_LIVE_DIALECT = 'moss-live' as const;
 /** MOSS 实时端点（直连 ruiyu 官方接口 ruiyumaas.com，上游 api.mosi.cn）。路径 /v1/realtime 与 MiniCPM-o 5.5 部署相同，反推服务商认这两个主机。 */
+export const MOSS_REALTIME_HOST = 'ruiyumaas.com';
+/** 旧默认主机（历史保存的存量端点仍按 moss-live 反推，避免升级后被误认成 omni）。 */
+export const MOSS_LEGACY_REALTIME_HOST = 'api.mosi.cn';
+export const MOSS_DEFAULT_ENDPOINT = 'wss://ruiyumaas.com/v1/realtime';
 /** o5-adapter.liveModel / liveVoice 的默认值（与 core 配置面默认值一致；条目没填时「使用」写它）。 */
 export const GPT_LIVE_DEFAULT_MODEL = 'gpt-live-1';
 export const GPT_LIVE_DEFAULT_VOICE = 'marin';
@@ -102,9 +106,12 @@ function hostOf(url: string): string {
   }
 }
 
+/** 按 WS 地址反推服务商：路径以 /v1/live/sessions 结尾 → gpt-live；MOSS 主机（ruiyumaas.com 或旧 api.mosi.cn）→ moss-live；否则 omni（含空串）。 */
 export function inferVoiceProviderFromUrl(url: string): VoiceProviderId {
   const path = pathOf(url);
   if (path.endsWith(GPT_LIVE_SESSIONS_PATH)) return 'gpt-live';
+  const host = hostOf(url);
+  if (host === MOSS_REALTIME_HOST || host === MOSS_LEGACY_REALTIME_HOST) return 'moss-live';
   return 'omni';
 }
 

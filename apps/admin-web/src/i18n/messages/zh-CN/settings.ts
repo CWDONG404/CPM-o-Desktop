@@ -839,6 +839,7 @@ export const settings = {
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend WebSocket 地址，须以 ws:// 或 wss:// 开头。部署端口会漂，连不通先确认部署存活再核对端口。MiniCPM-o 5.5 Realtime API v4 部署形如 wss://<主机>:<端口>/e/<端点>/v1/realtime（协议选 semantic-v4；自签证书把下方「跳过 TLS 证书校验」选成「跳过」）',
         'gpt-live': 'GPT-Live 会话 WebSocket 地址：官方 wss://api.openai.com/v1/live/sessions，或兼容网关的同路径地址（如 wss://<你的网关>/v1/live/sessions）',
+        'moss-live': 'MOSS Live 的 ruiyu 直连 WebSocket 地址：wss://ruiyumaas.com/v1/realtime。model 查询参数默认 moss-live-1.0，地址里已经写了 model= 时以地址为准',
       },
       recipe: '配方',
       /** GPT-Live 条目的编辑器字段与提示（服务商行尾一句、Token / 模型名 / 音色的说明）。 */

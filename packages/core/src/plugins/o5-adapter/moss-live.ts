@@ -1,12 +1,38 @@
 /**
+ * moss-live 方言：MOSS 实时语音 API（model moss-live-1.0，前台 provider 直连 ruiyu
+ * 官方接口 `wss://ruiyumaas.com/v1/realtime?model=...`，上游 api.mosi.cn）。
  *
+ * 协议形状依据（2026-11-02 接口参考 + 2026-12-17 ruiyu 实测）：
  * - 连接：HTTP GET 升级 WS；`model` 必填、`user` 可选（memory_scope=user 时必填），
+ *   鉴权只在握手 Authorization 头（默认回退环境变量 MOSS_API_KEY；由 ws-client 的 headers 统一注入）。
  * - 握手：open → attach_session → session_attached（data.session_id，先存下）→ session.update
+ *   （persona.name/prompt + instructions + session.tools）→ session.updated（data.error 为空串
+ *   才算成功）→ media.mode(tagged-v1) + media.configure(playback:'server') → media.configured
+ *   （data.error 为空串）→ video.state（video 模式）/ mic_state。
+ *   生命周期 session.created 等 session.updated 与 media.configured 都成功后才发出
+ *   （ws-client 的 created 门控在此之前不放行音频，保证配置失败时绝不向错配置会话推流）。
+ * - 工具（前台模型自己调工具）：session.tools 是扁平列表 `{type:"function", name, description, parameters}`，
+ *   服务端在 session.updated 的 data.tools 里回收到的工具名。名字规则 /^[A-Za-z_][A-Za-z0-9_]{0,63}$/，
+ *   最多 128 个；保留名（web_search）改名下发（search_web），调用回来再换回原名。
+ * - 下行调用：response.function_call_arguments.done {call_id, name, arguments}；response.done 会再报一次
+ *   （它不是回合结束——结果回填后同一 run 继续说话）。译成内部 response.tool_call.done，按 call_id 去重。
+ * - 上行回填：conversation.item.create {item:{type:"function_call_output", call_id, output}}，随后
+ *   response.create {response:{call_ids:[call_id]}}。两条都不能带 event_id（服务端回 invalid_public_request），
+ *   call_ids 必须嵌在 response 里；紧挨着发即可（2026-12-17 ruiyu 实测通过）。
  * - 上行二进制 tagged-v1：0x00 + PCM S16LE 16kHz mono（20ms=640B，加前缀 641B）；
  *   0x01 + 摄像头 JPEG；0x02 + 屏幕 JPEG（一张图一条消息）。
+ *   浏览器 16k PCM16 块经 encodeAudioChunk 直接切成 tagged-v1 音频帧（不等 1 秒 unit）；
+ *   input.append 的 JSON 编码为 null、encodeBinary 只为视频帧产出 JPEG 帧，不重复上音频。
+ * - 下行 JSON：session_attached / session.updated / media.configured / input.transcript.* /
  *   output.transcript.* / response.interrupted / response.audio.context /
+ *   response.audio.done / response.ended / response.audio.stop / response.function_call_arguments.done /
+ *   response.done / response.audio.stop / error / session.closing。
  *   response.audio.context 之后、下一个 JSON 帧之前的二进制都是该 chunk 的
+ *   48kHz PCM S16LE mono。实测（api.mosi.cn，2026-11-02；ruiyu，2026-12-17）下行整帧就是 PCM，
  *   不带 tagged-v1 的 0x00 前缀；首字节恰是样本低位，剥掉会错位成满幅爆音。
+ * - 打断：服务端 VAD 检测用户插话会发 input.speech.started / response.interrupted（口播中止）；
+ *   客户端手动打断（input.interrupt）协议没有取消帧，本地丢弃剩余音频/转写直到该回合 ended/interrupted，
+ *   届时照常发 spoken.end(listen) 让上层解除残留抑制（与 gemini-live 同口径），不发未知 wire 帧。
  * - 播放回执：chunk 播完发 playback.chunk.completed；整轮播完发 playback.completed；
  *   收到 response.audio.stop 停播并发 playback.stopped（played_audio_ms）。
  *
@@ -28,6 +54,7 @@ import {
   type O5ClientEvent,
   type O5ServerEvent,
   type SessionInitEvent,
+  type ToolDefinition,
 } from '@cpmo/protocol';
 import { float32LEToPcm16 } from './pcm';
 import type { WireCodec, WireDecodeResult } from './wire-dialect';
@@ -55,6 +82,66 @@ export const MOSS_AUDIO_FRAME_BYTES =
 export const MOSS_TAG_AUDIO = 0x00;
 export const MOSS_TAG_CAMERA = 0x01;
 export const MOSS_TAG_SCREEN = 0x02;
+
+/** session.tools 一次最多下发的工具数（服务端上限）。 */
+export const MOSS_MAX_TOOLS = 128;
+
+/** 服务端接受的工具名：首字符字母/下划线，其后字母数字下划线，总长 ≤64（比 OpenAI 更严）。 */
+export const MOSS_TOOL_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+/** 服务端保留的工具名 → 下发别名（原名会让整条 session.update 被拒，2026-12-17 实测）。 */
+export const MOSS_TOOL_RENAMES: Readonly<Record<string, string>> = { web_search: 'search_web' };
+
+/** session.update.session.tools 的元素：扁平 schema（不是 OpenAI 的 {type, function:{…}} 嵌套）。 */
+export interface MossWireTool {
+  type: 'function';
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface MossToolPlan {
+  /** 实际下发的工具（已过滤不合规名字 / 别名撞名 / 超出上限的部分）。 */
+  tools: MossWireTool[];
+  /** 下发名 → 原名，调用回来时换回（MOSS_TOOL_RENAMES 生效时才有条目）。 */
+  aliases: Map<string, string>;
+}
+
+/**
+ * 内部工具定义 → session.update 的扁平工具列表（与平台 MOSS 连接器同口径）：
+ * 不合规名字跳过、保留名改别名（别名与场上真实工具撞名则跳过被改名的那个）、最多 128 个。
+ * 一项都没有时上层不发 tools 键（不发空列表）。
+ */
+export function mossToolPlan(definitions: readonly ToolDefinition[]): MossToolPlan {
+  const names = new Set(definitions.map((definition) => definition.function.name));
+  const tools: MossWireTool[] = [];
+  const aliases = new Map<string, string>();
+  for (const definition of definitions) {
+    if (tools.length >= MOSS_MAX_TOOLS) break;
+    const name = definition.function.name;
+    const wire = Object.hasOwn(MOSS_TOOL_RENAMES, name) ? MOSS_TOOL_RENAMES[name]! : name;
+    if (wire !== name && names.has(wire)) continue;
+    if (!MOSS_TOOL_NAME.test(wire)) continue;
+    tools.push({
+      type: 'function',
+      name: wire,
+      // 服务端要求 description 非空
+      description: definition.function.description?.trim() || name,
+      parameters: definition.function.parameters ?? { type: 'object', properties: {} },
+    });
+    if (wire !== name) aliases.set(wire, name);
+  }
+  return { tools, aliases };
+}
+
+function isJsonText(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** 已收尾 run 集合上限（防止异常长会话无限增长）。 */
 const MAX_TRACKED_RUNS = 64;
@@ -90,6 +177,8 @@ interface MossTurnState {
   ended: boolean;
   /** 被用户打断/通话停止（closeTurn reason=listen）；之后即使收到 ended(completed) 也不确认播放完成。 */
   interrupted: boolean;
+  /** 本地手动打断：剩余音频/转写丢弃，回合保留到服务端 ended/interrupted 时再发 spoken.end。 */
+  suppressed: boolean;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -195,6 +284,16 @@ export class MossLiveCodec implements WireCodec {
   private turn: MossTurnState | null = null;
   /** 已收尾的 run（迟到帧不再开新回合）。 */
   private readonly endedRuns = new Set<string>();
+  /** 工具下发名 → 原名（web_search 改名）；调用回来时换回原名。 */
+  private toolAliases: ReadonlyMap<string, string> = new Map();
+  /** 已译出的调用：response.done 会再报一次 function_call_arguments.done 报过的同一调用，按 call_id 去重。 */
+  private readonly completedCalls = new Set<string>();
+  /** input.tool_result.delta 的切片（tool_call_id → 片段）；done 时拼成整段回传。 */
+  private readonly resultDeltas = new Map<string, string[]>();
+  /** encodeAudioChunk 的跨块残余（不足 20ms 的 PCM 留到下一块补齐，绝不发半帧）。 */
+  private pendingPcm16: Uint8Array = new Uint8Array(0);
+  /** 媒体配置已请求 / 服务端 media.configured 已确认。 */
+  private mediaConfigured = false;
 
   constructor(options: MossLiveCodecOptions = {}) {
     this.options = options;
@@ -222,8 +321,32 @@ export class MossLiveCodec implements WireCodec {
         this.ensureSessionUpdate();
         return null;
       case 'input.append':
+        // 音频走 encodeAudioChunk（实时直发），JPEG 走 encodeBinary；没有 JSON 帧
         return null;
       case 'input.tool_result':
+        return this.toolResultFrame(event.tool_call_id, event.result);
+      case 'input.tool_result.delta': {
+        const parts = this.resultDeltas.get(event.tool_call_id) ?? [];
+        parts.push(event.delta);
+        this.resultDeltas.set(event.tool_call_id, parts);
+        return null;
+      }
+      case 'input.tool_result.done': {
+        const parts = this.resultDeltas.get(event.tool_call_id) ?? [];
+        this.resultDeltas.delete(event.tool_call_id);
+        return this.toolResultFrame(event.tool_call_id, parts.join(''));
+      }
+      case 'input.interrupt': {
+        // 协议没有客户端取消帧（服务端由 VAD 自行打断）：本地丢弃剩余口播，保留回合等 ended/interrupted 发 spoken.end
+        const turn = this.turn;
+        if (turn !== null && !turn.ended) turn.suppressed = true;
+        this.pendingAudio = null;
+        return null;
+      }
+      // 会话内动态工具更新不下发（MOSS 只有 session.update 一条配置通道，会话中途重发未实测）
+      case 'input.tool_definition':
+      // 该协议没有独立文本通道（无 input.standalone 帧型）
+      case 'input.standalone':
         return null;
       default:
         return null;
@@ -231,14 +354,40 @@ export class MossLiveCodec implements WireCodec {
   }
 
   /**
+   * 浏览器 16k PCM16 块 → tagged-v1 音频帧（0x00 + 640B 一段，20ms/帧）。
+   * 跨块残余留在 pendingPcm16 等下一块补齐；不足 20ms 不发半帧。返回 null 表示本次还凑不出整帧。
+   */
+  encodeAudioChunk(pcm16: Uint8Array): Uint8Array[] | null {
+    if (pcm16.length === 0) return null;
+    const merged = new Uint8Array(this.pendingPcm16.length + pcm16.length);
+    merged.set(this.pendingPcm16, 0);
+    merged.set(pcm16, this.pendingPcm16.length);
+    const frames: Uint8Array[] = [];
+    let offset = 0;
+    while (offset + MOSS_AUDIO_FRAME_BYTES <= merged.length) {
+      const frame = new Uint8Array(1 + MOSS_AUDIO_FRAME_BYTES);
+      frame[0] = MOSS_TAG_AUDIO;
+      frame.set(merged.subarray(offset, offset + MOSS_AUDIO_FRAME_BYTES), 1);
+      frames.push(frame);
+      offset += MOSS_AUDIO_FRAME_BYTES;
+    }
+    this.pendingPcm16 = merged.slice(offset);
+    return frames.length > 0 ? frames : null;
+  }
+
+  /**
+   * 上行二进制（tagged-v1）：视频帧 0x01（camera）/0x02（screen）+ JPEG。
+   * 音频已由 encodeAudioChunk 实时直发，这里不再抓事件里的 f32 音频，避免重复上 wire。
    */
   encodeBinary(event: O5ClientEvent): Uint8Array[] | null {
     if (event.type !== 'input.append') return null;
+    const frames: Uint8Array[] = [];
     const source = this.options.videoSource === 'screen' ? 'screen' : 'camera';
     for (const jpeg of event.input.video_frames ?? []) {
       const frame = mossJpegFrame(jpeg, source);
       if (frame !== null) frames.push(frame);
     }
+    return frames.length > 0 ? frames : null;
   }
 
   // ── 下行 JSON ────────────────────────────────────────────────
@@ -280,6 +429,25 @@ export class MossLiveCodec implements WireCodec {
           return { events: [] };
         }
         this.enableMedia();
+        return { events: [] };
+      }
+      case 'media.configured': {
+        if (this.handshakeFailed || this.sessionReady || !this.mediaEnabled) return { events: [] };
+        const error = asString(data.error);
+        if (error !== '') {
+          this.handshakeFailed = true;
+          return {
+            events: [],
+            lifecycle: {
+              type: 'session.closed',
+              reason: 'media_configure_failed',
+              message: error,
+              raw: frame as Record<string, unknown>,
+            },
+          };
+        }
+        // media.configured 成功 = 媒体链路就绪：此时才开视频/麦克风并发 session.created（created 门控放行音频）
+        this.finishMedia();
         this.sessionReady = true;
         return {
           events: [],
@@ -306,7 +474,29 @@ export class MossLiveCodec implements WireCodec {
         if (this.isEndedRun(runId) || chunkId === '') {
           return { events: [] };
         }
+        const { turn, events } = this.takeTurn(runId, turnId);
+        // 手动打断后的残留音频不配对（decodeBinary 收不到归属，直接丢弃）
+        if (turn.suppressed) {
+          this.pendingAudio = null;
+          return { events };
+        }
         this.pendingAudio = { chunkId, runId, turnId };
+        return { events };
+      }
+      case 'response.function_call_arguments.done': {
+        const event = this.toolCallEvent(frame, data);
+        return event === null ? { events: [] } : { events: [event] };
+      }
+      case 'response.done': {
+        // 不是回合结束：响应里带着函数调用，结果回传后同一 run 继续说话（与 function_call_arguments.done 去重）。
+        const response = asRecord(data.response ?? frame.response);
+        const output = Array.isArray(response.output) ? response.output : [];
+        const events: O5ServerEvent[] = [];
+        for (const item of output) {
+          const record = asRecord(item);
+          const event = this.toolCallEvent(record, record);
+          if (event !== null) events.push(event);
+        }
         return { events };
       }
       case 'response.audio.done': {
@@ -348,8 +538,11 @@ export class MossLiveCodec implements WireCodec {
         const turn = this.matchTurn(asString(data.run_id));
         if (turn === null) return { events: [] };
         const wasEnded = turn.ended;
+        const completed = status === 'completed' && !turn.suppressed;
+        const events = this.closeTurn(turn, completed ? 'turn_eos' : 'listen');
         // 只有「本次 ended 真正收口」且 completed、未被本地打断才代表本轮说完并播完；
         // aborted/failed/打断/重复 ended 都不确认播放完成。
+        if (!wasEnded && completed && !turn.interrupted && (turn.audioDone || turn.audioChunks > 0)) {
           this.queueReply({
             action: 'playback.completed',
             run_id: turn.runId !== '' ? turn.runId : asString(data.run_id),
@@ -358,10 +551,33 @@ export class MossLiveCodec implements WireCodec {
         }
         return { events };
       }
+      case 'session.closing': {
+        const reason = asString(data.reason) || asString(frame.reason) || 'session_closing';
+        const message = asString(data.message) || asString(frame.message);
+        return {
+          events: [],
+          lifecycle: {
+            type: 'session.closed',
+            reason,
+            ...(message !== '' ? { message } : {}),
+            raw: frame as Record<string, unknown>,
+          },
+        };
+      }
       case 'error': {
         this.handshakeFailed = true;
+        const rawError = data.error !== undefined ? data.error : frame.error;
+        const error = asRecord(rawError);
         const code = asString(error.code);
         const message = asString(error.message);
+        const detail =
+          typeof rawError === 'string'
+            ? rawError
+            : code !== '' && message !== ''
+              ? `${code}: ${message}`
+              : message !== ''
+                ? message
+                : code;
         return {
           events: [],
           lifecycle: {
@@ -392,6 +608,8 @@ export class MossLiveCodec implements WireCodec {
     const pcm16 = data;
     const taken = this.takeTurn(context.runId, context.turnId);
     const turn = taken.turn;
+    // 本地手动打断后的残留音频：只计数丢弃，不交上层、不回 chunk 回执
+    if (turn.suppressed) return { events: taken.events };
     const durationMs = (pcm16.byteLength / PCM16_BYTES_PER_SAMPLE / MOSS_DOWNSTREAM_SAMPLE_RATE) * 1000;
     turn.audioChunks += 1;
     turn.totalMs += durationMs;
@@ -433,13 +651,59 @@ export class MossLiveCodec implements WireCodec {
     if (Object.keys(persona).length > 0) session.persona = persona;
     const instructions = this.options.instructions?.trim() ?? '';
     if (instructions !== '') session.instructions = instructions;
+    const plan = mossToolPlan(init.system.tools);
+    this.toolAliases = plan.aliases;
+    // 没有工具时不发空列表（服务端对空 tools 的处理没实测过，缺键与「没有工具」同义）
+    if (plan.tools.length > 0) session.tools = plan.tools;
     return { action: 'session.update', session };
   }
 
+  /**
+   * 结果回填的第一帧：conversation.item.create（function_call_output）。第二帧 response.create 进回帧队列，
+   * 由 ws-client 在同一拍紧跟发出（两条都不能带 event_id，call_ids 必须在 response 里）。
+   */
+  private toolResultFrame(callId: string, output: string): unknown | null {
+    if (callId === '') return null;
+    this.queueReply({ action: 'response.create', response: { call_ids: [callId] } });
+    return {
+      action: 'conversation.item.create',
+      item: { type: 'function_call_output', call_id: callId, output },
+    };
+  }
+
+  /**
+   * 下行一次函数调用 → 内部 response.tool_call.done（call_id / 参数串原样保留，参数不是合法 JSON 时
+   * 带 metrics.parse_error 标记，工具层照旧按原文处理）。同一个 call_id 只译一次——response.done 会重报。
+   */
+  private toolCallEvent(top: Record<string, unknown>, nested: Record<string, unknown>): O5ServerEvent | null {
+    const callId = asString(top.call_id) || asString(nested.call_id);
+    if (callId === '' || this.completedCalls.has(callId)) return null;
+    this.completedCalls.add(callId);
+    const wireName = asString(top.name) || asString(nested.name);
+    const args = top.arguments !== undefined ? top.arguments : nested.arguments;
+    const argsRaw = typeof args === 'string' ? args : JSON.stringify(args ?? {});
+    const parseError = argsRaw.trim() !== '' && !isJsonText(argsRaw);
+    return {
+      type: 'response.tool_call.done',
+      tool_call_id: callId,
+      name: this.toolAliases.get(wireName) ?? wireName,
+      args_raw: argsRaw,
+      ...(parseError ? { metrics: { parse_error: true } } : {}),
+    };
+  }
+
+  /** session.updated(error='') → 启用 tagged-v1 并配置媒体（playback:'server'）；等 media.configured 再开麦。 */
   private enableMedia(): void {
     if (this.mediaEnabled || this.handshakeFailed) return;
     this.mediaEnabled = true;
     this.queueReply({ action: 'media.mode', binary_protocol: 'tagged-v1' });
+    this.queueReply({ action: 'media.configure', playback: 'server' });
+  }
+
+  /** media.configured(error='') → 视频（video 模式）与麦克风启用一次。 */
+  private finishMedia(): void {
+    if (this.mediaConfigured || this.handshakeFailed) return;
+    this.mediaConfigured = true;
     if (this.options.mediaMode === 'video') {
       this.queueReply({
         action: 'video.state',
@@ -454,6 +718,11 @@ export class MossLiveCodec implements WireCodec {
   private transcriptEvents(full: string, runId: string, turnId: string): O5ServerEvent[] {
     if (full === '' || this.isEndedRun(runId)) return [];
     const { turn, events } = this.takeTurn(runId, turnId);
+    if (turn.suppressed) {
+      // 本地打断后不再向浏览器追加字幕；更新基线，回合收尾时会照常发 spoken.end
+      turn.emittedText = full;
+      return events;
+    }
     if (full.startsWith(turn.emittedText)) {
       const delta = full.slice(turn.emittedText.length);
       turn.emittedText = full;
@@ -472,6 +741,7 @@ export class MossLiveCodec implements WireCodec {
     const sameRun =
       current !== null && (current.runId === runId || runId === '' || current.runId === '');
     if (current !== null && !current.ended && !sameRun) {
+      events.push(...this.closeTurn(current, current.suppressed ? 'listen' : 'turn_eos'));
     }
     if (current !== null && !current.ended && sameRun) {
       if (current.runId === '' && runId !== '') current.runId = runId;
@@ -488,6 +758,7 @@ export class MossLiveCodec implements WireCodec {
       totalMs: 0,
       ended: false,
       interrupted: false,
+      suppressed: false,
     };
     this.turn = turn;
     return { turn, events };
@@ -507,6 +778,7 @@ export class MossLiveCodec implements WireCodec {
     turn.ended = true;
     if (reason === 'listen') turn.interrupted = true;
     this.noteEndedRun(turn.runId);
+    if (turn.emittedText === '' && turn.audioChunks === 0 && !turn.suppressed) return [];
     return [{ type: 'response.spoken.end', reason }];
   }
 

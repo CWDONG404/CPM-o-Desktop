@@ -329,7 +329,34 @@ describe('runPrecheck action / off', () => {
     expect(live(SECRET_EMPTY, { O5_BACKEND_TOKEN: 'sk-env' }).status).toBe('ok');
   });
 
+  it.each([
+    ['gemini-live', 'GEMINI_API_KEY', 'models/gemini-4-live'],
+    ['qwen-omni-realtime', 'DASHSCOPE_API_KEY', 'qwen3.8-omni-flash-realtime'],
   ])('第三方前台模型 %s：不报 MiniCPM-o 5.5 专属告警；没 Key 判 fail，Key 来自配置 / O5_BACKEND_TOKEN / %s 都判 ok', (dialect, envName, model) => {
+    const check = (token: unknown, env: NodeJS.ProcessEnv = {}) =>
+      byKey(
+        runPrecheck({
+          config: gateway({
+            'o5-adapter': { backendWsUrl: 'wss://provider.example/v1/realtime', dialect, providerModel: '', backendToken: token, generateAudio: true, ttsPromptAudioPath: '' },
+          }),
+          env,
+          dbFile: path.join(tmp, `${dialect}.db`),
+          dataDir: tmp,
+        }),
+        'o5-adapter',
+      );
+    const missing = check(SECRET_EMPTY);
+    expect(missing.status).toBe('fail');
+    expect(missing.detail).toContain(envName);
+    expect(missing.action?.href).toBe('/settings?ns=o5-adapter&field=backendToken');
+    const configured = check(SECRET_SET);
+    expect(configured.status).toBe('ok');
+    expect(configured.detail).toContain(model);
+    expect(configured.detail).not.toContain('TTS');
+    expect(check(SECRET_EMPTY, { [envName]: 'k' }).status).toBe('ok');
+    expect(check(SECRET_EMPTY, { O5_BACKEND_TOKEN: 'k' }).status).toBe('ok');
+  });
+
   it('感知引擎：关闭标 off 落开关字段；模型缺失落模型目录；运行中 ok 落配置面', () => {
     const items = runPrecheck({
       config: gateway({}),

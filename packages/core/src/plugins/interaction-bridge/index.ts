@@ -7257,6 +7257,10 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
       : []
     ).filter((segment) => segment !== '');
     // 双工协议：O5 有工具面的协议、日常档位、且不是评测桥带来的整段任务提示词（那是评测平台的原文，不往前加东西）。
+    // 「unit / slot」口径是 O5 训练协议：第三方前台模型（gemini-live / qwen-omni-realtime，o5Recipe=false）不拼
+    const duplexProtocol = foregroundTools && adapter.configuredCapabilities.o5Recipe && !backendOff && extras.taskPrompt === undefined
+      ? segments.duplexProtocol.trim()
+      : '';
     // 委派协议之后的大块（训练侧 2026-10-16 版式）：语气风格（日常档位）/ 结构化卡片（启用 show_card）/ 进度纪律、多任务委派纪律（委派时）
     const tailSegments = backendOff
       ? []

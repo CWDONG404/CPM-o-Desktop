@@ -22,6 +22,16 @@ export const SAVED_VOICE_ENDPOINTS_KEY = 'savedEndpoints';
 export const SAVED_BRAIN_MODELS_KEY = 'savedModels';
 
 /** 与 core o5-adapter 的 WIRE_DIALECTS 同词表（协议包不依赖 core，这里是字面副本）。 */
+export const SAVED_VOICE_ENDPOINT_DIALECTS = [
+  'semantic-v3',
+  'semantic-v4',
+  'semantic-v5',
+  'realtime-plain',
+  'gpt-live',
+  'moss-live',
+  'gemini-live',
+  'qwen-omni-realtime',
+] as const;
 
 /** 与 core o5-adapter 的 O5_DECODING_POLICIES 同词表（v4 init config.decoding_policy；字面副本）。 */
 export const SAVED_VOICE_DECODING_POLICIES = ['constrained_decoding', 'raise_protocol_error'] as const;

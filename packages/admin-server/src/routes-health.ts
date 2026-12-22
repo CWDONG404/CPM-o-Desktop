@@ -174,6 +174,8 @@ interface PrecheckText {
     /** dialect=gpt-live 且没有 Token（配置中心 backendToken 与环境变量 O5_BACKEND_TOKEN 都空）。 */
     liveTokenMissing: (wsUrl: string) => string;
     liveOk: (wsUrl: string, model: string) => string;
+    providerTokenMissing: (wsUrl: string, dialect: string, envNames: string) => string;
+    providerOk: (wsUrl: string, dialect: string, model: string) => string;
     /** semantic-v4 生成音频但 TTS Prompt 音频为空（开会话直接报错）。 */
     v4TtsPromptMissing: (wsUrl: string) => string;
     /** 参考音频读不出来：reason 是 core init-audio 的原因原文（中文，带配置键名与改法）。 */
@@ -355,6 +357,9 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
       liveTokenMissing: (wsUrl) =>
         `端点 ${wsUrl}（GPT-Live）；未配 Token（o5-adapter.backendToken 或环境变量 O5_BACKEND_TOKEN 其一即可）——GPT-Live 用 Bearer 鉴权，没有 Token 开会话会被 401 拒绝`,
       liveOk: (wsUrl, model) => `端点 ${wsUrl}（GPT-Live，模型 ${model}），Token 已配置`,
+      providerTokenMissing: (wsUrl, dialect, envNames) =>
+        `端点 ${wsUrl}（${dialect}）；未配 API Key（o5-adapter.backendToken，或环境变量 O5_BACKEND_TOKEN / ${envNames} 其一即可），开会话会被拒绝`,
+      providerOk: (wsUrl, dialect, model) => `端点 ${wsUrl}（${dialect}，模型 ${model}），API Key 已配置`,
       v4TtsPromptMissing: (wsUrl) =>
         `端点 ${wsUrl}（semantic-v4）；generate_audio 开启但未配 TTS Prompt 音频（o5-adapter.ttsPromptAudioPath），开会话会直接报错——` +
         `v4 上传本机 WAV：填本机 WAV 的绝对路径，或填 ${BUILTIN_REF_AUDIO_VALUE}（随包训练参考音频）；不要语音输出可关闭生成音频`,
@@ -542,6 +547,9 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
       liveTokenMissing: (wsUrl) =>
         `Endpoint ${wsUrl} (GPT-Live); no token (set o5-adapter.backendToken or the O5_BACKEND_TOKEN environment variable). GPT-Live uses Bearer auth, so sessions will be rejected with 401 without a token`,
       liveOk: (wsUrl, model) => `Endpoint ${wsUrl} (GPT-Live, model ${model}), token configured`,
+      providerTokenMissing: (wsUrl, dialect, envNames) =>
+        `Endpoint ${wsUrl} (${dialect}); no API key (set o5-adapter.backendToken, or one of the environment variables O5_BACKEND_TOKEN / ${envNames}), so sessions will be rejected`,
+      providerOk: (wsUrl, dialect, model) => `Endpoint ${wsUrl} (${dialect}, model ${model}), API key configured`,
       v4TtsPromptMissing: (wsUrl) =>
         `Endpoint ${wsUrl} (semantic-v4); generate_audio is on but no TTS prompt audio is set (o5-adapter.ttsPromptAudioPath), so sessions will fail to start. ` +
         `v4 uploads a local WAV: enter the absolute path of a WAV on this computer, or ${BUILTIN_REF_AUDIO_VALUE} (bundled training reference audio); or turn audio generation off`,
@@ -819,6 +827,12 @@ function checkConfigSeed(config: ConfigGateway | undefined, t: PrecheckText): He
   return { ...base, status: 'ok', detail: t.configSeed.ok(EXPECTED_CONFIG_NAMESPACES.length, descriptors.length) };
 }
 
+/** 第三方前台模型 provider（与 core o5-adapter 的 THIRD_PARTY_REALTIME_DIALECTS / PROVIDER_TOKEN_ENV 同口径；admin-server 不依赖 core，这里是字面副本）。 */
+const THIRD_PARTY_FRONTEND_PROVIDERS: Readonly<Record<string, { env: readonly string[]; defaultModel: string }>> = {
+  'gemini-live': { env: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], defaultModel: 'models/gemini-4-live' },
+  'qwen-omni-realtime': { env: ['DASHSCOPE_API_KEY'], defaultModel: 'qwen3.8-omni-flash-realtime' },
+};
+
 function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: PrecheckText, voices?: VoiceLibraryGateway): HealthPrecheckItem {
   const base = { key: 'o5-adapter', label: t.labels.o5, action: { label: t.actions.goSettings, href: settingsLink('o5-adapter', 'backendWsUrl') } };
   if (!config) return { ...base, status: 'fail', detail: t.coreNotWired };
@@ -842,7 +856,23 @@ function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: P
     const model = stringField(descriptor, 'liveModel').trim() || 'gpt-live-1';
     return { ...base, status: 'ok', detail: t.o5.liveOk(wsUrl, model), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
   }
+  const provider = THIRD_PARTY_FRONTEND_PROVIDERS[dialect];
+  if (provider !== undefined) {
     // 第三方前台模型（Gemini Live / Qwen-Omni Realtime）不读 MiniCPM-o 5.5 专属项（TTS Prompt / 训练壳 / 配方），
+    // 不报那类告警；端点 + API Key 是必需项
+    const tokenSet = secretFieldSet(descriptor, 'backendToken') ||
+      ['O5_BACKEND_TOKEN', ...provider.env].some((name) => (env[name] ?? '').trim() !== '');
+    if (!tokenSet) {
+      return {
+        ...base,
+        status: 'fail',
+        detail: t.o5.providerTokenMissing(wsUrl, dialect, provider.env.join(' / ')),
+        action: { label: t.actions.fillToken, href: settingsLink('o5-adapter', 'backendToken') },
+      };
+    }
+    const model = stringField(descriptor, 'providerModel').trim() || provider.defaultModel;
+    return { ...base, status: 'ok', detail: t.o5.providerOk(wsUrl, dialect, model), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
+  }
   const generateAudio = fieldValue(descriptor, 'generateAudio') === true;
   const ttsPromptAudioPath = stringField(descriptor, 'ttsPromptAudioPath');
   // 参考音频两个键（生成音频关着时 TTS Prompt 不发、不查）
@@ -876,6 +906,25 @@ function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: P
   return { ...base, status: 'ok', detail: t.o5.ok(wsUrl, dialect === '' ? 'semantic-v3' : dialect), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
 }
 
+type WireDialectModule = typeof import('@cpmo/core/dist/plugins/o5-adapter/wire-dialect');
+
+/**
+ * 支持 input.standalone 的方言：直接从 core 的 DIALECTS_WITH_STANDALONE 取，不在体检里维护硬编码副本
+ * （semantic-v4 另要求会话工具调用开着）。懒加载同 initAudioModule：本文件在 desktop.ts chdir 之前就随
+ * index.ts 载入，顶层不能 import @cpmo/core；取不到（core 未构建 / 旧构建）时返回空表。
+ */
+let standaloneDialectsCache: readonly string[] | undefined;
+function standaloneDialects(): readonly string[] {
+  if (standaloneDialectsCache !== undefined) return standaloneDialectsCache;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('@cpmo/core/dist/plugins/o5-adapter/wire-dialect') as WireDialectModule;
+    standaloneDialectsCache = mod.DIALECTS_WITH_STANDALONE;
+    return standaloneDialectsCache;
+  } catch {
+    return [];
+  }
+}
 
 /**
  * standalone 总开关 × 方言能力对账：开着但方言不支持 → warn（开关形同虚设，别误以为后台能插话）；
@@ -887,6 +936,7 @@ function checkO5Standalone(config: ConfigGateway | undefined, t: PrecheckText): 
   if (stringField(descriptor, 'backendWsUrl').trim() === '') return undefined;
   const enabled = fieldValue(descriptor, 'standaloneEnabled') === true;
   const dialect = stringField(descriptor, 'dialect') || 'semantic-v3';
+  const supported = standaloneDialects().includes(dialect);
   const base = { key: 'o5-standalone', label: t.labels.o5Standalone };
   const field = { label: t.actions.goSettings, href: settingsLink('o5-adapter', 'standaloneEnabled') };
   if (enabled && !supported) return { ...base, status: 'warn', detail: t.o5.standaloneUnsupported(dialect), action: field };

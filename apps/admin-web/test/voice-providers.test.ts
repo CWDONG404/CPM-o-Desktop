@@ -72,6 +72,8 @@ describe('VOICE_PROVIDERS 纯数据', () => {
   });
   it('moss-live：直连 ruiyu wss://ruiyumaas.com/v1/realtime、固定协议 moss-live（不可选）、不支持配方、要 Token、没有模型名 / 音色行', () => {
     const moss = voiceProviderById('moss-live');
+    expect(moss.endpoint).toBe('wss://ruiyumaas.com/v1/realtime');
+    expect(new URL(moss.endpoint).host).toBe('ruiyumaas.com');
     expect(new URL(moss.endpoint).pathname).toBe('/v1/realtime');
     expect(moss).toMatchObject({ dialects: ['moss-live'], supportsRecipe: false, needsToken: true, models: [], voices: [] });
     expect(defaultDialectOf(moss)).toBe('moss-live');
@@ -151,6 +153,9 @@ describe('按 WS 地址反推服务商', () => {
     expect(inferVoiceProviderFromUrl(' wss://gw.example.com/v1/live/sessions?model=gpt-live-1 ')).toBe('gpt-live');
     expect(inferVoiceProviderFromUrl('WSS://GW.EXAMPLE.COM/V1/LIVE/SESSIONS')).toBe('gpt-live');
     expect(inferVoiceProviderFromUrl('wss://h:1/v1/realtime')).toBe('omni');
+    expect(inferVoiceProviderFromUrl('wss://ruiyumaas.com/v1/realtime')).toBe('moss-live');
+    expect(inferVoiceProviderFromUrl('wss://ruiyumaas.com/v1/realtime?model=moss-live-1.0')).toBe('moss-live');
+    // 旧上游域名仍可反推，避免已存配置识别错服务商。
     expect(inferVoiceProviderFromUrl('wss://api.mosi.cn/v1/realtime')).toBe('moss-live');
     expect(inferVoiceProviderFromUrl('wss://gw.example.com/v1/realtime')).toBe('omni');
     expect(inferVoiceProviderFromUrl('ws://10.0.0.2:8080')).toBe('omni');

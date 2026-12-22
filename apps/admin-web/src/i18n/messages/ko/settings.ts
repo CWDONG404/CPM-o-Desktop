@@ -666,6 +666,7 @@ export const settings: Shape<typeof zh> = {
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend WebSocket 주소이며 ws:// 또는 wss://로 시작해야 합니다. 배포 포트는 바뀔 수 있으니 연결이 안 되면 먼저 배포 생존을 확인한 뒤 포트를 확인하세요. MiniCPM-o 5.5 Realtime API v4 배포는 wss://<호스트>:<포트>/e/<엔드포인트>/v1/realtime 형식입니다(프로토콜은 semantic-v4 선택, 자체 서명 인증서라면 아래 "TLS 인증서 검증 건너뛰기"를 "건너뛰기"로 고르세요)',
         'gpt-live': 'GPT-Live 세션 WebSocket 주소: 공식 wss://api.openai.com/v1/live/sessions 또는 호환 게이트웨이의 같은 경로(예: wss://<게이트웨이>/v1/live/sessions)',
+        'moss-live': 'MOSS Live ruiyu 직결 WebSocket 주소: wss://ruiyumaas.com/v1/realtime. model 쿼리 기본값은 moss-live-1.0이며, 주소에 model=이 있으면 그 값을 사용합니다',
       },
       recipe: '레시피',
       gptLive: {

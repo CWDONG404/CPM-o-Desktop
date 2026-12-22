@@ -34,6 +34,10 @@ describe('createWireCodec / SemanticV3Codec', () => {
       .toMatchObject({ standalone_events: [{ event_id: 'memory_1' }] });
   });
   it('工厂按方言返回 codec；方言 = MiniCPM-o 5.5 v3/v4/v5 + realtime-plain + GPT-Live + MOSS Live + 第三方前台 provider', () => {
+    expect(WIRE_DIALECTS).toEqual([
+      'semantic-v3', 'semantic-v4', 'semantic-v5', 'realtime-plain', 'gpt-live', 'moss-live',
+      'gemini-live', 'qwen-omni-realtime',
+    ]);
     expect(createWireCodec('semantic-v3')).toBeInstanceOf(SemanticV3Codec);
     expect(createWireCodec('semantic-v3')).not.toBeInstanceOf(SemanticV4Codec);
     expect(createWireCodec('semantic-v4')).toBeInstanceOf(SemanticV4Codec);

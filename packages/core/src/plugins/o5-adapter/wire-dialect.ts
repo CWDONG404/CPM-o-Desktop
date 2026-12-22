@@ -9,6 +9,9 @@
  * - semantic-v4：MiniCPM-o 5.5 Realtime API v4（`/e/<端点>/v1/realtime` 部署；init 音频 base64 WAV、append 改文档形、
  *   standalone_event 可用，见 SemanticV4Codec；下行与 v3 完全一致，解码继承 v3）；
  * - realtime-plain：MiniCPM-o-Demo examples/realtime 简单实时协议（见 RealtimePlainCodec）；
+ * - gpt-live：OpenAI GPT-Live（`/v1/live/sessions`，client 委派；见 wire-dialect-gpt-live.ts 的 GptLiveCodec）；
+ * - qwen-omni-realtime：Qwen3.8 Omni Flash Realtime（DashScope Realtime API，function calling；见 wire-dialect-qwen-omni-realtime.ts）；
+ * - gemini-live：Google Gemini Live API（BidiGenerateContent，function calling；见 wire-dialect-gemini-live.ts）。
  *
  * 红线关联（§14.2）：realtime-plain 无 ACK 事件，选择该方言时 o5-adapter 必须旁路
  * one-in-flight（否则首 unit 之后全部滞留、永久卡死）。
@@ -18,6 +21,8 @@ import { wavBase64ToFloat32Base64 } from './init-audio';
 // gpt-live 方言实现单独成文件（只在工厂里用到——运行期调用，循环引用无碍）
 import { GptLiveCodec } from './wire-dialect-gpt-live';
 import { MossLiveCodec, type MossLiveCodecOptions } from './moss-live';
+import { QwenOmniRealtimeCodec } from './wire-dialect-qwen-omni-realtime';
+import { GeminiLiveCodec } from './wire-dialect-gemini-live';
 
 // ─────────────────────────────────────────────────────────────
 // 编解码接口
@@ -106,7 +111,9 @@ export interface WireCodec {
   /** wire 帧（已 JSON.parse）→ 解码结果。 */
   decode(raw: unknown): WireDecodeResult;
   /**
+   * 可选：方言自带实时音频通道（gpt-live / 第三方 provider / moss-live）——浏览器 16k PCM16 块到达即编码直发，不等 1 秒 unit；
    * 实现了它的方言 input.append 必须编码为 null（unit 照分帧，只服务 UI 时钟 / 录音 / unit.tick，不重复上 wire）。
+   * 返回 null = 本块不发（空块）；返回数组 = 本块拆成多帧（moss-live 的 tagged-v1 20ms 帧，元素可为 Uint8Array 二进制帧）。
    */
   encodeAudioChunk?(pcm16: Uint8Array): unknown | null;
   /**
@@ -827,9 +834,30 @@ export class RealtimePlainCodec implements WireCodec {
 }
 
 /** 方言名 → codec 工厂（配置中心 o5-adapter.dialect 的取值域）。 */
+export const WIRE_DIALECTS = [
+  'semantic-v3',
+  'semantic-v4',
+  'semantic-v5',
+  'realtime-plain',
+  'gpt-live',
+  'moss-live',
+  'gemini-live',
+  'qwen-omni-realtime',
+] as const;
 export type WireDialect = (typeof WIRE_DIALECTS)[number];
 
+/**
+ * 第三方前台模型 provider（带 function calling 的实时语音 API）：O5 以外的前台模型统一走这层——
  * 工具面随 init 下发、回填走 function_call_output / toolResponse，音频块直发（encodeAudioChunk），没有 ACK / 网关排队 / MiniCPM-o 5.5 配方。
+ * 各 provider 的参数与差异见 docs/frontend-providers.md。
+ */
+export const THIRD_PARTY_REALTIME_DIALECTS = ['gemini-live', 'qwen-omni-realtime', 'moss-live'] as const;
+export type ThirdPartyRealtimeDialect = (typeof THIRD_PARTY_REALTIME_DIALECTS)[number];
+
+export function isThirdPartyRealtimeDialect(dialect: string): dialect is ThirdPartyRealtimeDialect {
+  return (THIRD_PARTY_REALTIME_DIALECTS as readonly string[]).includes(dialect);
+}
+
 /** O5 semantic 方言（FC duplex 部署：unit 四件套 + ACK + 网关排队帧；v4 只是 init 音频 / 上行形状不同）。 */
 export const SEMANTIC_DIALECTS = ['semantic-v3', 'semantic-v4', 'semantic-v5'] as const;
 export type SemanticDialect = (typeof SEMANTIC_DIALECTS)[number];
@@ -844,6 +872,7 @@ export function isBase64SemanticDialect(dialect: string): boolean {
 }
 
 /** 无 ACK 帧的方言（选择时必须旁路 one-in-flight——红线 §14.2）。 */
+export const DIALECTS_WITHOUT_ACK: readonly WireDialect[] = ['realtime-plain', 'gpt-live', 'moss-live', ...THIRD_PARTY_REALTIME_DIALECTS];
 
 /** 走网关排队帧（session.queued/queue_done）的方言（队列门控默认开启）。 */
 export const DIALECTS_WITH_QUEUE_GATE: readonly WireDialect[] = ['semantic-v3', 'semantic-v4', 'semantic-v5', 'realtime-plain'];
@@ -851,13 +880,23 @@ export const DIALECTS_WITH_QUEUE_GATE: readonly WireDialect[] = ['semantic-v3', 
 /**
  * 支持 input.standalone（键入文字直达语音模型）的方言：semantic-v3 / realtime-plain 真实部署都不支持；
  * semantic-v4 编码成 input.standalone_event（只在 fc_duplex=true 的会话——见 DIALECTS_STANDALONE_NEEDS_FC）；
+ * gpt-live 按 origin 译成 instructions / commentary / thinking.append；
+ * gemini-live / qwen-omni-realtime 译成用户文本帧；moss-live 没有独立文本通道（不发）。
  * 这里只是「方言能不能」；要不要发另由总开关 `o5-adapter.standaloneEnabled`（默认关）决定——adapter.textChannelSupported = 开关 × 方言。
  */
+export const DIALECTS_WITH_STANDALONE: readonly WireDialect[] = ['semantic-v4', 'semantic-v5', 'gpt-live', 'gemini-live', 'qwen-omni-realtime'];
 
 /** standalone 只在工具调用开着（init fc_duplex=true）的会话可用的方言：v4 普通双工（plain 下行）没验证过 standalone。 */
 export const DIALECTS_STANDALONE_NEEDS_FC: readonly WireDialect[] = ['semantic-v4', 'semantic-v5'];
 
 /** 会话建立（session.created / gpt-live session.started）之前不推流的方言（ws-client holdInputUntilCreated）。 */
+export const DIALECTS_HOLD_INPUT_UNTIL_CREATED: readonly WireDialect[] = [
+  'semantic-v5',
+  'realtime-plain',
+  'gpt-live',
+  'moss-live',
+  ...THIRD_PARTY_REALTIME_DIALECTS,
+];
 
 /**
  * 方言能力（bridge / 体检据此分支，别在调用方散落方言名比较）。
@@ -889,6 +928,20 @@ const O5_CAPABILITIES: DialectCapabilities = {
   o5Recipe: true,
 };
 
+/**
+ * 第三方实时语音 provider：前台模型自己调工具（function calling），回填由 bridge 包口播指令后交给模型转述；
+ * 打断走 input.interrupt（codec 译成 response.cancel / 本地丢弃）；视频与会话切换暂不支持（先只接音频）。
+ * MOSS-Live 复用同一框架，但保留既有 tagged-v1 视频输入（camera/screen JPEG），单独声明能力。
+ */
+const THIRD_PARTY_REALTIME_CAPABILITIES: DialectCapabilities = {
+  foregroundTools: true,
+  forceListen: false,
+  narratesBackfill: false,
+  video: false,
+  rotation: false,
+  o5Recipe: false,
+};
+
 export const DIALECT_CAPABILITIES: Readonly<Record<WireDialect, DialectCapabilities>> = {
   'semantic-v3': O5_CAPABILITIES,
   // 视频保持 true：?mode=video + video_frames 传输层可用（实测读图答错是服务端 / 模型侧问题，另报不修）
@@ -903,14 +956,18 @@ export const DIALECT_CAPABILITIES: Readonly<Record<WireDialect, DialectCapabilit
     rotation: false,
     o5Recipe: false,
   },
+  // 直连 ruiyu MOSS-Live：前台模型自己调工具（session.tools 扁平声明 + function_call_output 回填）；
   // 视频由 media.mode / video.state 切换，连接 URL 不能追加 mode=video。
   'moss-live': {
+    foregroundTools: true,
     forceListen: false,
     narratesBackfill: false,
     video: true,
     rotation: false,
     o5Recipe: false,
   },
+  'gemini-live': THIRD_PARTY_REALTIME_CAPABILITIES,
+  'qwen-omni-realtime': THIRD_PARTY_REALTIME_CAPABILITIES,
 };
 
 /** 方言能力（未知方言名按 semantic-v3 口径）。 */
@@ -924,6 +981,16 @@ export interface WireCodecOptions extends MossLiveCodecOptions {
   liveModel?: string;
   /** gpt-live：音色（o5-adapter.liveVoice）。 */
   liveVoice?: string;
+  /** 第三方 provider（gemini-live / qwen-omni-realtime）：模型名（o5-adapter.providerModel，'' = 各家默认）。 */
+  providerModel?: string;
+  /** 第三方 provider：音色（o5-adapter.providerVoice，'' = 各家默认）。 */
+  providerVoice?: string;
+  /** 第三方 provider：请求服务端输入转写（o5-adapter.providerInputTranscription）。 */
+  providerInputTranscription?: boolean;
+  /** 第三方 provider：服务端 VAD 静音收尾时长 ms（o5-adapter.providerVadSilenceMs，0 = 服务端默认）。 */
+  providerVadSilenceMs?: number;
+  /** gemini-live：工具声明成 NON_BLOCKING（o5-adapter.geminiNonBlockingTools）。 */
+  geminiNonBlockingTools?: boolean;
 }
 
 export function createWireCodec(dialect: WireDialect, options: WireCodecOptions = {}): WireCodec {
@@ -937,5 +1004,21 @@ export function createWireCodec(dialect: WireDialect, options: WireCodecOptions 
     });
   }
   if (dialect === 'moss-live') return new MossLiveCodec(options);
+  if (dialect === 'qwen-omni-realtime') {
+    return new QwenOmniRealtimeCodec({
+      ...(options.providerVoice !== undefined ? { voice: options.providerVoice } : {}),
+      ...(options.providerInputTranscription !== undefined ? { inputTranscription: options.providerInputTranscription } : {}),
+      ...(options.providerVadSilenceMs !== undefined ? { vadSilenceMs: options.providerVadSilenceMs } : {}),
+    });
+  }
+  if (dialect === 'gemini-live') {
+    return new GeminiLiveCodec({
+      ...(options.providerModel !== undefined ? { model: options.providerModel } : {}),
+      ...(options.providerVoice !== undefined ? { voice: options.providerVoice } : {}),
+      ...(options.providerInputTranscription !== undefined ? { inputTranscription: options.providerInputTranscription } : {}),
+      ...(options.providerVadSilenceMs !== undefined ? { vadSilenceMs: options.providerVadSilenceMs } : {}),
+      ...(options.geminiNonBlockingTools !== undefined ? { nonBlockingTools: options.geminiNonBlockingTools } : {}),
+    });
+  }
   return new SemanticV3Codec();
 }

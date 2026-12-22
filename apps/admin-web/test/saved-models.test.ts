@@ -470,6 +470,7 @@ describe('semantic-v4 协议', () => {
   const V4: SavedVoiceEndpoint = { id: 've_v4', label: '我的 v4', provider: 'omni', backendWsUrl: V4_URL, dialect: 'semantic-v4', ttsPromptAudioPath: BUILTIN, createdAt: 4, updatedAt: 4 };
 
   it('词表含 semantic-v4（与 protocol SAVED_VOICE_ENDPOINT_DIALECTS 同词表）；parseSavedList 原样保留协议与 builtin: 音频引用', () => {
+    expect(VOICE_DIALECTS).toEqual(['semantic-v3', 'semantic-v4', 'semantic-v5', 'realtime-plain', 'gpt-live', 'moss-live', 'gemini-live', 'qwen-omni-realtime']);
     // 本地声明的词表必须与协议包一致（savedModels 不 import 协议包，靠这里兜）
     expect([...VOICE_DIALECTS]).toEqual([...SAVED_VOICE_ENDPOINT_DIALECTS]);
     expect(isVoiceDialect('semantic-v4')).toBe(true);

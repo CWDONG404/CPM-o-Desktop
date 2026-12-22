@@ -667,6 +667,7 @@ export const settings: Shape<typeof zh> = {
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend WebSocket address, must start with ws:// or wss://. Deployment ports drift — if it is unreachable, confirm the deployment is alive, then check the port. MiniCPM-o 5.5 Realtime API v4 deployments look like wss://<host>:<port>/e/<endpoint>/v1/realtime (pick the semantic-v4 protocol; with a self-signed certificate, set "Skip TLS certificate verification" below to "Skip")',
         'gpt-live': 'GPT-Live session WebSocket address: the official wss://api.openai.com/v1/live/sessions, or the same path on a compatible gateway (e.g. wss://<your-gateway>/v1/live/sessions)',
+        'moss-live': 'ruiyu-hosted MOSS Live WebSocket address: wss://ruiyumaas.com/v1/realtime. The model query defaults to moss-live-1.0; a model= already in the address wins',
       },
       recipe: 'Recipe',
       gptLive: {
