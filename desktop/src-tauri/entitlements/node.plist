@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    内置 Node（Contents/MacOS/cpm-node）的签名权限（hardened runtime）。
+    - allow-jit / allow-unsigned-executable-memory：V8 需要可写可执行内存，缺了启动即崩；
+    - disable-library-validation：允许加载非本团队签名的原生模块
+      （运行期动态安装的工具可能自带 .node，不可能都由我们签名）。
+  -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>

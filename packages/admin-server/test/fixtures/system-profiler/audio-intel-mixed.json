@@ -1,0 +1,57 @@
+{
+  "SPAudioDataType" : [
+    {
+      "_items" : [
+        {
+          "_name" : "Built-in Microphone",
+          "coreaudio_default_audio_input_device" : "spaudio_yes",
+          "coreaudio_device_input" : 2,
+          "coreaudio_device_manufacturer" : "Apple Inc.",
+          "coreaudio_device_srate" : 44100,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_input_source" : "Internal Microphone"
+        },
+        {
+          "_name" : "Built-in Output",
+          "coreaudio_default_audio_output_device" : "spaudio_yes",
+          "coreaudio_default_audio_system_device" : "spaudio_yes",
+          "coreaudio_device_manufacturer" : "Apple Inc.",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 44100,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_output_source" : "Headphones"
+        },
+        {
+          "_name" : "Jabra EVOLVE 20 MS",
+          "coreaudio_device_input" : 1,
+          "coreaudio_device_manufacturer" : "GN Netcom A/S",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_usb",
+          "coreaudio_input_source" : "spaudio_default",
+          "coreaudio_output_source" : "spaudio_default"
+        },
+        {
+          "_name" : "BlackHole 2ch",
+          "coreaudio_device_input" : 2,
+          "coreaudio_device_manufacturer" : "Existential Audio Inc.",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_virtual"
+        },
+        {
+          "_name" : "iPhone Microphone",
+          "coreaudio_device_input" : 1,
+          "coreaudio_device_manufacturer" : "Apple Inc.",
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_continuity_capture"
+        },
+        {
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_transport" : "coreaudio_device_type_unknown"
+        }
+      ],
+      "_name" : "coreaudio_device"
+    }
+  ]
+}

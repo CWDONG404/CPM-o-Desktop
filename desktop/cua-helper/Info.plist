@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.cpmo.cua-helper</string>
+	<key>CFBundleName</key>
+	<string>cua-helper</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleAllowMixedLocalizations</key>
+	<true/>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh_CN</string>
+		<string>en</string>
+	</array>
+	<!-- 隐私用途说明：权限请求时系统弹窗里显示的文案。 -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>cua-helper 需要向其他 App 发送 Apple 事件，用于按你的指令播放/暂停音乐、调节音量等自动化操作。</string>
+	<key>NSAccessibilityUsageDescription</key>
+	<string>cua-helper 需要辅助功能权限，用于读取界面元素并代替你执行点击、输入等操作。</string>
+</dict>
+</plist>

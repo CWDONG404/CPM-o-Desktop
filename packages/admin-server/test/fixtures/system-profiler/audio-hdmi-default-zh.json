@@ -1,0 +1,63 @@
+{
+  "SPAudioDataType" : [
+    {
+      "_items" : [
+        {
+          "_name" : "Acer PE320QK",
+          "coreaudio_default_audio_output_device" : "spaudio_yes",
+          "coreaudio_default_audio_system_device" : "spaudio_yes",
+          "coreaudio_device_manufacturer" : "ACR",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_hdmi",
+          "coreaudio_output_source" : "spaudio_default"
+        },
+        {
+          "_name" : "MacBook Pro麦克风",
+          "coreaudio_default_audio_input_device" : "spaudio_yes",
+          "coreaudio_device_input" : 1,
+          "coreaudio_device_manufacturer" : "Apple Inc.",
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_input_source" : "MacBook Pro麦克风"
+        },
+        {
+          "_name" : "MacBook Pro扬声器",
+          "coreaudio_device_manufacturer" : "Apple Inc.",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_output_source" : "MacBook Pro扬声器"
+        },
+        {
+          "_name" : "Shui的AirPods Pro",
+          "coreaudio_device_input" : 1,
+          "coreaudio_device_manufacturer" : "Apple Inc.",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 24000,
+          "coreaudio_device_transport" : "coreaudio_device_type_bluetooth"
+        },
+        {
+          "_name" : "JBL Flip 6",
+          "coreaudio_device_manufacturer" : "Harman",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_bluetooth"
+        },
+        {
+          "_name" : "小米蓝牙音箱",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_bluetooth"
+        },
+        {
+          "_name" : "客厅",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 44100,
+          "coreaudio_device_transport" : "coreaudio_device_type_airplay"
+        }
+      ],
+      "_name" : "coreaudio_device"
+    }
+  ]
+}

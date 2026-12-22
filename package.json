@@ -1,0 +1,27 @@
+{
+  "name": "cpmo-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "O5 双工前后台委派 Harness —— TypeScript + Cordis 壳子（小脑 O5 前台 + 大脑后台 ReAct）",
+  "scripts": {
+    "dev": "pnpm --parallel --if-present -r dev",
+    "start": "node packages/core/dist/index.js",
+    "build": "pnpm -r build",
+    "test": "pnpm -r --if-present test",
+    "lint": "pnpm -r --if-present lint",
+    "probe:interaction": "node scripts/probe-interaction.mjs",
+    "e2e": "pnpm --filter @cpmo/admin-server exec vitest run test/e2e-real-chain.test.ts",
+    "accept:show-card-v2": "pnpm --filter @cpmo/core exec vitest run test/show-card-v2-offline-acceptance.test.ts && pnpm --filter @cpmo/admin-web exec vitest run test/show-card-v2-offline-render.test.tsx && node scripts/show-card-v2-offline-report.mjs",
+    "config:reference": "node scripts/dump-config-reference.mjs",
+    "desktop:build": "bash desktop/scripts/build.sh",
+    "desktop:publish": "bash desktop/scripts/publish.sh",
+    "desktop:doctor": "bash desktop/scripts/check-signing.sh"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

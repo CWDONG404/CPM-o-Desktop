@@ -1,0 +1,5 @@
+# macOS 27.0 SDK（Xcode 27+）的 .tbd 文件引入了 arm64e.x1-macos 架构标识，
+# rustc stable 内嵌的旧版 tapi 解析库不认识它，导致链接失败。
+# 这里直接指定 Xcode 自带的 ld（支持新 SDK），绕过 tapi 检查。
+[target.aarch64-apple-darwin]
+linker = "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang"

@@ -1,0 +1,15 @@
+system,harness,background_model,overall_pct,airline_pct,retail_pct,telecom_pct,source
+MiniCPM-o 5.5 + CPM-o Desktop,CPM-o Desktop,gpt-6-astra (medium),87.7,86.0,79.8,97.4,Evaluation bridge (official protocol)
+Gemini-4-Live,none,none,75.6,82.0,68.4,76.3,Local run (official protocol)
+MiniCPM-o 5.5,none,none,69.2,62.0,64.9,80.7,Evaluation bridge (official protocol)
+Qwen3.5-Omni-Plus-Realtime,none,none,64.3,52.0,54.9,86.0,Evaluation bridge (official protocol)
+Qwen3.5-Omni-Flash-Realtime,none,none,45.9,42.0,40.4,55.3,Evaluation bridge (official protocol)
+Qwen3.8-Omni-Flash-Realtime,none,none,44.4,48.0,28.1,57.0,Evaluation bridge (official protocol)
+Doubao-Seed-Realtime-1.0,none,none,37.9,40.0,7.0,66.7,Local run (official protocol)
+Qwen-Audio-3.1-Realtime,none,none,82.0,,,,Vendor report
+GPT-Live-1,Harness,gpt-6-astra (medium),81.7,,,,Official leaderboard
+MOSS-Live-1.0,Harness,,57.9,,,,Vendor report
+Qwen Audio 3.0 Plus,Harness,,54.3,,,,Third-party evaluation
+GPT Realtime 2.1,Harness,,49.4,,,,Third-party evaluation
+Qwen Audio 3.0 Flash,Harness,,44.5,,,,Third-party evaluation
+Doubao Seeduplex,Harness,,17.4,,,,Third-party evaluation

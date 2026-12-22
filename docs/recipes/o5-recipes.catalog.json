@@ -1,0 +1,115 @@
+{
+  "$comment": "Sample recipe catalogue: four examples, with no endpoint, credential or deployment-specific value in them. Use it as the shape to copy when you write your own catalogue; see docs/recipes/README.md.",
+  "version": 1,
+  "recipes": [
+    {
+      "id": "example-duplex-v5",
+      "default": true,
+      "label": "Example · MiniCPM-o 5.5 Realtime v5",
+      "description": "A v5 deployment, and the dialect a fresh installation starts on. Each session states its input mode outright, the voice is one of the deployment's own — picked by language on the connection URL rather than by sending it a WAV — and checkpoint profile and unit policy are taken from whatever the deployment reports. The standalone text channel and the full foreground tool surface are on.",
+      "values": {
+        "o5-adapter.dialect": "semantic-v5",
+        "o5-adapter.systemSegments": [],
+        "o5-adapter.refAudioLang": "zh",
+        "o5-adapter.checkpointProfileId": "",
+        "o5-adapter.unitPolicy": {},
+        "o5-adapter.decodingPolicy": "constrained_decoding",
+        "o5-adapter.nonSpokenScheduling": "quality",
+        "o5-adapter.standaloneEnabled": true,
+        "o5-adapter.delegateTaskEnabled": true,
+        "o5-adapter.queryTaskProgressEnabled": true,
+        "o5-adapter.showCardEnabled": true,
+        "o5-adapter.contentBlockEnabled": true,
+        "o5-adapter.searchEnabled": true,
+        "o5-adapter.calculateEnabled": true,
+        "o5-adapter.timeEnabled": true,
+        "o5-adapter.locationEnabled": false,
+        "o5-adapter.mapSearchEnabled": false,
+        "o5-adapter.memoryRetrieveEnabled": false,
+        "o5-adapter.cardEventEnabled": true
+      },
+      "notes": "v5 keeps the v4 event shapes, so this recipe is the v4 one with the dialect moved up and the reference audio taken out. Voice is the one real difference: v5 selects a voice the deployment already has by putting ref_audio_lang=zh or ref_audio_lang=en on the endpoint URL, and uploads no audio of its own — so the two reference-audio paths are absent here deliberately, not left blank, and setting them changes nothing on v5. Those two languages are the only values it takes, and no other field in a recipe affects the v5 voice. The empty checkpoint profile and empty unit policy mean 'follow the deployment', same as v4. The connection endpoint and its credentials are never part of a recipe: they stay with the saved endpoint in the settings page."
+    },
+    {
+      "id": "example-duplex-v4",
+      "label": "Example · MiniCPM-o 5.5 Realtime v4",
+      "description": "A v4 deployment: no shell text, reference audio read from the bundled asset, checkpoint profile and unit policy taken from whatever the deployment reports, and the standalone text channel on. The full foreground tool surface is enabled.",
+      "values": {
+        "o5-adapter.dialect": "semantic-v4",
+        "o5-adapter.systemSegments": [],
+        "o5-adapter.systemRefAudioPath": "builtin:ref_minicpm_signature_fix.wav",
+        "o5-adapter.ttsPromptAudioPath": "builtin:ref_minicpm_signature_fix.wav",
+        "o5-adapter.checkpointProfileId": "",
+        "o5-adapter.unitPolicy": {},
+        "o5-adapter.decodingPolicy": "constrained_decoding",
+        "o5-adapter.nonSpokenScheduling": "quality",
+        "o5-adapter.standaloneEnabled": true,
+        "o5-adapter.delegateTaskEnabled": true,
+        "o5-adapter.queryTaskProgressEnabled": true,
+        "o5-adapter.showCardEnabled": true,
+        "o5-adapter.contentBlockEnabled": true,
+        "o5-adapter.searchEnabled": true,
+        "o5-adapter.calculateEnabled": true,
+        "o5-adapter.timeEnabled": true,
+        "o5-adapter.locationEnabled": false,
+        "o5-adapter.mapSearchEnabled": false,
+        "o5-adapter.memoryRetrieveEnabled": false,
+        "o5-adapter.cardEventEnabled": true
+      },
+      "notes": "A v4 deployment reports its own checkpoint profile and session defaults, so this recipe leaves both empty on purpose — an empty value means 'follow the deployment'. Reference audio prefixed with builtin: resolves to a WAV shipped with the application and is uploaded inside session init as base64; a plain path would be read from your own machine. Of the four sample recipes, v4 and v5 are the ones that enable standalone text: those two dialects are the ones that support it, and only with tool calling enabled. The connection endpoint and its credentials are never part of a recipe: they stay with the saved endpoint in the settings page."
+    },
+    {
+      "id": "example-duplex-v3",
+      "label": "Example · duplex semantic v3",
+      "description": "A v3 deployment with an explicit unit policy. Deliberately does not carry the shell text: that segment is a property of the checkpoint, and writing someone else's into your configuration is how you end up with a model that listens and never speaks.",
+      "values": {
+        "o5-adapter.dialect": "semantic-v3",
+        "o5-adapter.unitPolicy": {
+          "unit_sec": 1,
+          "non_spoken_budgets_while_listening": [45],
+          "non_spoken_budgets_while_speaking": [25],
+          "prefill_second_per_unit": [0.2],
+          "ai_tts_second_per_unit": [0.3],
+          "decode_ms_per_step": [10],
+          "ai_spoken_playback_delay_sec": 0.2,
+          "spoken_prelook_sec": 0.3
+        },
+        "o5-adapter.nonSpokenScheduling": "quality",
+        "o5-adapter.standaloneEnabled": false,
+        "o5-adapter.delegateTaskEnabled": true,
+        "o5-adapter.queryTaskProgressEnabled": true,
+        "o5-adapter.showCardEnabled": true,
+        "o5-adapter.contentBlockEnabled": false,
+        "o5-adapter.searchEnabled": false,
+        "o5-adapter.calculateEnabled": true,
+        "o5-adapter.timeEnabled": true,
+        "o5-adapter.locationEnabled": false,
+        "o5-adapter.mapSearchEnabled": false,
+        "o5-adapter.memoryRetrieveEnabled": false,
+        "o5-adapter.cardEventEnabled": false
+      },
+      "notes": "On v3 the reference audio paths are read by the deployment, not by your machine, so they are specific to where the model runs and are left out of this sample. The unit policy here is a conservative starting point, not a tuned one: raise the non-spoken budgets if tool calls get cut off, lower decode_ms_per_step only if your deployment really is that fast. The standalone channel stays off — v3 closes the session about 100 ms after an unsolicited injection. Foreground tools beyond delegate_task and show_card are off by default because a checkpoint only handles the functions it was trained on."
+    },
+    {
+      "id": "example-realtime-plain",
+      "label": "Example · simple realtime deployment",
+      "description": "A deployment speaking the simple realtime protocol: a plain system prompt, no tool channel at all. Everything that depends on tools is switched off so the settings page matches what the connection can actually do.",
+      "values": {
+        "o5-adapter.dialect": "realtime-plain",
+        "o5-adapter.standaloneEnabled": false,
+        "o5-adapter.delegateTaskEnabled": false,
+        "o5-adapter.queryTaskProgressEnabled": false,
+        "o5-adapter.showCardEnabled": false,
+        "o5-adapter.contentBlockEnabled": false,
+        "o5-adapter.searchEnabled": false,
+        "o5-adapter.calculateEnabled": false,
+        "o5-adapter.timeEnabled": false,
+        "o5-adapter.locationEnabled": false,
+        "o5-adapter.mapSearchEnabled": false,
+        "o5-adapter.memoryRetrieveEnabled": false,
+        "o5-adapter.cardEventEnabled": false
+      },
+      "notes": "This dialect has no tool channel, so delegation, cards and content blocks cannot work however they are configured — leaving the switches on would only produce a settings page that lies. You get conversation, and that is it. There are no ACKs either, so the in-flight gate is bypassed automatically; nothing in the recipe controls that."
+    }
+  ]
+}

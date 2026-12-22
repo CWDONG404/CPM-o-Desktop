@@ -1,0 +1,50 @@
+{
+  "$comment": "测试自带的配方目录样例：内容相关的断言钉这一份（两版都在），随仓发布的那份目录只做结构/契约级断言。值全是中性示例，不含任何端点、凭据或部署专有信息。",
+  "version": 1,
+  "recipes": [
+    {
+      "id": "sample-duplex-v4",
+      "default": true,
+      "label": "样例 · 双工 v4",
+      "description": "v4 部署：无壳文本、参考音频走随包 builtin、checkpoint profile 与 unit policy 跟随部署、独立文本通道打开。",
+      "notes": "独立文本通道（standalone）：v4 部署支持，所以配方默认打开 o5-adapter.standaloneEnabled；v3 不发这个通道。",
+      "values": {
+        "o5-adapter.dialect": "semantic-v4",
+        "o5-adapter.systemSegments": [],
+        "o5-adapter.systemRefAudioPath": "builtin:ref_minicpm_signature_fix.wav",
+        "o5-adapter.ttsPromptAudioPath": "builtin:ref_minicpm_signature_fix.wav",
+        "o5-adapter.checkpointProfileId": "",
+        "o5-adapter.unitPolicy": {},
+        "o5-adapter.decodingPolicy": "constrained_decoding",
+        "o5-adapter.standaloneEnabled": true,
+        "o5-adapter.delegateTaskEnabled": true,
+        "o5-adapter.showCardEnabled": true,
+        "o5-adapter.searchEnabled": true,
+        "o5-adapter.calculateEnabled": true
+      }
+    },
+    {
+      "id": "sample-duplex-v3",
+      "label": "样例 · 双工 v3",
+      "description": "v3 部署：壳文本与参考音频由部署自己带，unit policy 显式给一份，独立文本通道这个键整条不写。",
+      "notes": "参考音频是部署文件系统上的路径，照抄到别的部署不一定读得到。",
+      "values": {
+        "o5-adapter.dialect": "semantic-v3",
+        "o5-adapter.checkpointProfileId": "sample-profile-0001",
+        "o5-adapter.nonSpokenScheduling": "quality",
+        "o5-adapter.unitPolicy": { "unit_sec": 1, "decode_ms_per_step": [10] },
+        "o5-adapter.delegateTaskEnabled": true,
+        "o5-adapter.showCardEnabled": true
+      }
+    },
+    {
+      "id": "sample-realtime-plain",
+      "label": "样例 · realtime-plain",
+      "description": "纯语音直连形态：不发工具、不发独立文本通道。",
+      "values": {
+        "o5-adapter.dialect": "realtime-plain",
+        "o5-adapter.delegateTaskEnabled": false
+      }
+    }
+  ]
+}

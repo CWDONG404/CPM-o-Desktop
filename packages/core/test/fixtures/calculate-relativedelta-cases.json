@@ -1,0 +1,736 @@
+{
+  "_comment": "calculate worker relativedelta cases. Expected values were produced with python-dateutil 2.9.0.post0 (Python 3.14 and the desktop bundle's 3.12) and are identical to the builtin implementation's output; calculate-tool.test.ts runs every case through both paths.",
+  "cases": [
+    {
+      "expression": "datetime.date(2026,1,31) + relativedelta(months=1)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-02-28",
+          "weekday": 6,
+          "weekday_name": "saturday",
+          "is_weekend": true,
+          "is_leap_year": false,
+          "days_in_month": 28
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2024,1,31) + relativedelta(months=1)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2024-02-29",
+          "weekday": 4,
+          "weekday_name": "thursday",
+          "is_weekend": false,
+          "is_leap_year": true,
+          "days_in_month": 29
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2024,2,29) + relativedelta(years=1)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2025-02-28",
+          "weekday": 5,
+          "weekday_name": "friday",
+          "is_weekend": false,
+          "is_leap_year": false,
+          "days_in_month": 28
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,3,31) - relativedelta(months=1)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-02-28",
+          "weekday": 6,
+          "weekday_name": "saturday",
+          "is_weekend": true,
+          "is_leap_year": false,
+          "days_in_month": 28
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,15) + relativedelta(months=-14, days=3)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2025-08-18",
+          "weekday": 1,
+          "weekday_name": "monday",
+          "is_weekend": false,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,15) + relativedelta(weekday=MO)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-10-19",
+          "weekday": 1,
+          "weekday_name": "monday",
+          "is_weekend": false,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,19) + relativedelta(weekday=MO(+1))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-10-19",
+          "weekday": 1,
+          "weekday_name": "monday",
+          "is_weekend": false,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,15) + relativedelta(weekday=MO(+2))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-10-26",
+          "weekday": 1,
+          "weekday_name": "monday",
+          "is_weekend": false,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,15) + relativedelta(weekday=SU(-1))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-10-11",
+          "weekday": 7,
+          "weekday_name": "sunday",
+          "is_weekend": true,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,1) + relativedelta(day=31, weekday=FR(-1))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-10-30",
+          "weekday": 5,
+          "weekday_name": "friday",
+          "is_weekend": false,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,11,1) + relativedelta(weekday=TH(+4))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-11-26",
+          "weekday": 4,
+          "weekday_name": "thursday",
+          "is_weekend": false,
+          "is_leap_year": false,
+          "days_in_month": 30
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,15) + relativedelta(weekday=0)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-10-19",
+          "weekday": 1,
+          "weekday_name": "monday",
+          "is_weekend": false,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,15) + relativedelta(weeks=2)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-10-29",
+          "weekday": 4,
+          "weekday_name": "thursday",
+          "is_weekend": false,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,15) + relativedelta(day=1, months=1)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-11-01",
+          "weekday": 7,
+          "weekday_name": "sunday",
+          "is_weekend": true,
+          "is_leap_year": false,
+          "days_in_month": 30
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,1,1) + relativedelta(yearday=256)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2026-09-13",
+          "weekday": 7,
+          "weekday_name": "sunday",
+          "is_weekend": true,
+          "is_leap_year": false,
+          "days_in_month": 30
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2024,1,1) + relativedelta(yearday=256)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2024-09-12",
+          "weekday": 4,
+          "weekday_name": "thursday",
+          "is_weekend": false,
+          "is_leap_year": true,
+          "days_in_month": 30
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2024,1,1) + relativedelta(nlyearday=256)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2024-09-13",
+          "weekday": 5,
+          "weekday_name": "friday",
+          "is_weekend": false,
+          "is_leap_year": true,
+          "days_in_month": 30
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2024,1,1) + relativedelta(month=3, leapdays=1)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "date",
+          "iso": "2024-03-02",
+          "weekday": 6,
+          "weekday_name": "saturday",
+          "is_weekend": true,
+          "is_leap_year": true,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.datetime(2026,3,7,12,0,tzinfo=zoneinfo.ZoneInfo(\"America/New_York\")) + relativedelta(days=1)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "datetime",
+          "iso": "2026-03-08T12:00:00-04:00",
+          "timezone": "America/New_York",
+          "utc_offset": "-04:00",
+          "date": "2026-03-08",
+          "time": "12:00:00",
+          "weekday": 7,
+          "weekday_name": "sunday",
+          "is_weekend": true,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.datetime(2026,3,7,12,0,tzinfo=zoneinfo.ZoneInfo(\"America/New_York\")) + relativedelta(hours=25)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "datetime",
+          "iso": "2026-03-08T13:00:00-04:00",
+          "timezone": "America/New_York",
+          "utc_offset": "-04:00",
+          "date": "2026-03-08",
+          "time": "13:00:00",
+          "weekday": 7,
+          "weekday_name": "sunday",
+          "is_weekend": true,
+          "is_leap_year": false,
+          "days_in_month": 31
+        }
+      }
+    },
+    {
+      "expression": "datetime.datetime(2026,10,15,9,30,tzinfo=zoneinfo.ZoneInfo(\"Asia/Shanghai\")) + relativedelta(hour=18, minute=0, months=1)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "datetime",
+          "iso": "2026-11-15T18:00:00+08:00",
+          "timezone": "Asia/Shanghai",
+          "utc_offset": "+08:00",
+          "date": "2026-11-15",
+          "time": "18:00:00",
+          "weekday": 7,
+          "weekday_name": "sunday",
+          "is_weekend": true,
+          "is_leap_year": false,
+          "days_in_month": 30
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(datetime.date(2026,9,10), datetime.date(1995,3,20))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 31,
+          "months": 5,
+          "days": 21,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "31y 5mo 21d",
+          "anchored": true
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(datetime.date(1995,3,20), datetime.date(2026,9,10))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": -31,
+          "months": -5,
+          "days": -21,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "-31y -5mo -21d",
+          "anchored": true
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(datetime.date(2027,2,6), datetime.date(2026,10,15))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 3,
+          "days": 22,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "3mo 22d",
+          "anchored": true
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(datetime.datetime(2026,10,15,9,30,tzinfo=zoneinfo.ZoneInfo(\"Asia/Shanghai\")), datetime.datetime(2026,1,1,18,0,tzinfo=zoneinfo.ZoneInfo(\"Asia/Shanghai\")))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 9,
+          "days": 13,
+          "hours": 15,
+          "minutes": 30,
+          "seconds": 0,
+          "display": "9mo 13d 15h 30m",
+          "anchored": true
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(datetime.date(2026,10,15), datetime.datetime(2026,1,1,12,0))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 9,
+          "days": 13,
+          "hours": 12,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "9mo 13d 12h",
+          "anchored": true
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(datetime.date(2026,3,31), datetime.date(2026,2,28))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 1,
+          "days": 3,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "1mo 3d",
+          "anchored": true
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=1) * 3",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 3,
+          "days": 0,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "3mo",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=7) * 2",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 1,
+          "months": 2,
+          "days": 0,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "1y 2mo",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "2 * relativedelta(days=10)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 0,
+          "days": 20,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "20d",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(days=10) / 4",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 0,
+          "days": 2,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "2d",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "-relativedelta(years=1, months=2)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": -1,
+          "months": -2,
+          "days": 0,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "-1y -2mo",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "abs(relativedelta(days=-3, hours=-30))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 0,
+          "days": 4,
+          "hours": 6,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "4d 6h",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=1) + relativedelta(days=2)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 1,
+          "days": 2,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "1mo 2d",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=1) - relativedelta(days=2)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 1,
+          "days": -2,
+          "hours": 0,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "1mo -2d",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=1) + datetime.timedelta(days=1, hours=5)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 1,
+          "days": 1,
+          "hours": 5,
+          "minutes": 0,
+          "seconds": 0,
+          "display": "1mo 1d 5h",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(hours=36, minutes=90)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "relative_duration",
+          "years": 0,
+          "months": 0,
+          "days": 1,
+          "hours": 13,
+          "minutes": 30,
+          "seconds": 0,
+          "display": "1d 13h 30m",
+          "anchored": false
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=12) == relativedelta(years=1)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(weekday=MO) == relativedelta(weekday=MO(+1))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(weekday=MO(+2)) == relativedelta(weekday=MO(+1))",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "boolean",
+          "value": false
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(days=1) != relativedelta(days=2)",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    },
+    {
+      "expression": "not relativedelta()",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "boolean",
+          "value": true
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(datetime.date(2026,9,10), datetime.date(1995,3,20)).days",
+      "response": {
+        "ok": true,
+        "result": {
+          "type": "number",
+          "value": "21",
+          "display": "21",
+          "approximate": false
+        }
+      }
+    },
+    {
+      "expression": "datetime.date(2026,10,15) + relativedelta(hours=5)",
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "naive_datetime",
+          "message": "Datetime results must include timezone information."
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=1.5)",
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "type_error",
+          "message": "Non-integer years and months are ambiguous and not currently supported."
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(yearday=400)",
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "type_error",
+          "message": "invalid year day (400)"
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(datetime.date(2026,1,1), 5)",
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "type_error",
+          "message": "relativedelta only diffs datetime/date"
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=1) + 1",
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "type_error",
+          "message": "unsupported operand type(s) for +: 'relativedelta' and 'decimal.Decimal'"
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=1).years",
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "forbidden_attribute",
+          "message": "Attribute is not allowed: years."
+        }
+      }
+    },
+    {
+      "expression": "relativedelta(months=1).isoformat()",
+      "response": {
+        "ok": false,
+        "error": {
+          "code": "internal_error",
+          "message": "Unexpected error."
+        }
+      }
+    }
+  ]
+}

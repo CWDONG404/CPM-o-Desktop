@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "只给本地启动页（tauri://localhost）用：三个壳命令（重试启动、打开日志、打开下载页——安装包不完整时）+ 玻璃外观下顶部拖动条要用的拖窗 / 双击缩放。sidecar 提供的 http://127.0.0.1 界面不在这里授权，它只有 remote.json 里的两个窗口命令，调不了任何壳命令。",
+  "windows": ["main"],
+  "permissions": [
+    "allow-desktop-retry",
+    "allow-desktop-open-logs",
+    "allow-desktop-open-download",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

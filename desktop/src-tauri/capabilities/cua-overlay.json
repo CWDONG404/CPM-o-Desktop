@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "cua-overlay",
+  "description": "指令操作覆盖层窗口（label cua-overlay-*，每显示器一扇，地址 http://127.0.0.1:<端口>/overlay?ox=..&oy=..&w=..&h=..，对 Tauri 是远端页面）：透明、点击穿透、只渲染不交互。只授予 core:default（页面不需要任何壳命令）；页面自己连 sidecar 的 /ws/cua-overlay（tauri.conf.json 的 csp 为 null，ws://127.0.0.1:* 不受限），remote.urls 照 pet.json / remote.json 的口径用端口通配。",
+  "local": false,
+  "windows": ["cua-overlay-*"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*", "http://localhost:*"]
+  },
+  "permissions": ["core:default"]
+}

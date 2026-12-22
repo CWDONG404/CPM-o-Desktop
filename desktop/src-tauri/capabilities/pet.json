@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pet",
+  "description": "桌宠窗口（label pet，地址 http://127.0.0.1:<端口>/pet，对 Tauri 是远端页面）：九个 pet_* 壳命令（穿透 / 布局 / 移动 / 拖动结束 / 改尺寸 / 右键菜单 / 显示 · 隐藏主面板 / 退出，契约 docs/desktop-pet.md §4）+ 拖窗（备用）。端口是随机回退的，所以用端口通配。主窗口与启动页不授予这些命令；桌宠窗口也调不了 desktop_retry 等启动页命令。",
+  "local": false,
+  "windows": [
+    "pet"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:*",
+      "http://localhost:*"
+    ]
+  },
+  "permissions": [
+    "allow-pet-set-passthrough",
+    "allow-pet-get-layout",
+    "allow-pet-move-to",
+    "allow-pet-drag-end",
+    "allow-pet-set-size",
+    "allow-pet-popup-menu",
+    "allow-pet-show-main",
+    "allow-pet-hide-main",
+    "allow-pet-quit",
+    "core:window:allow-start-dragging"
+  ]
+}

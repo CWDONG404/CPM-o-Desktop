@@ -1,0 +1,47 @@
+# dependencies（不带尾斜杠：worktree 里 node_modules 常是软链，`node_modules/` 只匹配目录、匹配不到软链，git add -A 会把软链当文件提交进来——0.2.11 的 e291639 就这样中过招）
+node_modules
+
+# build output
+dist/
+*.tsbuildinfo
+
+# runtime data (SQLite WAL)
+data/*.db
+data/*.db-wal
+data/*.db-shm
+
+# dynamic (hot-registered) tools are runtime artifacts
+# （echo-demo 是仓库自带的热注册示例，tool-registry 单测依赖它，须随仓库跟踪）
+tools/dynamic/*
+!tools/dynamic/.gitkeep
+!tools/dynamic/echo-demo/
+
+# logs / env
+*.log
+.env
+.env.*
+
+# editor / os
+.DS_Store
+.idea/
+.vscode/
+
+# runtime artifacts (user recordings / trace logs / task workspaces / model weights)
+data/recordings/
+data/trace/
+data/workspaces/
+data/models/
+
+# generated acceptance reports
+artifacts/show-card-v2-offline/
+
+# desktop（macOS 桌面客户端）：构建产物与本机依赖
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/node_modules/
+desktop/out/
+data/
+
+# Local build output and reports
+out/
+desktop/cua-helper/bin/

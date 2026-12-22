@@ -1,0 +1,52 @@
+[package]
+name = "cpmo-desktop-shell"
+version = "0.2.70"
+description = "CPM-o Desktop 桌面壳：只开窗 + 拉起内置 Node sidecar"
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+
+# crate 名（cpmo-desktop-shell）故意不等于 mainBinaryName：主程序与 cpm-node 同在 Contents/MacOS/，
+# 对外显示的可执行文件名由 tauri.conf.json 的 mainBinaryName 决定——那里仍是老名字 cpm-harness
+# （老用户换包的标识与握手前缀都钉在它上面，不随产品改名而变）。
+
+[build-dependencies]
+# 与 @tauri-apps/cli 2.11.x 对齐（Cargo.lock 钉到 tauri 2.11.5 / tauri-build 2.6.3）
+tauri-build = { version = "~2.6", features = [] }
+
+[dependencies]
+# devtools：release 包里也能右键「检查元素」排查页面问题（不会自动打开）
+tauri = { version = "~2.11", features = ["devtools"] }
+serde_json = "1"
+# 桌宠命令的参数 / 返回值（src/pet.rs：roles 列表反序列化、pet_get_layout 的 camelCase 返回）；本来就是 tauri 的依赖，不引入新包
+serde = { version = "1", features = ["derive"] }
+libc = "0.2"
+# 液态玻璃外观的原生窗口材质（tauri-apps 官方 crate；src/appearance.rs）：
+# macOS 26+ NSGlassEffectView（Liquid Glass）、macOS 13–25 NSVisualEffectView、Windows 11 Mica / Windows 10 Acrylic。
+# tauri 2.11 自带的是 0.6（没有 Liquid Glass）；两个版本的 ObjC 类名不冲突（0.8 用自动生成的带版本号类名）。
+window-vibrancy = "0.8.1"
+
+# macOS 原生调用：外观（src/appearance.rs：窗口不透明度 / 标题栏 / WKWebView 背景 / 文档开始脚本 / 减少透明度）
+# 与仅调试构建的自测钩子（src/selftest.rs）。这几个 crate 本来就是 wry/tao 的依赖，不引入新包。
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSGeometry", "NSData", "NSDictionary", "NSError", "NSArray", "NSValue", "NSKeyValueCoding", "NSNotification", "NSOperation", "NSProcessInfo"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSMenu", "NSPasteboard", "NSResponder", "NSWindow", "NSGraphicsContext", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSView", "NSColor", "NSAppearance", "NSWorkspace", "NSVisualEffectView", "NSGlassEffectView"] }
+objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKSnapshotConfiguration", "WKWebViewConfiguration", "WKUserContentController", "WKUserScript", "block2"] }
+
+# Windows：读「透明效果」开关（注册表）；本来就是 window-vibrancy 的依赖。（原生材质暂不上，见 src/appearance.rs Windows 的 native_material）
+# JobObjects / Threading / Security：sidecar 进程树放进 Job Object，强杀时整棵结束（src/proc_tree.rs）
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+
+# Linux：桌宠建窗前查默认屏幕有没有合成器（src/pet.rs）；gtk 本来就是 tao / wry 的依赖，不引入新包
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

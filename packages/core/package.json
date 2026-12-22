@@ -1,0 +1,55 @@
+{
+  "name": "@cpmo/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cordis 壳：入口、SQLite service、AgentBus service、全部插件（rule-gate/fork/o5-adapter/brain/八中心/tool-registry/sub-agent）",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && cp src/plugins/brain/calculate-worker.py dist/plugins/brain/calculate-worker.py && cp src/plugins/o5-adapter/token-counter.py dist/plugins/o5-adapter/token-counter.py && mkdir -p dist/plugins/o5-adapter/assets && cp -R src/plugins/o5-adapter/assets/. dist/plugins/o5-adapter/assets/ && mkdir -p dist/plugins/reading-companion/extension && cp -R src/plugins/reading-companion/extension/. dist/plugins/reading-companion/extension/",
+    "dev": "tsc -p tsconfig.json --watch",
+    "test": "vitest run",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@cpmo/protocol": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@node-rs/jieba": "^2.0.2",
+    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/core": "^2.11.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",
+    "@opentelemetry/resources": "^2.11.0",
+    "@opentelemetry/sdk-trace-base": "^2.11.0",
+    "@opentelemetry/sdk-trace-node": "^2.11.0",
+    "better-sqlite3": "^12.4.1",
+    "cordis": "^3.18.1",
+    "croner": "^10.0.1",
+    "@huggingface/transformers": "^3.4.0",
+    "onnxruntime-node": "^1.20.1",
+    "pinyin-pro": "^3.28.2",
+    "sharp": "^0.34.3",
+    "sherpa-onnx-node": "1.12.34",
+    "sqlite-vec": "^0.1.9",
+    "ws": "^8.18.0",
+    "zod": "^3.25.76"
+  },
+  "optionalDependencies": {
+    "sherpa-onnx-darwin-arm64": "1.12.34",
+    "sherpa-onnx-darwin-x64": "1.12.34",
+    "sherpa-onnx-linux-arm64": "1.12.34",
+    "sherpa-onnx-linux-x64": "1.12.34",
+    "sherpa-onnx-win-ia32": "1.12.34",
+    "sherpa-onnx-win-x64": "1.12.34"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^20.14.0",
+    "@types/ws": "^8.5.12",
+    "ajv": "^8.20.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.9"
+  }
+}

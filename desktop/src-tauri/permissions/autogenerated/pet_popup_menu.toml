@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pet-popup-menu"
+description = "Enables the pet_popup_menu command without any pre-configured scope."
+commands.allow = ["pet_popup_menu"]
+
+[[permission]]
+identifier = "deny-pet-popup-menu"
+description = "Denies the pet_popup_menu command without any pre-configured scope."
+commands.deny = ["pet_popup_menu"]

@@ -1,0 +1,159 @@
+{
+  "examples": [
+    {
+      "card": {
+        "type": "text",
+        "title": "结论",
+        "lines": [
+          "空腹不能喝牛奶并不是对所有人的普遍禁忌。健康人通常可以空腹喝；乳糖不耐受者可改为随餐或少量多次。"
+        ],
+        "emoji": null,
+        "tone": "info"
+      }
+    },
+    {
+      "card": {
+        "type": "text",
+        "title": "宽松喝水计划",
+        "lines": [
+          "每天抓两三个顺手喝水的节点。",
+          "结束会议后喝几口。",
+          "忙时漏掉一次不算失败，下一次想起来再继续。"
+        ],
+        "emoji": "💧",
+        "tone": "info"
+      }
+    },
+    {
+      "card": {
+        "type": "feedback",
+        "caption": "恭喜你迎来新成员！",
+        "emoji": "🎉",
+        "animation": null
+      }
+    },
+    {
+      "card": {
+        "type": "feedback",
+        "caption": "正在整理会议要点",
+        "emoji": null,
+        "animation": "thinking"
+      }
+    },
+    {
+      "card": {
+        "type": "list",
+        "title": "北京和广州实时天气",
+        "rows": [
+          {
+            "title": "北京",
+            "subtitle": "小雨，24℃，湿度22%",
+            "trailing": "西南风≤3级",
+            "selected": null
+          },
+          {
+            "title": "广州",
+            "subtitle": "阴，27℃，湿度80%",
+            "trailing": "东南风≤3级",
+            "selected": null
+          }
+        ]
+      }
+    },
+    {
+      "card": {
+        "type": "list",
+        "title": "深圳—惠州周末出行参考",
+        "rows": [
+          {
+            "title": "高铁最短行程",
+            "subtitle": null,
+            "trailing": "22分钟",
+            "selected": null
+          },
+          {
+            "title": "高铁平均行程",
+            "subtitle": null,
+            "trailing": "约2小时29分钟",
+            "selected": null
+          }
+        ]
+      }
+    },
+    {
+      "card": {
+        "type": "list",
+        "title": "适合两个人一起喝，你更推荐哪种？",
+        "rows": [
+          {
+            "title": "咖啡",
+            "subtitle": "口味选择多，适合一起慢慢喝",
+            "trailing": null,
+            "selected": true
+          },
+          {
+            "title": "奶茶",
+            "subtitle": "甜口更轻松，分享感强",
+            "trailing": null,
+            "selected": null
+          },
+          {
+            "title": "果汁",
+            "subtitle": "清爽不腻，适合想喝点自然风味",
+            "trailing": null,
+            "selected": null
+          }
+        ]
+      }
+    },
+    {
+      "card": {
+        "type": "score",
+        "title": "2023年男篮世界杯决赛",
+        "status": "比赛结束",
+        "home": {
+          "name": "德国",
+          "score": 83
+        },
+        "away": {
+          "name": "塞尔维亚",
+          "score": 77
+        },
+        "note": "德国夺得冠军"
+      }
+    },
+    {
+      "card": {
+        "type": "weather",
+        "city": "深圳",
+        "condition": "overcast",
+        "desc": "阴",
+        "temp": 19,
+        "unit": "℃",
+        "humidity": "77%",
+        "wind": "东≤3级",
+        "high": 22,
+        "low": 16
+      }
+    },
+    {
+      "card": {
+        "type": "map",
+        "title": "附近的咖啡店",
+        "provider": "amap",
+        "markers": [
+          {
+            "id": "B0FFIPF8SN",
+            "name": "悦茂购物中心",
+            "address": "营福路与前屯路交叉口东100米",
+            "latitude": 40.042139,
+            "longitude": 116.34352,
+            "distanceMeters": 320
+          }
+        ],
+        "routes": null,
+        "note": null
+      }
+    }
+  ]
+}

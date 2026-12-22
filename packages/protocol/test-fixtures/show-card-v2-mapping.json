@@ -1,0 +1,11 @@
+{
+  "function": "show_card",
+  "variants": [
+    { "type": "text", "mergedFrom": ["hint", "custom"] },
+    { "type": "feedback", "mergedFrom": ["emoji", "animation"] },
+    { "type": "list", "mergedFrom": ["stat", "list", "choice"] },
+    { "type": "score", "mergedFrom": ["score"] },
+    { "type": "weather", "mergedFrom": ["weather"] },
+    { "type": "map", "mergedFrom": ["map"] }
+  ]
+}

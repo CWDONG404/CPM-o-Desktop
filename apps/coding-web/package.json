@@ -1,0 +1,33 @@
+{
+  "name": "@cpmo/coding-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Coding 前台（独立界面）：MiniCPM-o 5.5 语音 → 本机 coding agent；与管理界面 admin-web 零耦合，共用 admin-server 后端",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^5.5.2",
+    "@cpmo/protocol": "workspace:*",
+    "@tanstack/react-query": "^5.62.7",
+    "antd": "^5.22.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-markdown": "^9.1.0",
+    "react-router-dom": "^7.0.2",
+    "remark-gfm": "^4.0.1",
+    "zustand": "^5.0.15"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.9"
+  }
+}

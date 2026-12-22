@@ -1,0 +1,27 @@
+{
+  "$comment": "内置角色包清单（展示顺序）。公开版只带自研的 orb：Live2D 官方运行时与官方角色素材的许可不允许随本仓再分发，需要 Live2D 角色请自备，见 docs/pet-live2d.md；手工维护，加角色时同步追加。",
+  "roles": [
+    {
+      "id": "orb",
+      "name": "灵动圆球 Orb",
+      "version": "1.0.0",
+      "author": "CPM-o Desktop",
+      "license": "本仓库自研，随项目协议",
+      "renderer": "orb",
+      "voice": {
+        "provider": "model_default"
+      },
+      "persona": {
+        "systemPrompt": "你是用户桌面上的智能语音助手，回答简洁精准，一次说一到两句话。",
+        "greeting": "我在听。"
+      },
+      "agent": {
+        "toolsEnabled": true,
+        "confirmPolicy": "standard"
+      },
+      "theme": {
+        "accent": "#7c5cff"
+      }
+    }
+  ]
+}

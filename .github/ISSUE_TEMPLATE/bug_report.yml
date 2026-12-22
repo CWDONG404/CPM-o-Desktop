@@ -1,0 +1,89 @@
+name: Bug report
+description: Something behaves differently from how it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please redact tokens, endpoint URLs and conversation transcripts
+        from anything you paste.
+
+        Found a security problem? Don't file it here — follow `SECURITY.md` in this repository.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From Settings › About, or the commit you built.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How are you running it
+      options:
+        - Packaged desktop app
+        - From source (pnpm dev)
+        - Isolated dev stack (scripts/dev-isolated.sh)
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 26.1 (Apple silicon) / Ubuntu 24.04 / Windows 11
+    validations:
+      required: true
+
+  - type: input
+    id: foreground
+    attributes:
+      label: Foreground voice model
+      description: Provider and dialect, if the bug involves a voice session.
+      placeholder: MiniCPM-o · semantic-v5 / OpenAI GPT-Live / MOSS Live
+
+  - type: input
+    id: background
+    attributes:
+      label: Background task model
+      description: The model name is enough — no endpoint, no key.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: >
+        Relevant lines only. Settings › Diagnostics has monitoring and the message bus;
+        `uplink_rms` tells you whether audio is reaching the pipeline at all.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues.
+          required: true
+        - label: I removed tokens, endpoint URLs and private transcripts from what I pasted.
+          required: true

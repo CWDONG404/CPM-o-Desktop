@@ -1,0 +1,187 @@
+CPM-o Desktop
+Copyright 2026 Beijing ModelBest Technology Co., Ltd.
+
+This product includes software developed at Beijing ModelBest Technology Co., Ltd.
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+this file except in compliance with the License. You may obtain a copy of the
+License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed
+under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+CONDITIONS OF ANY KIND, either express or implied. See the License for the
+specific language governing permissions and limitations under the License.
+
+================================================================================
+Third-party components
+================================================================================
+
+This product bundles or depends on third-party material. Source-level
+dependencies obtained from package registries (npm, crates.io) carry their own
+licenses; see each package's metadata and the lockfiles in this repository.
+The sections below cover material that is redistributed inside this repository
+or inside the packaged application.
+
+THIRD-PARTY.md is the detailed version of this file: per-file provenance,
+upstream license texts in full, what is deliberately not distributed and why,
+and what the application downloads from upstream on first use.
+
+--------------------------------------------------------------------------------
+1. Preset reference audio
+--------------------------------------------------------------------------------
+
+Location: packages/core/src/plugins/o5-adapter/assets/
+Per-file provenance: packages/core/src/plugins/o5-adapter/assets/VOICES-NOTICE.txt
+
+  ref_minicpm_signature_fix.wav   MiniCPM-o reference audio, owned by this project.
+
+  zh-female-bright.wav            AISHELL-3, speaker SSB0057
+  zh-female-calm.wav              AISHELL-3, speaker SSB1135
+  zh-male-young.wav               AISHELL-3, speaker SSB1630
+  zh-male-deep.wav                AISHELL-3, speaker SSB0273
+
+    AISHELL-3 (OpenSLR 93, https://www.openslr.org/93/) is a corpus by Beijing
+    Shell Shell Technology Co., Ltd., licensed under the Apache License,
+    Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). The clips
+    redistributed here were selected from that corpus and converted to 16 kHz
+    mono PCM16 WAV.
+
+  en-female.wav                   Mozilla Common Voice 26.0 (en-GB), speaker F029
+  en-male.wav                     Mozilla Common Voice 26.0 (en-GB), speaker M022
+
+    Mozilla Common Voice (https://commonvoice.mozilla.org/) is released under
+    the Creative Commons CC0 1.0 Universal public domain dedication.
+
+--------------------------------------------------------------------------------
+2. Machine-learning model weights
+--------------------------------------------------------------------------------
+
+The application uses pre-trained model weights for on-device voice activity
+detection, keyword spotting, speech recognition, text embedding and speaker
+verification. These are third-party models; each is governed by the terms of its
+own upstream publisher, which are not superseded by the Apache License above.
+
+Redistributed with this repository, both used unmodified:
+
+  data/models/silero_vad.onnx     Silero VAD v4, from snakers4/silero-vad
+                                  (https://github.com/snakers4/silero-vad).
+                                  MIT License, Copyright (c) 2020-present
+                                  Silero Team. Full text in THIRD-PARTY.md.
+
+  data/models/kws/*               Streaming Zipformer keyword spotting,
+                                  published for sherpa-onnx as
+                                  sherpa-onnx-kws-zipformer-wenetspeech-3.3M-
+                                  2024-01-01. The upstream artifact declares
+                                  the Apache License, Version 2.0 for the model
+                                  directory. It was trained on the WenetSpeech
+                                  corpus, which is itself offered for
+                                  non-commercial purposes; whether that reaches
+                                  the trained weights is not addressed
+                                  upstream. See THIRD-PARTY.md.
+
+Not distributed, by decision: the InsightFace face-recognition weights
+(SCRFD-500M and ArcFace MobileFaceNet, from the buffalo_sc pack) are licensed
+for non-commercial research only. They are not in this repository, not in any
+installer, and not downloaded automatically. The code that loads them is here;
+obtaining them, under InsightFace's terms, is up to the user. See
+THIRD-PARTY.md.
+
+Fetched from public model hosts on first use, with the download integrity
+pinned by SHA-256 and never hosted or mirrored by this project: the on-device
+speech recognizers (SenseVoice-Small, Paraformer-zh-small, a streaming
+Zipformer2-CTC), the speaker-verification model, and whichever text embedding
+model is configured.
+
+Inference for these models is performed through sherpa-onnx and ONNX Runtime,
+which are obtained as package dependencies under their own licenses.
+
+--------------------------------------------------------------------------------
+3. Desktop companion characters and Live2D support
+--------------------------------------------------------------------------------
+
+The only character distributed with this project is "orb"
+(apps/admin-web/public/pet/role-packages/orb/), which was created for this
+project and is covered by the Apache License above. It is rendered with ordinary
+React and a canvas element and requires no third-party runtime.
+
+The companion can also render Live2D models. The code that does so is original
+work of this project and is covered by the Apache License above. It builds on
+two dependencies obtained from npm:
+
+  pixi-live2d-display   MIT License (see THIRD-PARTY.md for a disclosure about
+                        Live2D Inc. material contained in the published
+                        package, which this project does not vendor)
+  pixi.js               MIT License
+
+No Live2D Cubism runtime and no Live2D character artwork are distributed with
+this project. Those are proprietary material of Live2D Inc., licensed on
+Live2D's own terms, which do not permit redistribution here. Users who want a
+Live2D character obtain the official Cubism Core runtime and their own model
+directly from their respective rights holders and install them locally; see
+docs/pet-live2d.md.
+
+--------------------------------------------------------------------------------
+4. Fonts, icons and other assets
+--------------------------------------------------------------------------------
+
+Application icons, splash artwork and the in-house character are original work
+covered by the Apache License above. Typefaces used by the interface are
+obtained as package dependencies and carry their own licenses, recorded in those
+packages; the SIL Open Font License 1.1 text that accompanies LXGW WenKai is at
+apps/admin-web/public/LXGW-WenKai-OFL.txt.
+
+The per-agent marks in the coding front door
+(apps/coding-web/src/components/coding/AgentMark.tsx and
+apps/coding-web/src/assets/agents/) come from Orca
+(https://github.com/stablyai/orca), MIT License, Copyright (c) 2026
+Lovecast Inc. Full text in THIRD-PARTY.md. An MIT license on an icon is not a
+trademark license: the marks depict products belonging to their respective
+owners and are used only to identify which agent is running a task.
+
+--------------------------------------------------------------------------------
+5. Runtimes bundled with the installable application
+--------------------------------------------------------------------------------
+
+The packaged application carries Node.js (MIT), CPython from python-build-
+standalone (PSF, plus the licenses of the components it embeds), the sharp
+image binding (Apache-2.0) and the libvips shared library it loads.
+
+  libvips  GNU Lesser General Public License, version 3 or later.
+           Shipped unmodified as the prebuilt shared library from
+           @img/sharp-libvips-<platform>, dynamically linked. That package
+           carries its license and provenance statement in its README, which is
+           copied into the package as licenses/libvips-NOTICE.md. Complete
+           corresponding source is available from
+           https://github.com/libvips/libvips (the version is in the library's
+           own file name).
+
+           LGPL section 4 requires that you be able to replace this library
+           with your own build and relink the application to it. Instructions
+           for doing exactly that — where the library sits, what install name /
+           SONAME your build must keep, and how to verify which version the
+           application actually loaded — are in THIRD-PARTY.md section 4.1.
+
+These license files are placed in Contents/Resources/licenses/ (macOS) or
+resources/licenses/ (Linux, Windows) inside the installed application,
+alongside this NOTICE, the LICENSE and THIRD-PARTY.md.
+
+--------------------------------------------------------------------------------
+6. Protocol compatibility
+--------------------------------------------------------------------------------
+
+This project implements client-side compatibility with third-party service
+protocols and with locally installed command-line agents. Product names are used
+for identification only. No affiliation with, or endorsement by, their
+respective owners is claimed, and no third-party service credentials are
+included in this distribution.
+
+--------------------------------------------------------------------------------
+7. Trademarks
+--------------------------------------------------------------------------------
+
+The Apache License, Version 2.0 does not grant permission to use the trade
+names, trademarks, service marks or product names of the licensor (section 6),
+and neither does this file. "ModelBest" and the ModelBest logo, like every other
+mark referred to above, remain the property of their owner.

@@ -1,0 +1,22 @@
+{
+  "type": "function",
+  "function": {
+    "name": "calculate",
+    "description": "精确数值与日期时间计算器。只能使用 Python 库 math、datetime、zoneinfo 及 dateutil 的受限表达式执行算术、百分比、开方、取整、取余，以及当前时刻、日期加减、时间间隔、时区转换和日期属性查询。数值内部使用十进制 Decimal，避免浮点精度问题。库成员带模块前缀（math.sqrt、datetime.timedelta、zoneinfo.ZoneInfo），relativedelta 与星期常量 MO–SU 及 Python 内建函数直接使用，用户时区会在上下文中提供。% 是取余，幂用 **，不支持 ^。小数位用 round(x, n) 控制。不查询汇率、单位换算、法定节假日、调休或农历。不支持变量赋值、import 或函数定义。\n\n只传 expression，不传 precision 或 timezone 参数。百分比写成小数或除以一百，不支持 15% 这样的后缀写法。取余采用 Decimal 的截断语义（-7 % 3 为 -1），round 使用中点取偶数（round(2.5) 为 2）。\n\nok=true 时读取 result.type；number 的 value 和 display 是十进制字符串，display 默认最多六位小数，approximate=true 时说明是近似结果。日期时间及时间间隔读取各自类型的字段，不把它们当成数字。ok=false 时根据 error.code 和 error.message 如实说明原因，不能虚构结果。calculate 与旧 math_calculate 不是别名，不套用旧工具的 formatted_result 或 expression 回显结构。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "expression": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Restricted Python expression; Decimal arithmetic and supported math/datetime/zoneinfo/dateutil operations."
+        }
+      },
+      "required": [
+        "expression"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

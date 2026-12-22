@@ -1,0 +1,1032 @@
+{
+  "legal": [
+    {
+      "id": "L01",
+      "label": "text minimal",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "text",
+          "title": "提示",
+          "lines": [
+            "正文"
+          ],
+          "emoji": null,
+          "tone": null
+        }
+      }
+    },
+    {
+      "id": "L02",
+      "label": "text optional",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "text",
+          "title": "计划",
+          "lines": [
+            "第一步",
+            "第二步"
+          ],
+          "emoji": "💧",
+          "tone": "info"
+        }
+      }
+    },
+    {
+      "id": "L03",
+      "label": "feedback emoji",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "feedback",
+          "caption": "完成",
+          "emoji": "🎉",
+          "animation": null
+        }
+      }
+    },
+    {
+      "id": "L04",
+      "label": "feedback animation",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "feedback",
+          "caption": "处理中",
+          "emoji": null,
+          "animation": "thinking"
+        }
+      }
+    },
+    {
+      "id": "L05",
+      "label": "list minimal",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "结果",
+          "rows": [
+            {
+              "title": "第一项",
+              "subtitle": null,
+              "trailing": null,
+              "selected": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "L06",
+      "label": "list optional",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "推荐",
+          "rows": [
+            {
+              "title": "咖啡",
+              "subtitle": "适合慢慢喝",
+              "trailing": "推荐",
+              "selected": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "L07",
+      "label": "score minimal",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "score",
+          "title": "比赛",
+          "status": "结束",
+          "home": {
+            "name": "主队",
+            "score": 2
+          },
+          "away": {
+            "name": "客队",
+            "score": 1
+          },
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "L08",
+      "label": "score optional",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "score",
+          "title": "决赛",
+          "status": "比赛结束",
+          "home": {
+            "name": "德国",
+            "score": 83
+          },
+          "away": {
+            "name": "塞尔维亚",
+            "score": 77
+          },
+          "note": "德国夺冠"
+        }
+      }
+    },
+    {
+      "id": "L09",
+      "label": "weather minimal",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "weather",
+          "city": "北京",
+          "condition": "sunny",
+          "desc": "晴",
+          "temp": 25,
+          "unit": "℃",
+          "humidity": null,
+          "wind": null,
+          "high": null,
+          "low": null
+        }
+      }
+    },
+    {
+      "id": "L10",
+      "label": "weather optional",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "weather",
+          "city": "深圳",
+          "condition": "overcast",
+          "desc": "阴",
+          "temp": 19,
+          "unit": "℃",
+          "humidity": "77%",
+          "wind": "东≤3级",
+          "high": 22,
+          "low": 16
+        }
+      }
+    },
+    {
+      "id": "L11",
+      "label": "map minimal",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "map",
+          "title": "地点",
+          "provider": "osm",
+          "markers": [
+            {
+              "id": "p1",
+              "name": "目标点",
+              "address": null,
+              "latitude": 39.9,
+              "longitude": 116.4,
+              "distanceMeters": null
+            }
+          ],
+          "routes": null,
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "L12",
+      "label": "map route",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "map",
+          "title": "步行路线",
+          "provider": "amap",
+          "markers": [
+            {
+              "id": "origin",
+              "name": "起点",
+              "address": "起点地址",
+              "latitude": 31.19,
+              "longitude": 121.31,
+              "distanceMeters": 0
+            },
+            {
+              "id": "destination",
+              "name": "终点",
+              "address": "终点地址",
+              "latitude": 31.14,
+              "longitude": 121.66,
+              "distanceMeters": 44639
+            }
+          ],
+          "routes": [
+            {
+              "mode": "walking",
+              "distanceMeters": 1200,
+              "durationSeconds": 900,
+              "path": [
+                {
+                  "latitude": 31.19,
+                  "longitude": 121.31
+                },
+                {
+                  "latitude": 31.14,
+                  "longitude": 121.66
+                }
+              ]
+            }
+          ],
+          "note": "约 15 分钟"
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "id": "I01",
+      "category": "old_tool_name",
+      "toolName": "hint",
+      "arguments": {
+        "card": {
+          "type": "text",
+          "title": "x",
+          "lines": [
+            "x"
+          ],
+          "emoji": null,
+          "tone": null
+        }
+      }
+    },
+    {
+      "id": "I02",
+      "category": "old_tool_name",
+      "toolName": "custom",
+      "arguments": {
+        "card": {
+          "type": "text",
+          "title": "x",
+          "lines": [
+            "x"
+          ],
+          "emoji": null,
+          "tone": null
+        }
+      }
+    },
+    {
+      "id": "I03",
+      "category": "old_tool_name",
+      "toolName": "emoji",
+      "arguments": {
+        "card": {
+          "type": "feedback",
+          "caption": "x",
+          "emoji": "🎉",
+          "animation": null
+        }
+      }
+    },
+    {
+      "id": "I04",
+      "category": "old_tool_name",
+      "toolName": "animation",
+      "arguments": {
+        "card": {
+          "type": "feedback",
+          "caption": "x",
+          "emoji": null,
+          "animation": "thinking"
+        }
+      }
+    },
+    {
+      "id": "I05",
+      "category": "old_tool_name",
+      "toolName": "stat",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "x",
+          "rows": [
+            {
+              "title": "x",
+              "subtitle": null,
+              "trailing": "1",
+              "selected": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "I06",
+      "category": "old_tool_name",
+      "toolName": "list",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "x",
+          "rows": [
+            {
+              "title": "x",
+              "subtitle": null,
+              "trailing": null,
+              "selected": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "I07",
+      "category": "old_tool_name",
+      "toolName": "choice",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "x",
+          "rows": [
+            {
+              "title": "x",
+              "subtitle": null,
+              "trailing": null,
+              "selected": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "I08",
+      "category": "old_tool_name",
+      "toolName": "score",
+      "arguments": {
+        "card": {
+          "type": "score",
+          "title": "x",
+          "status": "x",
+          "home": {
+            "name": "a",
+            "score": 1
+          },
+          "away": {
+            "name": "b",
+            "score": 0
+          },
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "I09",
+      "category": "old_tool_name",
+      "toolName": "weather",
+      "arguments": {
+        "card": {
+          "type": "weather",
+          "city": "x",
+          "condition": "sunny",
+          "desc": "x",
+          "temp": 1,
+          "unit": "℃",
+          "humidity": null,
+          "wind": null,
+          "high": null,
+          "low": null
+        }
+      }
+    },
+    {
+      "id": "I10",
+      "category": "old_tool_name",
+      "toolName": "map",
+      "arguments": {
+        "card": {
+          "type": "map",
+          "title": "x",
+          "provider": "osm",
+          "markers": [
+            {
+              "id": "x",
+              "name": "x",
+              "address": null,
+              "latitude": 0,
+              "longitude": 0,
+              "distanceMeters": null
+            }
+          ],
+          "routes": null,
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "I11",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "hint",
+          "title": "结论",
+          "body": "旧 body",
+          "tone": "info"
+        }
+      }
+    },
+    {
+      "id": "I12",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "emoji",
+          "emoji": "🎉",
+          "caption": "旧表情卡"
+        }
+      }
+    },
+    {
+      "id": "I13",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "animation",
+          "name": "thinking",
+          "caption": "旧动画卡"
+        }
+      }
+    },
+    {
+      "id": "I14",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "stat",
+          "title": "指标",
+          "items": [
+            {
+              "label": "耗时",
+              "value": "22 分钟"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "I15",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "旧列表",
+          "rows": [
+            {
+              "title": "条目",
+              "subtitle": "说明",
+              "trailing": "值"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "I16",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "choice",
+          "prompt": "选哪个",
+          "options": [
+            {
+              "label": "A",
+              "hint": "说明",
+              "selected": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "I17",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "custom",
+          "title": "计划",
+          "emoji": "💧",
+          "lines": [
+            "第一步"
+          ],
+          "tone": "info"
+        }
+      }
+    },
+    {
+      "id": "I18",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "score",
+          "title": "比赛",
+          "status": "结束",
+          "home": {
+            "name": "A",
+            "score": 2
+          },
+          "away": {
+            "name": "B",
+            "score": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "I19",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "weather",
+          "city": "北京",
+          "condition": "sunny",
+          "desc": "晴",
+          "temp": 25,
+          "unit": "℃"
+        }
+      }
+    },
+    {
+      "id": "I20",
+      "category": "old_format",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "map",
+          "title": "地点",
+          "provider": "amap",
+          "markers": [
+            {
+              "id": "p1",
+              "name": "地点",
+              "latitude": 39.9,
+              "longitude": 116.4
+            }
+          ],
+          "notice": "旧字段"
+        }
+      }
+    },
+    {
+      "id": "I21",
+      "category": "missing_required",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "text",
+          "title": "x",
+          "emoji": null,
+          "tone": null
+        }
+      }
+    },
+    {
+      "id": "I22",
+      "category": "missing_required",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "feedback",
+          "caption": "x",
+          "emoji": null
+        }
+      }
+    },
+    {
+      "id": "I23",
+      "category": "missing_required",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "x"
+        }
+      }
+    },
+    {
+      "id": "I24",
+      "category": "missing_required",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "score",
+          "title": "x",
+          "status": "x",
+          "home": {
+            "name": "a",
+            "score": 1
+          },
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "I25",
+      "category": "missing_required",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "weather",
+          "city": "x",
+          "condition": "sunny",
+          "desc": "x",
+          "temp": 1,
+          "unit": "℃",
+          "humidity": null,
+          "wind": null,
+          "high": null
+        }
+      }
+    },
+    {
+      "id": "I26",
+      "category": "missing_required",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "map",
+          "title": "x",
+          "provider": "osm",
+          "routes": null,
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "I27",
+      "category": "wrong_type",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "text",
+          "title": "x",
+          "lines": "not-array",
+          "emoji": null,
+          "tone": null
+        }
+      }
+    },
+    {
+      "id": "I28",
+      "category": "wrong_type",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "feedback",
+          "caption": "x",
+          "emoji": 1,
+          "animation": null
+        }
+      }
+    },
+    {
+      "id": "I29",
+      "category": "wrong_type",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "x",
+          "rows": [
+            {
+              "title": "x",
+              "subtitle": null,
+              "trailing": null,
+              "selected": "yes"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "I30",
+      "category": "wrong_type",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "score",
+          "title": "x",
+          "status": "x",
+          "home": {
+            "name": "a",
+            "score": "1"
+          },
+          "away": {
+            "name": "b",
+            "score": 0
+          },
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "I31",
+      "category": "wrong_type",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "weather",
+          "city": "x",
+          "condition": "sunny",
+          "desc": "x",
+          "temp": 1.5,
+          "unit": "℃",
+          "humidity": null,
+          "wind": null,
+          "high": null,
+          "low": null
+        }
+      }
+    },
+    {
+      "id": "I32",
+      "category": "wrong_type",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "map",
+          "title": "x",
+          "provider": "osm",
+          "markers": [
+            {
+              "id": "x",
+              "name": "x",
+              "address": null,
+              "latitude": "0",
+              "longitude": 0,
+              "distanceMeters": null
+            }
+          ],
+          "routes": null,
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "I33",
+      "category": "extra_field",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "text",
+          "title": "x",
+          "lines": [
+            "x"
+          ],
+          "emoji": null,
+          "tone": null,
+          "body": "legacy"
+        }
+      }
+    },
+    {
+      "id": "I34",
+      "category": "extra_field",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "feedback",
+          "caption": "x",
+          "emoji": "🎉",
+          "animation": null,
+          "name": "success"
+        }
+      }
+    },
+    {
+      "id": "I35",
+      "category": "extra_field",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "x",
+          "rows": [
+            {
+              "title": "x",
+              "subtitle": null,
+              "trailing": null,
+              "selected": null,
+              "label": "legacy"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "I36",
+      "category": "extra_field",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "score",
+          "title": "x",
+          "status": "x",
+          "home": {
+            "name": "a",
+            "score": 1
+          },
+          "away": {
+            "name": "b",
+            "score": 0
+          },
+          "note": null,
+          "extra": true
+        }
+      }
+    },
+    {
+      "id": "I37",
+      "category": "extra_field",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "weather",
+          "city": "x",
+          "condition": "sunny",
+          "desc": "x",
+          "temp": 1,
+          "unit": "℃",
+          "humidity": null,
+          "wind": null,
+          "high": null,
+          "low": null,
+          "forecast": []
+        }
+      }
+    },
+    {
+      "id": "I38",
+      "category": "extra_field",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "map",
+          "title": "x",
+          "provider": "osm",
+          "markers": [
+            {
+              "id": "x",
+              "name": "x",
+              "address": null,
+              "latitude": 0,
+              "longitude": 0,
+              "distanceMeters": null
+            }
+          ],
+          "routes": null,
+          "note": null,
+          "notice": "legacy"
+        }
+      }
+    },
+    {
+      "id": "I39",
+      "category": "parse_error",
+      "toolName": "show_card",
+      "argumentsRaw": "{"
+    },
+    {
+      "id": "I40",
+      "category": "semantic_invalid",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "feedback",
+          "caption": "x",
+          "emoji": null,
+          "animation": null
+        }
+      }
+    },
+    {
+      "id": "I41",
+      "category": "semantic_invalid",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "feedback",
+          "caption": "x",
+          "emoji": "🎉",
+          "animation": "success"
+        }
+      }
+    },
+    {
+      "id": "I42",
+      "category": "empty_collection",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "text",
+          "title": "x",
+          "lines": [],
+          "emoji": null,
+          "tone": null
+        }
+      }
+    },
+    {
+      "id": "I43",
+      "category": "empty_collection",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "list",
+          "title": "x",
+          "rows": []
+        }
+      }
+    },
+    {
+      "id": "I44",
+      "category": "empty_collection",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "map",
+          "title": "x",
+          "provider": "osm",
+          "markers": [],
+          "routes": null,
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "I45",
+      "category": "empty_collection",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "map",
+          "title": "x",
+          "provider": "osm",
+          "markers": [
+            {
+              "id": "x",
+              "name": "x",
+              "address": null,
+              "latitude": 0,
+              "longitude": 0,
+              "distanceMeters": null
+            }
+          ],
+          "routes": [
+            {
+              "mode": "walking",
+              "distanceMeters": 1,
+              "durationSeconds": 1,
+              "path": []
+            }
+          ],
+          "note": null
+        }
+      }
+    },
+    {
+      "id": "I46",
+      "category": "invalid_enum",
+      "toolName": "show_card",
+      "arguments": {
+        "card": {
+          "type": "weather",
+          "city": "x",
+          "condition": "hot",
+          "desc": "x",
+          "temp": 30,
+          "unit": "℃",
+          "humidity": null,
+          "wind": null,
+          "high": null,
+          "low": null
+        }
+      }
+    }
+  ]
+}

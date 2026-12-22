@@ -1,0 +1,15 @@
+CPM-o Desktop preset voices (reference audio, 16 kHz mono PCM16 WAV)
+
+ref_minicpm_signature_fix.wav   MiniCPM-o 5.5 training reference audio (project-owned)
+
+zh-female-bright.wav            AISHELL-3 (OpenSLR 93, https://www.openslr.org/93/), speaker SSB0057
+zh-female-calm.wav              AISHELL-3 (OpenSLR 93), speaker SSB1135
+zh-male-young.wav               AISHELL-3 (OpenSLR 93), speaker SSB1630
+zh-male-deep.wav                AISHELL-3 (OpenSLR 93), speaker SSB0273
+  AISHELL-3 is licensed under the Apache License, Version 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0); corpus by Beijing Shell Shell Technology Co., Ltd.
+  Clips were selected from the corpus and converted to 16 kHz mono PCM16 WAV.
+
+en-female.wav                   Mozilla Common Voice 26.0 (en-GB, https://commonvoice.mozilla.org/), speaker F029
+en-male.wav                     Mozilla Common Voice 26.0 (en-GB), speaker M022
+  Common Voice is released under CC0-1.0 (public domain dedication).

@@ -1,0 +1,13 @@
+{
+  "name": "echo_demo",
+  "description": "回显传入参数（动态工具热注册闭环示例：node 类，参数 JSON 走 stdin）。",
+  "paramsSchema": {
+    "type": "object",
+    "properties": {
+      "message": { "type": "string", "description": "要回显的内容" }
+    }
+  },
+  "kind": "node",
+  "entry": "entry.mjs",
+  "risk": "low"
+}

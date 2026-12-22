@@ -1,0 +1,36 @@
+{
+  "name": "@cpmo/admin-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "管理界面前端：React18 + TS + Vite + AntD5 + TanStack Query，侧边菜单脚手架",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^5.5.2",
+    "@cpmo/protocol": "workspace:*",
+    "@tanstack/react-query": "^5.62.7",
+    "antd": "^5.22.5",
+    "lxgw-wenkai-webfont": "^1.7.0",
+    "pixi-live2d-display": "^0.4.0",
+    "pixi.js": "~6.5.10",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-markdown": "^9.1.0",
+    "react-router-dom": "^7.0.2",
+    "remark-gfm": "^4.0.1",
+    "zustand": "^5.0.15"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.9"
+  }
+}
