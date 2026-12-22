@@ -1,6 +1,15 @@
 import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { z } from 'zod';
 import type { BrainToolAvailability, ToolDefinition } from '@cpmo/protocol';
+import definitionJson from './calculate-contract.json';
 import { prepareSpawn, preparedSpawnOptions, resolveExecutable } from '../../services/platform-exec';
+import { binaryInPath, type BrainTool } from './tools';
+
+const DEFAULT_TIMEOUT_MS = 1_000;
+const MAX_OUTPUT_BYTES = 64 * 1024;
 /** 运行环境自检（`worker --probe`）的超时：首次起解释器、读 dateutil 比一次计算慢，给宽一点。 */
 const PROBE_TIMEOUT_MS = 5_000;
 /** 自检结果的有效期：过期后下一次读可用性时在后台重测（期间先沿用上次结果）。 */
@@ -15,6 +24,109 @@ const PROBE_STDERR_MAX_BYTES = 4 * 1024;
  */
 export const MAC_PYTHON_INSTALL_STUB = '/usr/bin/python3';
 const MAC_CLT_PYTHON = '/Library/Developer/CommandLineTools/usr/bin/python3';
+const DECIMAL_PATTERN = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?$/;
+const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
+const ERROR_CODES = [
+  'invalid_request',
+  'invalid_expression',
+  'forbidden_construct',
+  'forbidden_attribute',
+  'unknown_name',
+  'unsupported_operation',
+  'type_error',
+  'naive_datetime',
+  'division_by_zero',
+  'invalid_argument',
+  'invalid_datetime',
+  'unknown_timezone',
+  'ambiguous_local_time',
+  'nonexistent_local_time',
+  'result_out_of_range',
+  'result_type_unsupported',
+  'evaluation_timeout',
+  'internal_error',
+] as const;
+
+const requestSchema = z.object({ expression: z.string().min(1).max(1024) }).strict();
+const dateFields = {
+  weekday: z.number().int().min(1).max(7),
+  weekday_name: z.enum(WEEKDAYS),
+  is_weekend: z.boolean(),
+  is_leap_year: z.boolean(),
+  days_in_month: z.number().int().min(28).max(31),
+};
+const decimalString = z.string().regex(DECIMAL_PATTERN).refine((value) => value !== '-0');
+const resultSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('number'),
+      value: decimalString,
+      display: decimalString,
+      approximate: z.boolean(),
+    })
+    .strict(),
+  z.object({ type: z.literal('boolean'), value: z.boolean() }).strict(),
+  z.object({ type: z.literal('date'), iso: z.string(), ...dateFields }).strict(),
+  z
+    .object({
+      type: z.literal('datetime'),
+      iso: z.string(),
+      timezone: z.string(),
+      utc_offset: z.string().regex(/^[+-][0-9]{2}:[0-9]{2}$/),
+      date: z.string(),
+      time: z.string(),
+      ...dateFields,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('duration'),
+      iso: z.string(),
+      total_seconds: decimalString,
+      days: z.number().int(),
+      hours: z.number().int().min(0).max(23),
+      minutes: z.number().int().min(0).max(59),
+      seconds: z.number().int().min(0).max(59),
+      display: z.string(),
+      approximate: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('relative_duration'),
+      years: z.number(),
+      months: z.number(),
+      days: z.number(),
+      hours: z.number(),
+      minutes: z.number(),
+      seconds: z.number(),
+      display: z.string(),
+      anchored: z.boolean(),
+    })
+    .strict(),
+]);
+const responseSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), result: resultSchema }).strict(),
+  z
+    .object({
+      ok: z.literal(false),
+      error: z
+        .object({
+          code: z.enum(ERROR_CODES),
+          message: z.string(),
+          position: z.number().int().nonnegative().optional(),
+        })
+        .strict(),
+    })
+    .strict(),
+]);
+
+export const CALCULATE_TOOL_DEFINITION = definitionJson as ToolDefinition;
+
+export interface CalculateToolOptions {
+  python?: string;
+  script?: string;
+  timeoutMs?: number;
   /** 运行环境自检超时（缺省 5 秒）。 */
   probeTimeoutMs?: number;
   /** 测试注入：平台（缺省 process.platform；只有 darwin 有安装桩问题）。 */
@@ -25,7 +137,29 @@ const MAC_CLT_PYTHON = '/Library/Developer/CommandLineTools/usr/bin/python3';
   developerToolsPresent?: () => boolean;
   /** 测试注入：时钟（自检结果有效期）。 */
   now?: () => number;
+}
+
+export function resolveCalculatePython(options: CalculateToolOptions = {}): string {
+  return options.python ?? process.env.CPM_CALCULATE_PYTHON ?? 'python3';
+}
+
+export function resolveCalculateScript(options: CalculateToolOptions = {}): string {
+  return (
+    options.script ??
+    process.env.CPM_CALCULATE_SCRIPT ??
     path.resolve(__dirname, 'calculate-worker.py')
+  );
+}
+
+function workerEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { PYTHONIOENCODING: 'utf-8' };
+  for (const key of ['PATH', 'LANG', 'LC_ALL', 'TZ', 'SYSTEMROOT', 'WINDIR']) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
 /** 失败回填（error.message 给模型「如实说明原因」用，保持英文短句，与 worker 的报错同一口吻）。 */
 function failure(code: 'evaluation_timeout' | 'internal_error', message?: string): string {
   const text = message ?? (code === 'evaluation_timeout' ? 'Evaluation took too long.' : 'Unexpected error.');
@@ -203,15 +337,32 @@ export async function probeCalculateRuntime(
       finish(describeProbe(python, stdout.toString('utf8')));
     });
   });
+}
+
 async function runWorker(
   args: Record<string, unknown>,
   options: CalculateToolOptions,
   signal?: AbortSignal,
 ): Promise<string> {
+  const parsedRequest = requestSchema.safeParse(args);
+  if (!parsedRequest.success) {
+    return JSON.stringify({
+      ok: false,
+      error: {
+        code: 'invalid_request',
+        message: "The request must be an object with exactly one string field 'expression'.",
+      },
+    });
+  }
   // 已取消（任务停止 / 前台放弃）：不再拉起子进程
   signal?.throwIfAborted();
+  const python = resolveCalculatePython(options);
+  const script = resolveCalculateScript(options);
   // macOS 安装桩：执行它只会弹系统安装框、计算必然失败——不起进程，如实回「运行环境不可用」
   if (resolvesToMacPythonStub(python, options)) return failure('internal_error', RUNTIME_STUB_MESSAGE);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cpm-calculate-'));
+  return await new Promise((resolve) => {
     let child: ChildProcessWithoutNullStreams;
     try {
       // stdio 三路全是 pipe：流一定在
@@ -222,20 +373,64 @@ async function runWorker(
       resolve(failure('internal_error', RUNTIME_UNAVAILABLE_MESSAGE));
       return;
     }
+    let stdout = Buffer.alloc(0);
+    let settled = false;
+    let timedOut = false;
     let cancelled = false;
+    let outputExceeded = false;
     // 取消信号：立即杀子进程（结果作废，调用方按状态丢弃）
     const onAbort = (): void => {
       cancelled = true;
       child.kill('SIGKILL');
     };
+    const finish = (value: string): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
+      fs.rmSync(cwd, { recursive: true, force: true });
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
+    timer.unref?.();
     signal?.addEventListener('abort', onAbort, { once: true });
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (outputExceeded) return;
+      stdout = Buffer.concat([stdout, chunk]);
+      if (stdout.byteLength > MAX_OUTPUT_BYTES) {
+        outputExceeded = true;
+        child.kill('SIGKILL');
+      }
+    });
+    // Drain stderr without exposing implementation details or inherited environment data.
+    child.stderr.resume();
+    child.stdin.on('error', () => {});
     // 解释器起不来（ENOENT / EACCES）：说清是运行环境不可用，模型照实转告，不笼统说「出了点问题」
     child.on('error', () => finish(failure('internal_error', RUNTIME_UNAVAILABLE_MESSAGE)));
+    child.on('close', (code) => {
       if (cancelled) return finish(failure('internal_error'));
+      if (timedOut) return finish(failure('evaluation_timeout'));
+      if (outputExceeded || code !== 0) return finish(failure('internal_error'));
+      try {
+        const response = JSON.parse(stdout.toString('utf8')) as unknown;
+        const parsedResponse = responseSchema.safeParse(response);
+        if (!parsedResponse.success) return finish(failure('internal_error'));
+        finish(JSON.stringify(parsedResponse.data));
+      } catch {
+        finish(failure('internal_error'));
+      }
+    });
+    child.stdin.end(JSON.stringify(parsedRequest.data));
+  });
+}
+
 /** 自检还没出结果时的说明（静态检查都过了：先按可用报，后台正在起一次 --probe）。 */
 const PROBE_PENDING_DETAIL = '独立 Python 进程；每次调用后销毁（运行环境自检中）';
 
+export function createCalculateTool(options: CalculateToolOptions = {}): BrainTool {
   const now = options.now ?? Date.now;
   /** 最近一次运行环境自检（按解释器 + worker 路径记；换了任一个就作废重测）。 */
   let probed: { key: string; at: number; availability: BrainToolAvailability } | undefined;
@@ -275,10 +470,15 @@ const PROBE_PENDING_DETAIL = '独立 Python 进程；每次调用后销毁（运
     return promise;
   };
 
+  return {
+    definition: CALCULATE_TOOL_DEFINITION,
     /**
      * 同步、廉价：静态检查不过直接 unavailable；否则返回最近一次自检结果（没有或过期 5 分钟 → 后台重测，先沿用旧值，
      * 从没测过时先按可用报「自检中」）。体检 / 工具页先 await refreshAvailability() 再读，拿到的就是实测值。
      */
+    availability() {
+      const python = resolveCalculatePython(options);
+      const script = resolveCalculateScript(options);
       const blocked = staticBlock(python, script);
       if (blocked !== undefined) return blocked;
       const key = `${python}\0${script}`;
@@ -293,5 +493,9 @@ const PROBE_PENDING_DETAIL = '独立 Python 进程；每次调用后销毁（运
       const key = `${python}\0${script}`;
       if (probed?.key === key && now() - probed.at < PROBE_REFRESH_MIN_MS) return;
       await refresh(python, script);
+    },
     async execute(args, context) {
       return { spoken: await runWorker(args, options, context.signal) };
+    },
+  };
+}

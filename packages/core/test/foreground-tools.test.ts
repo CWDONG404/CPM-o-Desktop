@@ -124,8 +124,11 @@ describe('foreground tool definitions', () => {
     expect(names({ ...o5ConfigSpec.defaults, readingCompanionEnabled: true })).toEqual(expect.arrayContaining(companion));
   });
 
+  it('前台工具面包含统一 direct 工具，后台任务仍只有 delegate_task 一个入口', () => {
     expect(functionOf('delegate_task')).toBeDefined();
     expect(functionOf('show_card')).toBeDefined();
+    expect(functionOf('web_search')).toBeDefined();
+    expect(functionOf('calculate')).toBeDefined();
     expect(functionOf('delegation_control')).toBeUndefined();
     expect(functionOf('query_task_progress')).toBeUndefined();
   });
@@ -172,6 +175,7 @@ describe('filterForegroundTools（工具面钳制）', () => {
     showCardEnabled: true,
     contentBlockEnabled: false,
     searchEnabled: false,
+    calculateEnabled: false,
     locationEnabled: false,
     timeEnabled: false,
     cardEventEnabled: true,
@@ -184,8 +188,11 @@ describe('filterForegroundTools（工具面钳制）', () => {
     expect(names).toContain('show_card');
     expect(names).not.toContain('delegation_control');
     expect(names).not.toContain('query_task_progress');
+    expect(names).not.toContain('web_search');
+    expect(names).not.toContain('calculate');
   });
 
+  it('打开搜索后工具面使用 web_search，不恢复历史控制或进度函数', () => {
     const names = filterForegroundTools(FOREGROUND_TOOLS, { ...on, searchEnabled: true })
       .map((t) => t.function.name);
     expect([...names].sort()).toEqual(['card_event', 'delegate_task', 'open_url', 'retrieve_memory', 'show_card', 'web_search']);
@@ -231,8 +238,18 @@ describe('filterForegroundTools（工具面钳制）', () => {
 
   it('searchEnabled=false 时剔除 web_search；打开后暴露', () => {
     const namesOff = filterForegroundTools(FOREGROUND_TOOLS, on).map((t) => t.function.name);
+    expect(namesOff).not.toContain('web_search');
     const namesOn = filterForegroundTools(FOREGROUND_TOOLS, { ...on, searchEnabled: true }).map((t) => t.function.name);
+    expect(namesOn).toContain('web_search');
+  });
+
   it('calculateEnabled=false 时剔除 calculate；打开后只新增 calculate', () => {
+    const namesOff = filterForegroundTools(FOREGROUND_TOOLS, on).map((t) => t.function.name);
+    expect(namesOff).not.toContain('calculate');
+    const namesOn = filterForegroundTools(FOREGROUND_TOOLS, { ...on, calculateEnabled: true }).map(
+      (t) => t.function.name,
+    );
+    expect(namesOn).toContain('calculate');
   });
 
   it('位置与时间工具使用独立开关', () => {

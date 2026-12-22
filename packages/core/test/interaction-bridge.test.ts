@@ -95,6 +95,7 @@ async function createHarness(
     /** o5-adapter.mediaMode 配置值（意图优先级测试用）。 */
     configMediaMode?: 'audio' | 'video';
     /** 是否给前台模型暴露 calculate。未指定时使用配置默认值。 */
+    calculateEnabled?: boolean;
     /** 是否给前台模型暴露定位/时间工具。 */
     locationEnabled?: boolean;
     timeEnabled?: boolean;
@@ -130,6 +131,9 @@ async function createHarness(
   ctx.configCenter.set('o5-adapter', 'backendWsUrl', options.endpoint ?? TEST_ENDPOINT);
   if (options.configMediaMode !== undefined) {
     ctx.configCenter.set('o5-adapter', 'mediaMode', options.configMediaMode);
+  }
+  if (options.calculateEnabled !== undefined) {
+    ctx.configCenter.set('o5-adapter', 'calculateEnabled', options.calculateEnabled);
   }
   if (options.locationEnabled !== undefined) {
     ctx.configCenter.set('o5-adapter', 'locationEnabled', options.locationEnabled);
@@ -1482,6 +1486,7 @@ describe('回填落在垫场口播中途（9-03 真机现场形状）', () => {
   });
 });
 
+describe('前台搜索工具（web_search → 多服务商自动降级）', () => {
   it('search(source=memory) 路由到 search_memory；搜索插件缺席时优雅说明（折叠而非报错）', async () => {
     const { ctx } = await createHarness();
     // 本 harness 未装 search 插件 → search_memory 报"搜索中心缺席"，验证 source 路由确实走到 memory
@@ -1504,9 +1509,37 @@ describe('回填落在垫场口播中途（9-03 真机现场形状）', () => {
       vi.unstubAllGlobals();
     }
   });
+
   it('web_search 前台调用使用统一 query/maxResults，并经同名 brain 工具回填', async () => {
+    const { ctx, outbound } = await createHarness();
+    ctx.configCenter.set('o5-adapter', 'searchEnabled', true);
+    ctx.brain.toolExecutor.register({
+      definition: {
+        type: 'function',
+        function: { name: 'web_search', parameters: { type: 'object', properties: {} } },
+      },
+      execute: async (args) => ({
         spoken: `auto:${String(args.query)}:${String(args.maxResults)}`,
+      }),
+    }, 'builtin');
+    ctx.o5.handleServerEvent({
+      type: 'response.tool_call.done',
+      tool_call_id: 'tc_web_search',
+      name: 'web_search',
       args_raw: '{"query":"Python docs","maxResults":3}',
+    });
+    await waitFor(() =>
+      outbound.some(
+        (event) => event.type === 'input.tool_result' && event.tool_call_id === 'tc_web_search',
+      ),
+    );
+    const result = outbound.find(
+      (event) => event.type === 'input.tool_result' && event.tool_call_id === 'tc_web_search',
+    ) as Extract<O5ClientEvent, { type: 'input.tool_result' }>;
+    expect(result.result).toBe('auto:Python docs:3');
+  });
+});
+
 describe('前台卡片事件工具', () => {
   it('card_event 默认关闭，显式开启后 MiniCPM-o 5.5 可主动调用并收到工具回填', async () => {
     const { ctx, outbound } = await createHarness({ cardEventEnabled: true });
@@ -1825,12 +1858,100 @@ describe('前台拍照工具（take_photo → 持有窗口抓高清一帧 → �
   });
 });
 
+describe('前台计算工具（calculate → 独立 Python worker）', () => {
   it('显式关闭时不暴露，错误发来的调用也不会执行 worker', async () => {
+    const scriptRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cpm-front-calculate-off-'));
+    const marker = path.join(scriptRoot, 'started');
+    const script = path.join(scriptRoot, 'worker.py');
+    fs.writeFileSync(script, `from pathlib import Path\nPath(${JSON.stringify(marker)}).write_text("started")\n`);
       const previous = process.env.CPM_CALCULATE_SCRIPT;
       process.env.CPM_CALCULATE_SCRIPT = script;
       try {
         const { ctx, outbound } = await createHarness();
         ctx.configCenter.set('o5-adapter', 'calculateEnabled', false);
+      const init = ctx.o5.buildInit({ taskPrompt: 'test', tools: bridgePlugin.FOREGROUND_TOOLS });
+      expect(init.system.tools.map((tool) => tool.function.name)).not.toContain('calculate');
+      ctx.o5.handleServerEvent({
+        type: 'response.tool_call.done',
+        tool_call_id: 'tc_calculate_disabled',
+        name: 'calculate',
+        args_raw: '{"expression":"6 * 7"}',
+      });
+      await waitFor(() =>
+        outbound.some(
+          (event) => event.type === 'input.tool_result' && event.tool_call_id === 'tc_calculate_disabled',
+        ),
+      );
+      const result = outbound.find(
+        (event) => event.type === 'input.tool_result' && event.tool_call_id === 'tc_calculate_disabled',
+      ) as Extract<O5ClientEvent, { type: 'input.tool_result' }>;
+      expect(result.result).toContain('[已停用]');
+      expect(fs.existsSync(marker)).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env.CPM_CALCULATE_SCRIPT;
+      else process.env.CPM_CALCULATE_SCRIPT = previous;
+      fs.rmSync(scriptRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('显式开启后暴露工具，并把真实 JSON 结果原样回填和落库', async () => {
+    const scriptRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cpm-front-calculate-'));
+    const script = path.join(scriptRoot, 'worker.py');
+    fs.writeFileSync(
+      script,
+      [
+        'import json',
+        'import sys',
+        'request = json.load(sys.stdin)',
+        'assert request == {"expression": "6 * 7"}',
+        'print(json.dumps({"ok": True, "result": {"type": "number", "value": "42", "display": "42", "approximate": False}}))',
+      ].join('\n'),
+    );
+    const previous = process.env.CPM_CALCULATE_SCRIPT;
+    process.env.CPM_CALCULATE_SCRIPT = script;
+    try {
+      const { ctx, messages, outbound } = await createHarness({ calculateEnabled: true });
+      const init = ctx.o5.buildInit({ taskPrompt: 'test', tools: bridgePlugin.FOREGROUND_TOOLS });
+      expect(init.system.tools.map((tool) => tool.function.name)).toContain('calculate');
+      ctx.o5.handleServerEvent({
+        type: 'response.tool_call.done',
+        tool_call_id: 'tc_calculate',
+        name: 'calculate',
+        args_raw: '{"expression":"6 * 7"}',
+      });
+      await waitFor(() =>
+        outbound.some(
+          (event) => event.type === 'input.tool_result' && event.tool_call_id === 'tc_calculate',
+        ),
+      );
+      const result = outbound.find(
+        (event) => event.type === 'input.tool_result' && event.tool_call_id === 'tc_calculate',
+      ) as Extract<O5ClientEvent, { type: 'input.tool_result' }>;
+      expect(JSON.parse(result.result)).toEqual({
+        ok: true,
+        result: { type: 'number', value: '42', display: '42', approximate: false },
+      });
+      const sessionId = lastState(messages)?.sessionId;
+      const row = ctx.sqlite.db
+        .prepare('SELECT name, args_raw, result, status, duration_ms FROM tool_call_log WHERE session_id = ? AND tool_call_id = ?')
+        .get(sessionId, 'tc_calculate') as {
+        name: string;
+        args_raw: string;
+        result: string;
+        status: string;
+        duration_ms: number;
+      };
+      expect(row.name).toBe('calculate');
+      expect(row.args_raw).toBe('{"expression":"6 * 7"}');
+      expect(JSON.parse(row.result).result.value).toBe('42');
+      expect(row.status).toBe('done');
+      expect(row.duration_ms).toBeGreaterThanOrEqual(0);
+    } finally {
+      if (previous === undefined) delete process.env.CPM_CALCULATE_SCRIPT;
+      else process.env.CPM_CALCULATE_SCRIPT = previous;
+      fs.rmSync(scriptRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('交互卡片（card.event → brain → card.update）', () => {

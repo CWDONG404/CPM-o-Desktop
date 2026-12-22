@@ -1,10 +1,58 @@
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  CALCULATE_TOOL_DEFINITION,
+  createCalculateTool,
   probeCalculateRuntime,
   resolveCalculatePython,
+  resolveCalculateScript,
   resolvesToMacPythonStub,
+} from '../src/plugins/brain/calculate-tool';
 import { BrainToolExecutor } from '../src/plugins/brain/tools';
 import relativedeltaFixture from './fixtures/calculate-relativedelta-cases.json';
+
+const roots: string[] = [];
+const savedSecret = process.env.CPM_CALCULATE_TEST_SECRET;
+
+afterEach(() => {
+  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  if (savedSecret === undefined) delete process.env.CPM_CALCULATE_TEST_SECRET;
+  else process.env.CPM_CALCULATE_TEST_SECRET = savedSecret;
+});
+
+function pythonScript(source: string): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cpm-calculate-test-'));
+  roots.push(root);
+  const script = path.join(root, 'worker.py');
+  fs.writeFileSync(script, source);
+  return script;
+}
+
+const context = { taskId: 'calculate-test' };
+
+describe('calculate builtin tool', () => {
+  it('uses the checked-in calculate contract and resolves the adjacent development worker', () => {
+    expect(CALCULATE_TOOL_DEFINITION.function.name).toBe('calculate');
+    expect(CALCULATE_TOOL_DEFINITION.function.parameters).toMatchObject({
+      type: 'object',
+      required: ['expression'],
+      additionalProperties: false,
+    });
     expect(resolveCalculateScript()).toMatch(/plugins[\\/]brain[\\/]calculate-worker\.py$/);
+  });
+
+  it('executes the real adjacent calculate implementation', async () => {
+    const tool = createCalculateTool();
+    const response = JSON.parse((await tool.execute({ expression: '1280 * 0.85' }, context)).spoken);
+    expect(response).toEqual({
+      ok: true,
+      result: { type: 'number', value: '1088', display: '1088', approximate: false },
+    });
+  });
+
   it.each([
     ['datetime.datetime.now(zoneinfo.ZoneInfo("Asia/Shanghai"))', 'datetime'],
     ['datetime.date(2026,1,31) + relativedelta(months=1)', 'date'],
@@ -65,6 +113,69 @@ import relativedeltaFixture from './fixtures/calculate-relativedelta-cases.json'
     });
   });
 
+  it('runs each request in a fresh Python process with no inherited secret', async () => {
+    process.env.CPM_CALCULATE_TEST_SECRET = 'must-not-reach-worker';
+    const script = pythonScript(`
+import json
+import os
+import sys
+
+request = json.load(sys.stdin)
+value = str(os.getpid()) if request["expression"] == "state" else "0"
+if os.environ.get("CPM_CALCULATE_TEST_SECRET"):
+    value = "999"
+print(json.dumps({"ok": True, "result": {
+    "type": "number", "value": value, "display": value, "approximate": False
+}}))
+`);
+    const tool = createCalculateTool({ python: 'python3', script });
+    const first = JSON.parse((await tool.execute({ expression: 'state' }, context)).spoken);
+    const second = JSON.parse((await tool.execute({ expression: 'state' }, context)).spoken);
+    expect(first.result.value).not.toBe('999');
+    expect(second.result.value).not.toBe('999');
+    expect(first.result.value).not.toBe(second.result.value);
+  });
+
+  it('rejects bad requests before spawning and validates worker responses', async () => {
+    const markerRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cpm-calculate-marker-'));
+    roots.push(markerRoot);
+    const marker = path.join(markerRoot, 'started');
+    const script = pythonScript(`
+import json
+from pathlib import Path
+import sys
+
+Path(${JSON.stringify(marker)}).write_text("started")
+json.load(sys.stdin)
+print(json.dumps({"unexpected": True}))
+`);
+    const tool = createCalculateTool({ python: 'python3', script });
+    const badRequest = JSON.parse((await tool.execute({ expression: '1+1', extra: true }, context)).spoken);
+    expect(badRequest.error.code).toBe('invalid_request');
+    expect(fs.existsSync(marker)).toBe(false);
+    const badResponse = JSON.parse((await tool.execute({ expression: '1+1' }, context)).spoken);
+    expect(badResponse.error.code).toBe('internal_error');
+    expect(fs.existsSync(marker)).toBe(true);
+  });
+
+  it('kills a timed-out worker and returns the calculator timeout shape', async () => {
+    const script = pythonScript(`
+import json
+import sys
+import time
+
+json.load(sys.stdin)
+time.sleep(1)
+print("{}")
+`);
+    const tool = createCalculateTool({ python: 'python3', script, timeoutMs: 20 });
+    const response = JSON.parse((await tool.execute({ expression: '1+1' }, context)).spoken);
+    expect(response).toEqual({
+      ok: false,
+      error: { code: 'evaluation_timeout', message: 'Evaluation took too long.' },
+    });
+  });
+});
 
 // ─────────────────────────────────────────────────────────────
 // relativedelta 两条路径：python-dateutil（装了就用）与 worker 内置实现（没装时）

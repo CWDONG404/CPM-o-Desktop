@@ -176,7 +176,10 @@ const TOOL_NAME_SHOW_CARD = 'show_card';
 const TOOL_NAME_DELEGATION_CONTROL = 'delegation_control';
 /** 历史进度查询工具：已并入 delegate_task（只带 task_id 的查询形态），同上只作挡板。 */
 const TOOL_NAME_QUERY_TASK_PROGRESS = 'query_task_progress';
+/** 前台搜索工具（公开名 web_search；复用 brain 的多服务商自动降级实现）。 */
+const TOOL_NAME_SEARCH = 'web_search';
 /** 前台精确计算工具（独立 Python worker）。 */
+const TOOL_NAME_CALCULATE = 'calculate';
 const TOOL_NAME_CLIENT_LOCATION = 'get_client_location';
 const TOOL_NAME_CURRENT_TIME = 'get_current_time';
 const TOOL_NAME_CARD_EVENT = 'card_event';
@@ -401,6 +404,7 @@ export const o5ConfigSpec = defineConfigSpec({
     showCardEnabled: z.boolean(),
     contentBlockEnabled: z.boolean(),
     searchEnabled: z.boolean(),
+    calculateEnabled: z.boolean(),
     locationEnabled: z.boolean(),
     /** 定位拿不到（超时 / 拒绝 / 不支持）时按这个默认城市答（留空 = 不兜底，只回状态）。 */
     locationFallback: z.string().max(80),
@@ -593,9 +597,15 @@ export const o5ConfigSpec = defineConfigSpec({
       tier: 'common',
     },
     searchEnabled: {
+      label: 'web_search 开关',
       help:
+        '前台搜索工具：语音模型统一调用 web_search，并复用任务模型的多服务商自动降级链。' +
         '命中「结构化、值得展示」的结果时随 tool_result 附一张卡片直出。默认开；已部署的 v3 checkpoint 对工具面敏感，' +
         '未训练过 web_search 的 checkpoint 可在这里关闭做对照。变更下次会话生效。',
+      tier: 'common',
+    },
+    calculateEnabled: {
+      label: 'calculate 开关',
       help: '前台精确计算工具。默认开；每次调用使用独立 Python 进程，调用后销毁。',
       tier: 'common',
     },
@@ -970,6 +980,7 @@ export function lifecycleWirePayload(event: WireLifecycleEvent): Record<string, 
  * function call）。委派与进度查询已合并进 delegate_task 一个函数——查询形态始终可用，
  * queryTaskProgressEnabled 只控制是否额外追加「进度纪律」提示词（工具名与参数面不变）。
  * delegation_control / query_task_progress 两个历史函数无论遗留配置如何都不再暴露。
+ * calculate / show_card / web_search 各自由自己的开关控制。
  * 导出供单测核对工具面钳制。
  */
 export function filterForegroundTools(
@@ -979,6 +990,7 @@ export function filterForegroundTools(
     showCardEnabled: boolean;
     contentBlockEnabled: boolean;
     searchEnabled: boolean;
+    calculateEnabled: boolean;
     locationEnabled: boolean;
     timeEnabled: boolean;
     cardEventEnabled: boolean;
@@ -996,6 +1008,7 @@ export function filterForegroundTools(
   // contentBlockEnabled 转为「是否允许 show_card 承接 block 展示」的总闸，判定落在 interaction-bridge。
   // 前台搜索独立开关；默认开启，未训练过 web_search 的 checkpoint 仍可一键关闭对照。
   if (!switches.searchEnabled) disabled.add(TOOL_NAME_SEARCH);
+  if (!switches.calculateEnabled) disabled.add(TOOL_NAME_CALCULATE);
   if (!switches.locationEnabled) disabled.add(TOOL_NAME_CLIENT_LOCATION);
   if (!switches.timeEnabled) disabled.add(TOOL_NAME_CURRENT_TIME);
   if (!switches.cardEventEnabled) disabled.add(TOOL_NAME_CARD_EVENT);

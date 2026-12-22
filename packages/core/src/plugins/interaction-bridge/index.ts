@@ -164,6 +164,8 @@ type DeferredBackendInput =
       closeKind?: PipeCloseKind;
       onDelivered?: () => void;
     };
+import { CALCULATE_TOOL_DEFINITION } from '../brain/calculate-tool';
+import { WEB_SEARCH_TOOL_DEFINITION } from '../brain/center-tools';
 import { MAP_SEARCH_TOOL_DEFINITION } from './map-search-tool';
 import { AmapError, describeRoute, parseMapSearchArgs, runMapSearch } from '../../services/amap-client';
 import { BUS_TOPIC_CEREBELLUM_STANDALONE, BUS_TOPIC_TASK_FRONT_REPLY, CONTENT_BLOCK_AUTO_SHOW_MAX } from '../../constants';
@@ -608,6 +610,7 @@ const DEFAULT_FOREGROUND_TOOLS: ToolDefinition[] = [
   // o5-adapter.contentBlockEnabled 打开时整条换成 SHOW_CARD_CONTENT_BLOCK_TOOL_DEFINITION（见 composeForegroundPrompt）。
   SHOW_CARD_TOOL_DEFINITION,
   FOREGROUND_DELEGATE_TASK_TOOL_DEFINITION,
+  WEB_SEARCH_TOOL_DEFINITION,
   {
     type: 'function',
     function: {
@@ -4364,6 +4367,8 @@ class CoreInteractionDuplex implements InteractionDuplex {
     } else if (name === 'delegation_control') {
       // 历史工具：已并入 delegate_task（查询形态），老 checkpoint 残留调用给指路回填
       this.backfill(toolCallId, JSON.stringify({ ok: false, error: '工具已停用，请使用 delegate_task（查进度只带 task_id）' }), startedAt, 'failed', { name, refId: toolCallId });
+    } else if (name === 'web_search') {
+      // 前后台共用 web_search 定义与自动降级实现。
       let searchArgs: unknown;
       try {
         searchArgs = argsRaw.trim() === '' ? {} : JSON.parse(argsRaw);
@@ -4371,6 +4376,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
         searchArgs = {};
       }
       ctx.brain
+        .executeTool('web_search', searchArgs, {
           // 前台直调工具记为会话级（不挂「最新任务」：任务被停止时不该连带中断/归档前台搜索）
           taskId: this.frontTaskId('session'),
           ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
@@ -4394,13 +4400,35 @@ class CoreInteractionDuplex implements InteractionDuplex {
             refId: toolCallId,
           });
         });
+    } else if (name === 'calculate') {
+      // 与后台 ReAct 共用同一个显式注册项；calculator worker 每次调用独立拉起并退出。
       // 设置页开关热生效（会话中途关掉，残留调用也不执行 worker）；例外：屏蔽后台的档位（frontend-only）强制开启了
       // 纯本地三件套，本会话工具面里有它就照常算——否则提示词写着能用、调用却回【已停用】
       if (!ctx.o5.config.calculateEnabled && !(this.backendOff && this.enabledToolNames.has(name))) {
+        this.backfill(toolCallId, '[已停用] calculate 未向当前前台会话开放。', startedAt, 'failed', {
+          name,
+          refId: toolCallId,
+        });
+        return;
+      }
+      ctx.brain
+        .executeTool(name, argsRaw, {
           taskId: this.frontTaskId('session'),
+          ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
+          ...(this.memoryNamespace !== undefined ? { memoryNamespace: this.memoryNamespace } : {}),
           surface: 'frontend',
           runtime: this.runtimeContext([]),
           signal: this.pipes.signalFor(toolCallId),
+        })
+        .then((result) => {
+          this.backfill(toolCallId, result.spoken, startedAt, 'done', { name, refId: toolCallId });
+        })
+        .catch((error) => {
+          this.backfill(toolCallId, `[工具失败] calculate：${String(error).slice(0, 200)}`, startedAt, 'failed', {
+            name,
+            refId: toolCallId,
+          });
+        });
     } else if (name === 'get_current_time') {
       this.backfill(toolCallId, JSON.stringify(this.currentTimeResult()), startedAt, 'done', { name, refId: toolCallId });
     } else if (name === 'get_client_location') {

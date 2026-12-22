@@ -111,6 +111,7 @@ import {
   SUBTASK_STATUS_TOOL_NAME,
   createSubtaskManagementTools,
 } from './subtask-tools';
+import { createCalculateTool } from './calculate-tool';
 import { createFindToolsTool, FIND_TOOLS_TOOL_NAME } from './find-tools';
 import { createMapSearchTool } from './map-tool';
 import { createPageTools } from './page-tools';
@@ -213,6 +214,13 @@ export {
   type BrainRouterMode,
 } from './router-config';
 export { RouterLlmClient, ROUTER_MAX_TOKENS } from './router-llm';
+export {
+  CALCULATE_TOOL_DEFINITION,
+  createCalculateTool,
+  resolveCalculatePython,
+  resolveCalculateScript,
+  type CalculateToolOptions,
+} from './calculate-tool';
 import type { WebSearchChain } from './web-search';
 // 类型侧引入以激活 Context 模块增强（ctx.ruleGate / ctx.traceLog；终态淘汰经 ctx.get('taskSession') 看会话实时状态）
 import { renderEventLine } from '../memory/events';
@@ -1458,6 +1466,7 @@ export class BrainCenter extends ConfigurablePlugin<typeof brainConfigSpec.schem
     // 子智能体的查询与管理（agent_status / agent_run_detail / cancel_agent，与 run_agent 共用开关）
     for (const tool of createAgentManagementTools(ctx)) this.toolExecutor.register(tool, 'builtin');
     this.toolExecutor.register(createFrontDynamicTool(ctx), 'builtin');
+    this.toolExecutor.register(createCalculateTool(), 'builtin');
     // 八中心工具面（§3：search_memory/todo/cron/note/memory_l1/web_search）
     // cron_schedule 的防失控判定要查任务来源：直接传台账查询（brain 自己的上下文不声明 brain 依赖）
     for (const tool of createCenterTools(ctx, config.webSearch, (taskId) => this.observe(taskId))) {
