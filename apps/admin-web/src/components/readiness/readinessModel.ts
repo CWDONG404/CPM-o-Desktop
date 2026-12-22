@@ -1,6 +1,7 @@
 /**
  * 就绪中心模型（纯数据变换，无 React 依赖；抽屉、侧栏状态点、单测共用）。只有两份事实、一处判定：
  * - 体检全量项（/health/precheck，与诊断体检、就绪清单、开始页同一 query）：一项一行，顺序照服务端；
+ *   状态 / 标签与诊断体检同口径（precheckItems.rowState / itemLabel），语音模型行按前台协议换标题（GPT-Live）；
  * - 语音链路（store/voiceLink：配置端点 + 当前会话 session.state，侧栏状态点原先的语义）：注在体检的语音模型一行里
  *  （「当前链路：已连接 / 排队中 · 第 2 位 / 空闲」）。链路要人处理（未配置 / 连不上）时这一行至少按「待处理」算；
  *   体检本身正常时，落点换成链路给的深链（出错字段 / TLS 开关 / 端点，voiceLinkSettingsPath）。
@@ -58,6 +59,7 @@ export function voiceLinkNote(link: VoiceLinkInfo, t: Messages['readiness']['lin
 export interface ReadinessRowsOptions {
   /** 当前语音链路；不给则语音模型行不注链路。 */
   link?: VoiceLinkInfo;
+  /** 前台运行协议（o5-adapter.dialect）：gpt-live 时语音模型行写「语音模型（GPT-Live）」。 */
   voiceDialect?: string;
 }
 

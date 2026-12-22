@@ -48,6 +48,7 @@ import { MarkdownText } from '../MarkdownText';
 import { formatBytes } from '../../utils/formatBytes';
 import { ACCENT, BG_CONTAINER, BORDER_SUBTLE, FONT_UTILITY, STATUS_OK, TEXT_PRIMARY, TEXT_SECONDARY } from '../../theme/tokens';
 import { errorText, formatTime } from './appInfoFormat';
+import { LegalInformation } from '../compliance/LegalInformation';
 
 const STATUS_POLL_MS = 500;
 const BUSY_STATES: ReadonlySet<string> = new Set(['downloading', 'verifying', 'installing']);
@@ -511,6 +512,7 @@ export function AboutPanel({ afterVersion }: AboutPanelProps = {}) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <LoadError title={m.about.loadTitle} error={info.error} onRetry={() => void info.refetch()} />
         {afterVersion}
+        <LegalInformation />
       </div>
     );
   }
@@ -520,6 +522,7 @@ export function AboutPanel({ afterVersion }: AboutPanelProps = {}) {
       {afterVersion}
       <UpdateCard info={info.data} />
       {info.data.desktop && <BrowserCard />}
+      <LegalInformation />
     </div>
   );
 }

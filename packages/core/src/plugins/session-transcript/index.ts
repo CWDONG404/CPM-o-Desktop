@@ -177,11 +177,18 @@ export class SessionTranscriptCenter {
       return {
         ...frame,
         startedAt: row.started_at,
+        // 录音段 id 进转写行 meta.utteranceIds：前台记忆事件据此关联原始语音
+        utteranceId: row.id,
         ...(frame.unitIndex === undefined && row.unit_from !== null ? { unitIndex: row.unit_from } : {}),
       };
     } catch {
       return frame; // 没有录音表（残缺库）等：用到达时间
     }
+  }
+
+  /** 模型 session 切换：落下当前残段，保留逻辑会话聚合器与序号。 */
+  flushSession(sessionId: string): void {
+    this.flush(sessionId);
   }
 
   /**
@@ -195,6 +202,8 @@ export class SessionTranscriptCenter {
     } catch {
       // 旁路纪律
     }
+  }
+
   /** 会话收尾：收束残段并释放聚合器。永不抛错。 */
   endSession(sessionId: string | undefined): void {
     if (sessionId === undefined) return;
@@ -211,6 +220,21 @@ export class SessionTranscriptCenter {
     }
     this.seqs.delete(sessionId);
     this.claimedUtterances.delete(sessionId);
+  }
+
+  /**
+   * 照片描述行（source=vision，role=system）：不经聚合器，直接落一行。会话已收尾也照写——
+   * 描述是异步生成的，晚于会话结束到达时仍应进入该会话的记忆。永不抛错。
+   */
+  appendVision(sessionId: string, entry: { ts: number; text: string; meta: Record<string, unknown> }): void {
+    if (sessionId === '' || entry.text.trim() === '') return;
+    try {
+      // 描述期间会话被删：不留孤儿行
+      if (!this.ctx.sqlite.db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(sessionId)) return;
+    } catch {
+      return;
+    }
+    this.write(sessionId, { ts: entry.ts, role: 'system', source: 'vision', text: entry.text, meta: entry.meta });
   }
 
   list(sessionId: string, after = 0, limit?: number): SessionTranscriptItem[] {

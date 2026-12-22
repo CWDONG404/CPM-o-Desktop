@@ -1,11 +1,15 @@
+/**
  * CUA 指令执行（「指令操作」模式）：消费 CuaPlanStream 的工具调用流（act / find / check / say / draw），
  * 把行命令里的 @"目标" / @tN 用本机解析器定位（无障碍树 → 视觉 grounding 模型），再交给原生辅助进程执行；
  * 每一步的开始 / 结束推成 cua.event，屏幕上的光标 / 圈选 / 提示 / 墨迹推成覆盖层事件。
+ *
  * 逻辑移植自 freefall（live/agent.py）：模型只描述目标、不写坐标；指针动作的原始坐标必须落在某个
  * 已解析目标附近（RAW_TOLERANCE_PX），否则拒绝；fail-stop（一行失败后面的行不执行，结果交回模型）；
  * 输入后按回车要求先看到新画面（no_fresh_frame）；check 要求动作后的新画面（否则 no_fresh_frame）。
+ */
 import { randomUUID } from 'node:crypto';
 import type { CuaCommandResult, CuaCursorMode, CuaEvent, CuaOverlayEvent, CuaOverlayState, CuaRoute } from '@cpmo/protocol';
+import type { CuaConversation, CuaTurn } from './conversation';
 import { lineVerb, parseLine, POINTER_VERBS, REF_VERBS, type LineCommand } from './commands';
 import { DrawBudget, GRID, NORM1000, gridToPx, type DrawArgs, type DrawSpec } from './draw';
 import { normalizeAppName, validAppName } from './app-names';
@@ -20,17 +24,74 @@ import {
   type CuaToolCall,
 } from './planner';
 import type { CuaActuator, CuaHelperElement, CuaHelperObserveResult, CuaScreenshot } from './types';
+
+export interface CuaRunOptions {
+  commandId: string;
+  route: CuaRoute;
+  command: string;
+  /** 已在跑的规划（asr 路线投机命中时复用；缺省现建）。 */
+  plan?: CuaPlanStream;
+  /** 规划用的屏幕快照（plan 缺省时用；undefined = 现取一次）。 */
+  screen?: CuaHelperObserveResult;
+  emit: (event: CuaEvent) => void;
+  signal?: AbortSignal;
+  /** 时延拆分（asr 路线：说完 → 定稿；定稿 ASR 耗时；是否命中投机规划）。 */
+  timing?: { endpointMs?: number; asrMs?: number; speculativeHit?: boolean };
   /** 覆盖层事件出口（缺省用 deps.overlay）。 */
   overlay?: (event: CuaOverlayEvent) => void;
   /** 提示词 / 工具定义 / 消息脚手架语言（缺省 zh）。 */
   locale?: CuaPromptLanguage;
+}
+
+export interface CuaRunnerDeps {
+  actuator: CuaActuator | undefined;
   plannerConfig: (locale?: CuaPromptLanguage) => CuaPlannerConfig;
+  installedApps: () => readonly string[];
+  /** fresh：动作执行后再规划，不用缓存的快照。 */
+  observe: (options?: { fresh?: boolean }) => Promise<CuaHelperObserveResult | undefined>;
+  /** 动作后的等待：界面稳定就提前结束，maxMs 是上限（缺省定长等待）。actionEndedAt：最近一个动作结束的 performance.now()。 */
+  waitSettled?: (maxMs: number, actionEndedAt?: number) => Promise<void>;
+  confirmRisky: () => boolean;
+  dryRun: () => boolean;
+  maxRounds: () => number;
+  maxSteps: () => number;
+  /** 跨指令的对话历史（缺省不带历史）。 */
+  conversation?: CuaConversation;
   /** 覆盖层事件出口（光标 / 圈选 / 提示 / 墨迹）；缺省不发。 */
   overlay?: (event: CuaOverlayEvent) => void;
+  /** 测试注入（缺省全局 fetch）。 */
+  fetchImpl?: typeof fetch;
+  log?: (message: string) => void;
+}
+
+/** 辅助进程错误码（"<code>: <英文说明>"）→ 桌宠气泡上的中文；不认识的原样返回。 */
+export function friendlyHelperError(message: string): string {
+  const code = message.split(':', 1)[0]?.trim() ?? '';
+  const detail = message.slice(code.length + 1).trim();
+  switch (code) {
+    case 'no_accessibility':
+      return '没有「辅助功能」权限：到 系统设置 › 隐私与安全性 › 辅助功能 打开 CPM-o Desktop，然后退出并重新打开应用';
     case 'no_screen':
       return '没有「屏幕录制」权限：到 系统设置 › 隐私与安全性 › 屏幕录制 打开 CPM-o Desktop，然后退出并重新打开应用';
+    case 'element_not_found':
+      return '界面上没找到要操作的元素（界面可能已变化）';
+    case 'app_not_found':
+      return `没找到应用：${detail}`;
+    case 'file_not_found':
+      return `没找到文件或文件夹：${detail}`;
     case 'no_fresh_frame':
       return '输入后还没看到界面更新，没有按回车（先用 check 或看屏幕确认）';
+    case 'timeout':
+      return '操作超时';
+    case 'helper_unavailable':
+    case 'helper_not_running':
+    case 'helper_exited':
+      return '电脑操作辅助进程不可用';
+    default:
+      return message;
+  }
+}
+
 /** 行命令 / 工具调用执行中途的「可预期失败」（message 已是中文原因）。 */
 class LineError extends Error {
   readonly code: string;
@@ -39,6 +100,9 @@ class LineError extends Error {
     super(message);
     this.code = code;
     this.extra = extra;
+  }
+}
+
 const RAW_TOLERANCE_PX = 16;
 const ELEMENT_TABLE_SIZE = 80;
 /** 动作后等新画面的上限（check / 回车守卫）。 */
@@ -64,10 +128,15 @@ const DRAW_BRIEF: Record<string, string> = {
   answer: '答案卡片',
   clear: '清除绘制',
 };
+
 /** 模型回的文字像不像在提问（像就当 ask，不像就当汇报结果）。 */
 export function looksLikeQuestion(text: string): boolean {
   const t = text.trim();
   return /[?？]\s*$/.test(t) || /[吗呢][。.!！]?\s*$/.test(t) || /请问|请说明|请告诉|是指|哪一个|哪个/.test(t);
+}
+
+/** 截图变化低于这个比例（且元素列表一模一样）算「屏幕没变」。 */
+const NO_CHANGE_FRACTION = 0.01;
 
 /** 告诉模型上一轮动作没起作用。 */
 export const NO_CHANGE_NOTE = '执行后屏幕没有任何变化：刚才的动作可能没起作用，先 check 或 observe 确认，不要原样重复，换一种做法';
@@ -99,9 +168,33 @@ export interface CuaLiveSession {
   callTool(call: CuaLiveToolCall): Promise<CuaLiveCallOutcome>;
   close(): void;
 }
+
+function elementSignature(screen: CuaHelperObserveResult): string {
+  return JSON.stringify([
+    screen.app?.name,
+    screen.window?.title,
+    screen.focused?.role,
+    screen.focused?.title,
+    (screen.elements ?? []).map((item) => [item.role, item.title, item.value, item.frame?.map(Math.round)]),
+  ]);
+}
+
+/**
  * 动作前后屏幕「基本没变」：两边都有截图，截图是同一帧或变化 < 1%，并且可读元素完全一样。
  * 只看截图会把输入几个字这类小变化当成没变，所以两样都没变才算；没有截图时不下结论。
+ */
+export function screenUnchanged(before: CuaHelperObserveResult | undefined, after: CuaHelperObserveResult | undefined): boolean {
+  const a = before?.screenshot;
+  const b = after?.screenshot;
+  if (before === undefined || after === undefined || a === undefined || b === undefined) return false;
+  const sameShot =
+    a === b ||
     a.base64 === b.base64 ||
+    (a.seq !== undefined && b.seq === a.seq) ||
+    (a.seq !== undefined && b.sinceSeq === a.seq && b.changedFraction !== undefined && b.changedFraction < NO_CHANGE_FRACTION);
+  return sameShot && elementSignature(before) === elementSignature(after);
+}
+
 /** 工具调用 → 一句可读描述（日志 / 事件）。 */
 export function describeStep(call: CuaToolCall): string {
   const text = (key: string, max = 24): string => {
@@ -132,6 +225,8 @@ export function foundShortLabel(found: Found): string | undefined {
   const m = /"([^"]+)"/.exec(found.label);
   const text = (m !== null ? m[1]! : found.label).trim();
   return text === '' ? undefined : text;
+}
+
 /** 行命令 → 桌宠气泡上的一句话。target：由 @"描述" 解析到的目标名（指针动作才有）。 */
 export function describeCommand(cmd: LineCommand, elements?: readonly CuaHelperElement[], target?: string): string {
   const a = cmd.args;
@@ -185,9 +280,11 @@ export function describeCommand(cmd: LineCommand, elements?: readonly CuaHelperE
       return cmd.verb;
   }
 }
+
 /** 高风险动作（confirmRisky 开着时要用户确认）：退出类快捷键、名为退出/删除/注销之类的元素。 */
 const RISKY_ELEMENT = /^(退出|退出登录|立即退出|删除|彻底删除|永久删除|抹掉|注销|关机|重启|清空|格式化|quit|force quit|delete|erase|log out|sign out|shut down|restart|format)$/i;
 const RISKY_COMBOS = new Set(['cmd+q', 'cmd+shift+q', 'cmd+option+escape']);
+
 function isRisky(cmd: LineCommand, elements: readonly CuaHelperElement[]): boolean {
   if (cmd.verb === 'press' && cmd.args.n === undefined) {
     const combo = (cmd.args.keys ?? []).join('+');
@@ -344,15 +441,39 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
       out.y = cy;
   }
   return out;
+}
+
+export class CuaRunner {
+  constructor(private readonly deps: CuaRunnerDeps) {}
+
+  /** 新建一次规划（asr 路线投机用；o5 路线 run() 内部也走它）。缺省带上当前对话历史。 */
   startPlan(
     command: string,
     screen: CuaHelperObserveResult | undefined,
     options: { turns?: readonly CuaTurn[]; instruction?: string; append?: readonly CuaPlanMessage[]; locale?: CuaPromptLanguage } = {},
   ): CuaPlanStream {
+    const turns = options.turns ?? this.deps.conversation?.current() ?? [];
+    return new CuaPlanStream(
       this.deps.plannerConfig(options.locale),
+      {
+        command,
+        ...(screen !== undefined ? { screen } : {}),
+        installedApps: this.deps.installedApps(),
+        ...(turns.length > 0 ? { turns } : {}),
         ...(options.append !== undefined && options.append.length > 0 ? { append: options.append } : {}),
+        ...(options.instruction !== undefined ? { instruction: options.instruction } : {}),
+      },
+      this.deps.fetchImpl,
+    );
+  }
+
+  async run(options: CuaRunOptions): Promise<CuaCommandResult> {
+    const { commandId, route, emit, signal } = options;
     const locale = options.locale ?? 'zh';
+    const t0 = performance.now();
+    const ts = (): number => Date.now();
     const overlay = options.overlay ?? this.deps.overlay ?? ((): void => {});
+    emit({ type: 'cua.event', kind: 'command', commandId, route, text: options.command, ts: ts() });
 
     const plannerCfg = this.deps.plannerConfig(locale);
     const resolver = new Resolver({
@@ -363,6 +484,7 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
       ...(this.deps.fetchImpl !== undefined ? { fetchImpl: this.deps.fetchImpl } : {}),
     });
 
+    let plan = options.plan;
     let screen = options.screen ?? plan?.input.screen;
     if (screen === undefined) screen = await this.deps.observe();
     const screen0 = screen;
@@ -399,17 +521,24 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
     overlay(overlayEvent({ kind: 'presence', on: true, state: 'thinking' }));
     overlay(overlayEvent({ kind: 'clear' }));
 
+    const maxRounds = Math.max(1, this.deps.maxRounds());
+    const turns: CuaTurn[] = [];
     let ok = true;
     let summary = '';
     let commandMessages: CuaPlanMessage[] = [...(plan?.input.append ?? [])];
+    const planTimes: string[] = [];
     const planned: string[] = [];
+    const stepTimes: string[] = [];
     let executedAny = false;
 
     const setScreen = (value: CuaHelperObserveResult | undefined): void => {
       ctx.screen = value;
       ctx.shot = value?.screenshot;
       ctx.elements = (value?.elements ?? []).slice(0, ELEMENT_TABLE_SIZE);
+    };
 
+    try {
+      for (let round = 1; round <= maxRounds; round += 1) {
         if (plan === undefined) {
           plan = new CuaPlanStream(
             this.deps.plannerConfig(locale),
@@ -422,6 +551,7 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
             },
             this.deps.fetchImpl,
           );
+        }
         const currentPlan = plan;
         const roundStartMessages = commandMessages.length;
         emit({ type: 'cua.event', kind: 'planning', commandId, route, text: options.command, ts: ts() });
@@ -452,11 +582,16 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
             if (ctx.stop !== undefined) break;
           }
         } catch (error) {
+          ok = false;
           summary = `执行出错：${error instanceof Error ? error.message : String(error)}`;
           ctx.stop = { kind: 'error', ok: false, message: summary };
+        }
         await currentPlan.done;
+        {
           const t = currentPlan.timing;
+          const ms = (value: number | undefined): string => (value === undefined ? '-' : String(Math.round(value)));
           const seen = currentPlan.input.screen;
+          const front = seen === undefined ? '无快照' : `前台 ${seen.app?.name ?? '?'}${seen.window?.title ? `「${seen.window.title.slice(0, 30)}」` : ''} 元素${seen.elements?.length ?? 0}${seen.truncated === true ? '+' : ''}`;
           planTimes.push(
             `第${round}轮 ${front} 首调${ms(t.firstToolMs)}/完${ms(t.doneMs)}ms${t.hedge === 'won' ? '（补发胜出）' : t.hedge === 'sent' ? '（补发未用上）' : ''} 缓存${t.cachedTokens ?? '-'}/${t.promptTokens ?? '-'}tok${seen?.screenshot !== undefined ? ' 带图' : ''}`,
           );
@@ -478,6 +613,7 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
           ok = false;
           summary = '已取消';
           break;
+        }
         if (ctx.stop !== undefined) {
           const stop = ctx.stop;
           ok = stop.ok;
@@ -490,7 +626,11 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
           break;
         }
         if (currentPlan.error !== undefined && !currentPlan.aborted) {
+          ok = false;
           summary = `规划失败：${currentPlan.error.message}`;
+          emit({ type: 'cua.event', kind: 'error', commandId, route, message: summary, ts: ts() });
+          break;
+        }
         if (callsInRound === 0) {
           const reply = currentPlan.text.trim();
           const hadToolCalls = ctx.stepNo > 0;
@@ -512,8 +652,14 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
             summary = '没有可执行的动作';
             emit({ type: 'cua.event', kind: 'error', commandId, route, message: summary, ts: ts() });
           }
+          break;
+        }
         if (round === maxRounds) {
+          ok = false;
+          summary = `做了 ${maxRounds} 轮还没做完，已停下`;
           emit({ type: 'cua.event', kind: 'error', commandId, route, message: summary, ts: ts() });
+          break;
+        }
         // 下一轮：看新屏幕，把新画面作为一条 user 消息接在后面，模型据此决定下一步
         const before = ctx.screen;
         const fresh = await this.deps.observe({ fresh: true });
@@ -530,7 +676,13 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
               role: 'user',
               content: renderUserContent({ command: options.command, screen: fresh, turns: [], instruction }, locale),
             });
+          }
+        }
         plan = undefined;
+      }
+    } finally {
+      this.deps.conversation?.commit(turns);
+    }
 
     if (ok && summary === '') summary = ctx.doneLabels.length > 0 ? `已完成：${ctx.doneLabels.join('，')}` : '已完成';
     if (ctx.stop?.kind === 'done') {
@@ -546,6 +698,8 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
     const hideTimer = setTimeout(() => overlay(overlayEvent({ kind: 'presence', on: false })), 1_400);
     hideTimer.unref?.();
 
+    {
+      const total = performance.now() - t0;
       const first = ctx.firstStepAt !== undefined ? ctx.firstStepAt - t0 : undefined;
       const fromSpeech =
         first !== undefined && options.timing?.endpointMs !== undefined
@@ -553,11 +707,33 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
           : first !== undefined
             ? `收到指令→首动作 ${Math.round(first)}ms`
             : '没有动作';
+      const spec = options.timing?.speculativeHit === undefined ? '' : options.timing.speculativeHit ? '，提前规划命中' : '，提前规划未命中';
+      this.deps.log?.(
         `[cua] 指令「${options.command}」${finalOk ? '✓' : '✗'} ${summary}\n` +
+          `      耗时：${fromSpeech}${spec}；总 ${Math.round(total)}ms；规划 ${planTimes.join('；') || '-'}；执行(ms) ${stepTimes.join('，') || '-'}\n` +
           `      执行：${ctx.doneLabels.join(' → ') || '（无）'}${planned.length > 0 ? `\n      问题：${planned.slice(0, 6).join('；')}` : ''}`,
+      );
+    }
     const firstStepMs = ctx.firstStepAt !== undefined ? ctx.firstStepAt - t0 : undefined;
+    emit({
+      type: 'cua.event',
+      kind: 'done',
+      commandId,
+      route,
       ok: finalOk,
+      message: summary,
+      ms: performance.now() - t0,
+      timing: {
+        ...(options.timing?.endpointMs !== undefined ? { endpointMs: options.timing.endpointMs } : {}),
+        ...(options.timing?.asrMs !== undefined ? { asrMs: options.timing.asrMs } : {}),
+        ...(firstStepMs !== undefined ? { planFirstStepMs: firstStepMs } : {}),
+        ...(options.timing?.speculativeHit !== undefined ? { speculativeHit: options.timing.speculativeHit } : {}),
+      },
+      ts: ts(),
+    });
     return { commandId, ok: finalOk, summary, steps: ctx.doneLabels.length };
+  }
+
   // ─────────────────────────────── MiniCPM-o 5.5 freefall live 会话 ───────────────────────────────
 
   /**
@@ -1360,16 +1536,22 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
     }
     this.emitAction(ctx, step, 'draw', label, 'done', { ms: performance.now() - startedAt });
     return { ok: true, result: { ok: true, done }, label };
+  }
+
   /** 执行一条绘制：预算检查 → 换算全局点 → 发覆盖层 ink 事件。 */
   private drawSpec(ctx: RunContext, spec: DrawSpec, raw: string): void {
     if (spec.verb === 'clear') {
       ctx.budget.cleared();
       ctx.overlay(overlayEvent({ kind: 'clear' }));
+      return;
+    }
     if (spec.verb === 'erase') {
       const rejected = ctx.budget.check(spec, performance.now());
       if (rejected !== null) throw new LineError('draw_budget', rejected);
       const args = ctx.shot !== undefined ? drawArgsToGlobal(spec, ctx.shot) : spec.args;
       ctx.overlay(overlayEvent({ kind: 'erase', ...(spec.args.id !== undefined ? { id: spec.args.id } : {}), ...(args.x !== undefined ? { args: { x: args.x, y: args.y, w: args.w, h: args.h } } : {}) }));
+      return;
+    }
     const rejected = ctx.budget.check(spec, performance.now());
     if (rejected !== null) throw new LineError('draw_budget', rejected);
     let args: DrawArgs;
@@ -1390,6 +1572,7 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
 
   private async helper(ctx: RunContext, op: string, args: Record<string, unknown>, timeoutMs = 5_000): Promise<unknown> {
     void ctx;
+    const actuator = this.deps.actuator;
     if (actuator === undefined) throw new Error('helper_unavailable: 电脑操作辅助进程不可用');
     const response = await actuator.request(op, args, { timeoutMs, ...(this.deps.dryRun() ? { dry: true } : {}) });
     return response.result;
@@ -1399,3 +1582,5 @@ function elementDrawGeometry(verb: string, frame: [number, number, number, numbe
   private async pause(ms: number, lastActionEndedAt?: number): Promise<void> {
     if (this.deps.waitSettled !== undefined) return this.deps.waitSettled(ms, lastActionEndedAt);
     await sleep(ms);
+  }
+}

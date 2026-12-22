@@ -223,6 +223,7 @@ export const settings: Shape<typeof zh> = {
     labels: {
       sqlite: 'SQLite データベース',
       'config-seed': '設定センターの seed',
+      'o5-adapter': '音声モデル（MiniCPM-o 5.5）',
       'o5-standalone': '独立テキストチャネル（standalone）',
       brain: 'タスクモデル（バックグラウンドエージェント）',
       executor: 'コマンド実行 · サブエージェント',
@@ -350,7 +351,10 @@ export const settings: Shape<typeof zh> = {
         left_start_right_stop: '左クリックで開始、右クリックで終了',
         left_toggle_right_menu: '左クリックで開始／終了、右クリックでメニュー',
       },
+      mode: {
+        duplex: '音声で会話',
         cua: 'コマンド操作（音声なし）',
+      },
     },
     previewOpen: '開く',
     meta: { renderer: 'レンダラー', author: '作者', license: 'ライセンス', version: 'バージョン' },
@@ -412,6 +416,7 @@ export const settings: Shape<typeof zh> = {
     brainShared: '全言語共通',
     segmentCondition: (condition: string, tool?: string): string => {
       const map: Record<string, string> = {
+        'o5-full': 'MiniCPM-o 5.5 日常セッション',
         always: '常に',
         full: 'デフォルトプロファイル',
         delegate: 'delegate_task 有効時',
@@ -552,6 +557,7 @@ export const settings: Shape<typeof zh> = {
       notConfigured: '未設定',
       empty: '保存されたモデルはまだありません',
       emptyHint: {
+        voice: 'MiniCPM-o 5.5 や GPT-Live などのリアルタイム音声エンドポイントを追加します。この PC に保存され、いつでも切り替えられます',
         brain: 'OpenAI 互換または Anthropic のエンドポイントを追加します。キーを入れればバックグラウンドの作業を任せられます',
       },
       unsupported: 'このバージョンは複数の設定を保存できません。下の 1 行が現在動いている設定です',
@@ -656,6 +662,7 @@ export const settings: Shape<typeof zh> = {
     voice: {
       title: '音声モデル（前面）',
       description: '聞いて話す担当。カスタムの音声モデルエンドポイントはこの PC に保存され、クリックで使用できます',
+      providers: { omni: 'MiniCPM-o（Omni / MiniCPM-o 5.5）', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
       providerHelp: 'MiniCPM-o（Omni / MiniCPM-o 5.5）：全二重のリアルタイム音声モデル。FC duplex ゲートウェイ経由で接続し、デプロイが公開している WS アドレスを入力します。プロトコルとレシピはこれにだけ効きます。OpenAI GPT-Live（gpt-live-1）：OpenAI のリアルタイム音声モデル。Bearer 認証で、公式エンドポイントまたは互換ゲートウェイに接続します。セッションは分単位で課金され、ビデオには対応しません。調べもの・操作はこれまでどおりバックグラウンドに任せます',
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend の WebSocket アドレス。ws:// または wss:// で始まる必要があります。デプロイのポートは変わることがあります。つながらない場合はまずデプロイの生存を確認し、次にポートを確認してください。MiniCPM-o 5.5 Realtime API v4 のデプロイは wss://<ホスト>:<ポート>/e/<エンドポイント>/v1/realtime の形です（プロトコルは semantic-v4 を選択。自己署名証明書なら下の「TLS 証明書検証をスキップ」を「スキップする」にしてください）',

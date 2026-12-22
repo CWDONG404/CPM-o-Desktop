@@ -26,6 +26,7 @@ export const replay: Shape<typeof zh> = {
     unpinDesc: 'Снова подпадает под автоочистку (записи, журнал обмена, записи задач)',
     pinnedToast: 'Сохранён: больше не будет удаляться автоматически',
     unpinnedToast: 'Сохранение снято',
+    continueSession: 'Продолжить разговор',
     export: 'Экспорт',
     archive: 'В архив',
     unarchive: 'Вернуть из архива',

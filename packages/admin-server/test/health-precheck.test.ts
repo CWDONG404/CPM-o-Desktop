@@ -298,6 +298,7 @@ describe('runPrecheck action / off', () => {
     expect(o5.action?.href).toBe('/settings?ns=o5-adapter&field=ttsPromptAudioPath');
   });
 
+  it('GPT-Live：不报 MiniCPM-o 5.5 专属告警（TTS Prompt 等）；没 Token 判 fail 落 Token 字段，有 Token（配置或环境变量）判 ok', () => {
     const live = (token: unknown, env: NodeJS.ProcessEnv = {}) =>
       byKey(
         runPrecheck({
@@ -328,6 +329,7 @@ describe('runPrecheck action / off', () => {
     expect(live(SECRET_EMPTY, { O5_BACKEND_TOKEN: 'sk-env' }).status).toBe('ok');
   });
 
+  ])('第三方前台模型 %s：不报 MiniCPM-o 5.5 专属告警；没 Key 判 fail，Key 来自配置 / O5_BACKEND_TOKEN / %s 都判 ok', (dialect, envName, model) => {
   it('感知引擎：关闭标 off 落开关字段；模型缺失落模型目录；运行中 ok 落配置面', () => {
     const items = runPrecheck({
       config: gateway({}),
@@ -425,6 +427,7 @@ describe('runPrecheck action / off', () => {
     expect(en.map((item) => item.key)).toEqual(zh.map((item) => item.key));
     expect(en.map((item) => item.status)).toEqual(zh.map((item) => item.status));
     expect(en.map((item) => item.action?.href)).toEqual(zh.map((item) => item.action?.href));
+    expect(byKey(en, 'o5-adapter').label).toBe('Voice model (MiniCPM-o 5.5)');
     expect(byKey(en, 'o5-adapter').detail).toMatch(/Voice model not configured/);
     expect(byKey(en, 'brain').action).toEqual({ label: 'Add API key', href: '/settings?ns=brain&field=apiKey' });
     expect(byKey(en, 'asr').off).toBe(true);

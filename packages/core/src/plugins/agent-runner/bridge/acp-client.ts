@@ -151,12 +151,18 @@ export class AcpClient {
     await this.connection.request(ACP_METHODS.sessionSetMode, { sessionId, modeId }, { timeoutMs: this.requestTimeoutMs });
   }
 
+  /**
+   * 发一轮 prompt，直到 agent 回 stopReason（无超时：由调用方的取消 / 宽限 / kill 兜底）。
+   * extra = 跟在文字后面的内容块（图片：调用方先按 agentCapabilities.promptCapabilities.image 判断过）。
+   */
+  async prompt(sessionId: string, text: string, extra: ReadonlyArray<Record<string, unknown>> = []): Promise<AcpTurnResult> {
     const turn = this.stateFor(sessionId);
     resetTurnText(turn);
     this.cancels.set(sessionId, new AbortController());
     try {
       const res = await this.connection.request<AcpPromptResponse>(ACP_METHODS.sessionPrompt, {
         sessionId,
+        prompt: [{ type: 'text', text }, ...extra],
       });
       const stopReason = typeof res?.stopReason === 'string' ? res.stopReason : 'end_turn';
       const usage = res?.usage ?? undefined;

@@ -33,6 +33,7 @@ const ICONS: Record<DelegationActionKind, typeof ToolOutlined> = {
 /** 没转过去 / 没去查：图标用提醒色（文字本身已说清，颜色只是辅助）。 */
 const WARN: ReadonlySet<DelegationActionKind> = new Set(['rejected', 'unqueried']);
 
+/** 真正由前台 MiniCPM-o 5.5 发起的委派动作（unqueried = 前台没去查、系统补报，不算前台调用）。 */
 const FOREGROUND: ReadonlySet<DelegationActionKind> = new Set(['new', 'append', 'answer', 'cancel', 'query', 'rejected']);
 
 export function DelegationActionChip({ item, titleOf }: { item: ActivityAction; titleOf?: (delegationId: string) => string | undefined }) {

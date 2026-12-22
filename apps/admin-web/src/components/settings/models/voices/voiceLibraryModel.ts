@@ -3,10 +3,12 @@
  * - 卡片分三段：「跟随模型设置」一张（默认，没选过就是它）→ 预置音色（随包 7 个，服务端顺序；名字按 preset.key 出当前语言，
  *   卡上标性别 · 语种、来源与许可（有链接就带），默认那个多一个「默认」小标签；可试听、可选用，没有改名 / 删除）→
  *   我的音色（导入 / 录制，可改名、可删；使用中的不能删）；空时一行引导（导入一段或录一段）；
+ * - 提示：老核心没有 o5-adapter.voice → 不能选用；运行协议不是 semantic-v4 → 选用禁用 + 一句原因（库照常管理）；
  *   配置文件锁定 → 选用禁用 + 说明；会话进行中且选中的 ≠ 本场会话用的 → 「这场会话用的是 X，新选的从下一场开始」。
  */
 import type { SessionVoiceState, VoiceInfo, VoicePresetInfo } from '@cpmo/protocol';
 import type { Messages } from '../../../../i18n/messages';
+import { VOICE_FOLLOW_MODEL, sessionVoiceName, voiceDisplayName, voiceRefAudioLangOf, type VoiceSetting, type VoiceUnavailable } from '../../../../utils/voiceLibrary';
 
 type VoicesText = Messages['voices'];
 
@@ -44,10 +46,14 @@ export interface VoiceNotice {
 export interface VoiceSectionModel {
   /** 「跟随模型设置」那一张。 */
   follow: VoiceCardModel;
+  /** semantic-v5 没有「跟随模型」音色，直接选择 URL 参数语言。 */
+  showFollow?: boolean;
   /** 预置音色（含没带 preset 的随包音色）。 */
   presets: VoiceCardModel[];
   /** 我的音色（导入 / 录制）。 */
   mine: VoiceCardModel[];
+  /** semantic-v5 不支持上传参考音色，因此不显示「我的音色」分组。 */
+  showMine?: boolean;
   /** 「选用」为什么禁用（悬停说明）；可用 = undefined。 */
   selectBlocked?: string;
   notices: VoiceNotice[];
@@ -59,9 +65,11 @@ export interface VoiceSectionInput {
   setting: VoiceSetting;
   unavailable: VoiceUnavailable | undefined;
   dialect: string;
+  refAudioLang?: 'zh' | 'en';
   sessionVoice: SessionVoiceState | undefined;
 }
 
+/** 协议不可用的原因句。 */
 export function unavailableText(reason: VoiceUnavailable, dialect: string, words: VoicesText): string {
   switch (reason) {
     case 'loading':
@@ -77,6 +85,7 @@ export function unavailableText(reason: VoiceUnavailable, dialect: string, words
   }
 }
 
+/** 选用被挡住的原因（老核心 > 协议 > 配置文件锁定）；可用 = undefined。 */
 export function selectBlockedOf(input: Pick<VoiceSectionInput, 'setting' | 'unavailable' | 'dialect'>, words: VoicesText): string | undefined {
   if (input.setting.missing) return words.section.coreMissing;
   if (input.unavailable !== undefined) return unavailableText(input.unavailable, input.dialect, words);
@@ -125,6 +134,10 @@ function cardOf(voice: VoiceInfo, current: string | undefined, words: VoicesText
 }
 
 export function voiceSectionModel(input: VoiceSectionInput, words: VoicesText): VoiceSectionModel {
+  const languageOnly = input.dialect === 'semantic-v5';
+  const current = languageOnly && input.refAudioLang !== undefined
+    ? input.voices?.find((voice) => voiceRefAudioLangOf(voice) === input.refAudioLang)?.id ?? input.setting.value
+    : input.setting.value;
   const follow: VoiceCardModel = {
     key: FOLLOW_CARD_KEY,
     kind: 'follow',
@@ -136,6 +149,29 @@ export function voiceSectionModel(input: VoiceSectionInput, words: VoicesText): 
     manageable: false,
   };
   const cards = (input.voices ?? []).map((voice) => cardOf(voice, current, words));
+  const allPresets = cards.filter((card) => card.kind !== 'user');
+  // semantic-v5 端点只接受 ref_audio_lang=zh/en，不上传本机参考 WAV。每种语言保留一个预置入口。
+  const presets = languageOnly
+    ? allPresets.filter((card, index, list) => {
+        const voice = input.voices?.find((item) => item.id === card.id);
+        const primary = voiceRefAudioLangOf(voice);
+        return (primary === 'zh' || primary === 'en') && list.findIndex((candidate) => {
+          const other = input.voices?.find((item) => item.id === candidate.id);
+          return voiceRefAudioLangOf(other) === primary;
+        }) === index;
+      }).map((card) => {
+        const voice = input.voices?.find((item) => item.id === card.id);
+        const language = voiceRefAudioLangOf(voice);
+        if (language === undefined) return card;
+        return {
+          ...card,
+          credit: undefined,
+          name: words.card.language[language],
+          ...(voice?.preset !== undefined ? { meta: words.card.presetMeta(words.card.gender[voice.preset.gender] ?? voice.preset.gender, words.card.language[language]) } : {}),
+        };
+      })
+    : allPresets;
+  const mine = languageOnly ? [] : cards.filter((card) => card.kind === 'user');
   const notices: VoiceNotice[] = [];
   if (input.setting.missing) notices.push({ key: 'core', type: 'warning', message: words.section.coreMissing });
   else if (input.unavailable !== undefined && input.unavailable !== 'loading') {
@@ -147,4 +183,13 @@ export function voiceSectionModel(input: VoiceSectionInput, words: VoicesText): 
   const session = input.sessionVoice;
   const sessionHint = session !== undefined && current !== undefined && current !== session.id ? words.section.sessionHint(sessionVoiceName(session, input.voices, words.names)) : undefined;
   const selectBlocked = selectBlockedOf(input, words);
+  return {
+    follow,
+    presets,
+    mine,
+    ...(languageOnly ? { showFollow: false, showMine: false } : {}),
+    notices,
+    ...(selectBlocked !== undefined ? { selectBlocked } : {}),
+    ...(sessionHint !== undefined ? { sessionHint } : {}),
+  };
 }

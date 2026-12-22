@@ -13,6 +13,7 @@
  *   `extraActions` 在按钮行追加动作（如「跳过」）；
  * - 定位：`focusField` 挂载后滚到该字段并高亮两秒（就绪体检 / 深链 ?field= 落点；字段在高级档时自动展开折叠）；
  * - 字段提醒：`fieldNotices` 给某些字段在输入框上方挂一条提醒（如「提示词可能已过期」，由面板按体检结果给）；
+ * - 协议联动提示：o5-adapter 两个音频键在草稿协议为 semantic-v4 时给占位与说明首行（本机 WAV / builtin:，voiceProviders.localAudioHintOf）；
  * - 联动显示：uiHint.visibleWhen（如语音转写的本机 / 外部两套字段按「转写方式」切换）按表单当前草稿值决定显不显示，
  *   切换下拉即时生效；只影响显示，隐藏的字段原值不动、也不随表单提交；
  * - 预填草稿：`initialValues`（设置 › 模型 › 后台任务模型卡选服务商预设时传 {endpoint, model}）只改**草稿**：
@@ -162,6 +163,7 @@ function readonlyText(field: ConfigFieldDescriptor, t: ConfigFormText, none: str
   return field.kind === 'json' || typeof field.value !== 'string' ? toJsonText(field.value) : field.value;
 }
 
+/** 字段说明（Form.Item extra）：有协议联动首行（lead）时分两行、首行在上；没有就是注册表说明本身。 */
 export function fieldExtraOf(help: string | undefined, lead: string | undefined): ReactNode {
   if (lead === undefined || lead === '') return help;
   return (
@@ -296,6 +298,8 @@ export function ConfigForm({ descriptor, saving, onSave, onCheck, checking, only
     onCheck(draft);
   };
 
+  // 协议联动的输入提示（o5-adapter 两个音频键在 semantic-v4 下读本机 WAV / builtin:，引导「语音模型」步就有 dialect + TTS Prompt）：
+  // 协议取表单草稿，切下拉即时换；v3 / 其余配置面 → undefined，照旧
   const draftDialect = typeof values.dialect === 'string' ? values.dialect : undefined;
   const inputHintOf = (key: string) => localAudioHintOf(descriptor.namespace, key, draftDialect, t.o5LocalAudio);
 

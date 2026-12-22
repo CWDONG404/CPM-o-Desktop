@@ -239,6 +239,8 @@ export async function downloadModelFiles(options: ModelDownloadOptions): Promise
     const target = path.join(dir, file.rel);
     if ((await sizeOf(target)) === file.size) continue;
     const part = `${target}.part`;
+    // rel 可能带子目录（如 embedding 模型的 onnx/model_int8.onnx）：先建好父目录，否则 .part 打不开
+    await fs.promises.mkdir(path.dirname(target), { recursive: true });
     const failures: string[] = [];
     const kinds: ModelDownloadFailureKind[] = [];
     let installed = false;

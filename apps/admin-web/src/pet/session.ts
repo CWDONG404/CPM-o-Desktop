@@ -38,14 +38,18 @@ export function connectOptionsFromPrefs(prefs: PrefsForConnect): ConnectOptions 
   };
 }
 
+/**
  * 开始会话（已有会话在连 / 在跑时什么都不做）。overrides 覆盖按偏好拼出的选项（合并顺序：偏好在前、overrides 在后，
  * 同键由 overrides 覆盖——「指令操作」o5 路线带 surface='cua'、muteOnConnect=false、fc=true、video=true；
  * 缺省 = 原有语音对话，video 恒 false 来自 connectOptionsFromPrefs）。
+ */
+export async function startSession(overrides: Partial<ConnectOptions> = {}): Promise<void> {
   const store = useInteractionSessionStore.getState();
   if (store.status !== 'idle') return;
   // 桌宠是独立窗口、有自己一份 store：开始前从 localStorage 重读偏好（主窗口开始页刚改的语种 / 记忆空间等这里也拿得到；
   // localStorage 同步存储，rehydrate 同步落定）。没有可用存储（单测）时 persist 不在，跳过
   await useSessionPrefs.persist?.rehydrate();
+  await store.connect({ ...connectOptionsFromPrefs(useSessionPrefs.getState()), ...overrides });
 }
 
 /** 结束时要不要弹二选一：有进行中（queued / running）的后台委派。 */
@@ -143,6 +147,12 @@ export function selectBubbles(transcript: readonly TranscriptEntry[]): PetBubble
     }
   }
   return { user: toBubble(user), assistant: assistantBubble };
+}
+
+/** 圆球只显示本轮助手输出。用户条目仅用于划分回合，不进入字幕、悬停提示或收起计时。 */
+export function selectOrbBubbles(transcript: readonly TranscriptEntry[]): PetBubbles {
+  const { user, assistant } = selectBubbles(transcript);
+  return { user: null, assistant: user && assistant && user.id > assistant.id ? null : assistant };
 }
 
 /** 进行中的后台委派（queued / running；「后台任务 N」小标与「执行工具」状态用，与对话页右栏计数同口径）。 */

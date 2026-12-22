@@ -4,6 +4,7 @@
  * 可拖宽、可收起）。会话本体在 store，路由切换不断流。
  * 无活跃会话时：展示上一会话回灌视图，流首一行「上一会话 · 起止」；「新会话」在开始页。
  * 别的窗口（桌宠）持有会话时：视图实时跟随它（store.followed，hooks/useInteractionLive），顶部提示「会话在桌宠中进行 · 实时跟随」，
+ * 「新会话」禁用（单 MiniCPM-o 5.5 通道）；挂载时的回灌 hydrateFromServer 自己会先问服务端归属再决定跟随还是回灌。
  * 头部提示区另有一行「让后台做完」的提醒：上次会话结束后才在后台做完的任务（components/session/BackgroundRecapLine）；
  * 以及音色核对（components/chat/SessionVoiceNotice）：模型服务没用选的音色 / 没确认时一条可关的提示。
  */
@@ -183,6 +184,7 @@ export default function ChatPage() {
         </header>
         <div style={{ padding: '8px 20px 0', flex: 'none', display: 'flex', flexDirection: 'column', gap: 8 }}>
           {error !== null && <Alert type="error" showIcon message={m.chat.notice.connectionErrorTitle} description={m.chat.notice.connectionErrorHint(error)} />}
+          {(active || following) && <LinkStatusBar problemsOnly />}
           {/* 音色核对：模型服务没用选的音色 / 没确认（跟随窗口也看得到，可关闭） */}
           <SessionVoiceNotice />
           {following && (

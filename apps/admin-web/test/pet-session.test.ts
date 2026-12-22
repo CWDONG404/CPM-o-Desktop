@@ -71,6 +71,7 @@ import {
   parseLiveState,
   requiresEndChoice,
   selectBubbles,
+  selectOrbBubbles,
   selectLiveDelegations,
   startSession,
 } from '../src/pet/session';
@@ -131,6 +132,16 @@ describe('selectBubbles：最后一条 user / 最后一条 assistant', () => {
     expect(selectBubbles([entry(1, 'assistant', '前半', { closed: true }), entry(2, 'assistant', '后半')]).assistant?.text).toBe('后半');
     // 最后一条是空文本：整回合都不出（不回退）
     expect(selectBubbles([entry(1, 'assistant', '前半', { closed: true, turn: 5 }), entry(2, 'assistant', '  ', { turn: 5 })]).assistant).toBeNull();
+  });
+});
+
+describe('圆球字幕', () => {
+  it.each([true, false])('用户转写不进入字幕，也不保留上一轮回复（partial=%s）', (partial) => {
+    const transcript = [entry(1, 'assistant', '上一轮'), entry(2, 'user', '用户原话', { partial })];
+    expect(selectOrbBubbles(transcript)).toEqual({ user: null, assistant: null });
+    expect(selectOrbBubbles([...transcript, entry(3, 'assistant', '新回复')])).toMatchObject({
+      user: null, assistant: { text: '新回复' },
+    });
   });
 });
 

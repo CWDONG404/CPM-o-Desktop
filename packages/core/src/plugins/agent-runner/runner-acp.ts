@@ -10,6 +10,7 @@ import type { ExecResult } from '@cpmo/protocol';
 import type { ExecHandle } from '../../services/executor';
 import { planAcpLaunch, runAcpAgent, type AcpAgentProfile, type AgentSpawn } from './bridge';
 import { anySignal, withinMs } from './bridge/signals';
+import { ACP_ADAPTERS, adapterCacheStatus, adapterFailureText, adapterLoginText, adapterProcessCwd, clearIncompleteAdapterCache, isAdapterDriver, isAdapterLoginError, resolveAdapterLaunch, type AdapterLaunch } from './adapters';
 import { resolveAgentBinary } from './binaries';
 import { safeExtraArgs } from './argv-safety';
 import { childEnv, type AgentRunOutcome, type RunScope } from './run-scope';
@@ -82,7 +83,10 @@ function executorAgentSpawn(
 
 /** claude / codex：怎么起适配器（已缓存直接起 / npx 现下载）+ 首次下载的说明。 */
 function prepareAdapter(scope: RunScope, driver: 'claude' | 'codex'): AdapterLaunch {
+  // 上次下载中途被杀留下的半个目录：npx 不会自愈（每次 ENOENT），先清掉再下
+  const cleared = clearIncompleteAdapterCache(adapterCacheStatus(driver));
   const adapter = resolveAdapterLaunch(driver);
+  if (cleared) scope.notes.push(`${ACP_ADAPTERS[driver].label} 适配器上次下载没完成，已清掉残留重新下载。`);
   scope.secrets.addInherited(adapter.envAllowlist);
   if (!adapter.cached) {
     const info = ACP_ADAPTERS[driver];
@@ -148,6 +152,7 @@ export async function runAcpMode(scope: RunScope): Promise<AgentRunOutcome> {
       ...(adapter !== undefined ? { processCwd: adapterProcessCwd(spec.executor.workspacesRoot) } : {}),
       env,
       prompt: scope.task,
+      ...(spec.images !== undefined ? { images: spec.images } : {}),
       onEvent: scope.emit,
       signal: signal.signal,
       ...(spec.resumeSessionId !== undefined ? { resumeSessionId: spec.resumeSessionId } : {}),

@@ -67,6 +67,7 @@ export function resampleTo16kFloat(pcm16: Int16Array, srcRate: number): Float32A
 
 // ─── 墙钟索引的参考时间线（16kHz 环形缓冲） ────────────────────
 
+/** 默认容量（秒）：要盖住 preroll + 队列深度 + 延迟搜索窗，MiniCPM-o 5.5 近实时 1s/块，4s 足够富余。 */
 export const REFERENCE_TIMELINE_SEC = 4;
 
 /**

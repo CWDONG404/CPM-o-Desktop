@@ -23,6 +23,7 @@ const GENERATION_SUFFIX = /\.g(\d+)$/;
 /** 首代（无后缀）的代次。 */
 export const FIRST_GENERATION = 1;
 
+/** MiniCPM-o 5.5 下发的 tool_call_id → bridge 内部 id（首代原样；其余代次加 `.g<n>` 后缀）。 */
 export function toInternalToolCallId(raw: string, generation: number): string {
   return generation <= FIRST_GENERATION ? raw : `${raw}.g${generation}`;
 }

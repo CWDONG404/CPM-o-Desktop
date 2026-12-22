@@ -17,6 +17,7 @@ export const pageSettings = {
   pages: {
     memory: {
       title: '记忆设置',
+      description: '记忆中心（命名空间、长期记忆注入条数与 token 预算、L2 提炼）与前台会话记忆的压缩周期和限额。改完即存，热生效。',
     },
     automation: {
       title: '自动化设置',

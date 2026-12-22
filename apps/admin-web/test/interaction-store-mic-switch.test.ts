@@ -14,6 +14,8 @@ interface FakeCapture {
   deviceId: string | undefined;
   label: string;
   closed: boolean;
+  paused: boolean;
+  setPaused(paused: boolean): void;
   onChunk(pcm16: Int16Array): void;
   onEnded?: () => void;
   readLevel(): number;
@@ -49,6 +51,8 @@ vi.mock('../src/utils/audio', async (importOriginal) => {
         deviceId: options.deviceId ?? 'mic-builtin',
         label: known?.label ?? fake.defaultLabel,
         closed: false,
+        paused: false,
+        setPaused(paused) { capture.paused = paused; },
         onChunk,
         ...(options.onEnded !== undefined ? { onEnded: options.onEnded } : {}),
         readLevel: () => 0.3,
@@ -290,6 +294,7 @@ describe('会话中的麦克风设备', () => {
     expect(store.getState().speakerDeviceId).toBeUndefined();
   });
 
+  it('切换时停止视频抓帧并禁用轨道，恢复后重新抓帧', async () => {
     // 抓帧跟着上行音频块走（utils/frameClock）：画布 / 离屏 <video> 用桩，帧内容就是一串固定的 base64
     vi.stubGlobal('document', {
       createElement: (tag: string) =>
@@ -299,17 +304,64 @@ describe('会话中的麦克风设备', () => {
     });
     const sent = () => FakeSocket.last!.sent;
     const beforeLastChunk = () => sent()[sent().map((frame) => frame.type).lastIndexOf('audio.chunk') - 1];
+    try {
+      await store.getState().openCamera();
       pushChunk(7);
       expect(beforeLastChunk()?.type).toBe('video.frame'); // 来源一变下一块就补一帧
+      FakeSocket.last!.onmessage?.({ data: JSON.stringify({ type: 'session.state', active: true, switching: true }) });
+      expect(fake.videoTrack.enabled).toBe(false);
       const before = sent().length;
       pushChunk(8);
       pushChunk(9);
       expect(sent().length).toBe(before); // 切换中：画面和音频都不上行
+      FakeSocket.last!.onmessage?.({ data: JSON.stringify({ type: 'session.state', active: true, switching: false }) });
+      expect(fake.videoTrack.enabled).toBe(true);
       expect(sent().length).toBe(before);
       pushChunk(10);
       // 恢复：锁相时钟复位，下一块之前先补一帧，再发这块音频
       expect(sent().slice(before).map((frame) => frame.type)).toEqual(['video.frame', 'audio.chunk']);
+      store.getState().closeVideo();
+    } finally {
+      vi.stubGlobal('document', undefined);
+    }
+  });
+
+  it('切换时暂停采集和发送，恢复不补发十分钟空缺，保留静音选择和设备切换', async () => {
+    const sessionState = (switching: boolean): void => FakeSocket.last?.onmessage?.({ data: JSON.stringify({
+      type: 'session.state', active: true, switching, sessionId: 'switch-test', backendPhase: switching ? 'preparing' : 'ready',
+    }) });
+    store.getState().setMuted(true);
+    sessionState(true);
+    expect(live().paused).toBe(true);
+    const before = FakeSocket.last!.sent.length;
+    pushChunk(101);
+    expect(store.getState().sendText('切换期间文字')).toBe(false);
+    expect(store.getState().sendImage({ data: 'aW1hZ2U=', mimeType: 'image/jpeg' })).toBe(false);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(FakeSocket.last!.sent.length).toBe(before);
+    expect(store.getState().micLevel).toBe(0);
+    await store.getState().setMicDevice('mic-usb');
+    expect(live().paused).toBe(true);
+    pushChunk(102);
+    sessionState(true); // retry state keeps capture paused
+    expect(FakeSocket.last!.sent.length).toBe(before);
+    sessionState(false);
+    expect(live().paused).toBe(false);
+    expect(store.getState().muted).toBe(true);
+    expect(FakeSocket.last!.sent.length).toBe(before);
+    pushChunk(103);
+    expect(chunks().at(-1)?.first).toBe(0);
+    store.getState().setMuted(false);
+    pushChunk(104);
+    expect(chunks().at(-1)?.first).toBe(104);
+    expect(store.getState().sendText('恢复之后文字')).toBe(true);
+    expect(chunks().map((item) => item.seq)).toEqual(chunks().map((_, index) => index));
+    sessionState(true);
+  });
+
+  it('切换期间仍可结束会话：管线关掉、不再补零', async () => {
     store.getState().disconnect();
+    expect(FakeSocket.last?.sent.at(-1)?.type).toBe('session.end');
     expect(fake.captures.every((capture) => capture.closed)).toBe(true);
     expect(store.getState().micActive).toBeNull();
     const count = FakeSocket.last?.sent.length ?? 0;

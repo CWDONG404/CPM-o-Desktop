@@ -279,6 +279,7 @@ export const checkConfigNamespace = (
   namespace: string,
   values?: Record<string, unknown>,
 ): Promise<ConfigCheckResult> => apiPost(`/config/${namespace}/check`, { values });
+/** MiniCPM-o 5.5 部署原生配方拉取（旧接口：只读探测部署自报面）。 */
 export const fetchO5NativeRecipe = (): Promise<O5NativeRecipeResult> => apiPost('/o5/native-recipe');
 /** 「拉取原生配方」来源列表（o5-adapter.recipeSources 里启用的项 + 是否就绪）。 */
 export const fetchO5RecipeSources = (): Promise<O5RecipeSourcesResult> => apiGet('/o5/recipe-sources');

@@ -32,6 +32,7 @@ export const AGENT_PROFILE_ALIASES: readonly AgentProfileAlias[] = [
   { profile: 'opencode', label: 'OpenCode', aliases: ['open code'], hotwords: ['open code'] },
   { profile: 'openhands', label: 'OpenHands', aliases: ['open hands'], hotwords: ['open hands'] },
   { profile: 'grok', label: 'Grok', aliases: ['格罗克'], hotwords: ['格罗克'] },
+  { profile: 'dsh', label: 'DeepSeek Harness', aliases: ['deepseek', 'deep seek', 'deepseek harness', '深度求索'], hotwords: ['deep seek'] },
 ];
 
 /** 比较用的规整形：小写、去掉空白与常见标点（「Claude Code」「claude-code」「cloudcode」同形）。 */

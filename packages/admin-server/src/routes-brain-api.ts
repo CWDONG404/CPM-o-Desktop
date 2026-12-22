@@ -332,6 +332,7 @@ const DOCS_MARKDOWN = `# CPM-o Desktop 后台模型（Brain）对外接口
 
 ## 一句话
 
+把 CPM-o Desktop 的**后台委派能力**（Qwen/GLM 级文本模型 + ReAct 多步推理 + 全量工具：联网搜索 web_search、shell 执行、记忆检索/写入、子 Agent 等）以 HTTP API 单独提供——你不需要接前台 MiniCPM-o 5.5 双工链路，也能用"提交一句话任务 → 拿到一句可直接使用的结论"。
 
 ## 鉴权
 

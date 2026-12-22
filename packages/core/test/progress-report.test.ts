@@ -242,6 +242,16 @@ describe('describeRunningTask / speakTaskProgress：四处共用的一句', () =
     expect(Array.from(speakSessionProgress(tasks, T0 + 10_000, { maxChars: 40 })).length).toBeLessThanOrEqual(40);
   });
 
+  it('coding 前台：合并句每项带上 agent（主题一样也分得清）；没 owner 的照旧', () => {
+    const tasks: ProgressSpeechTask[] = [
+      { request: '画一张结构图', owner: 'Claude Code', status: 'running', createdAt: T0 },
+      { request: '画一张结构图', owner: 'Codex', status: 'waiting_tool', createdAt: T0, pendingQuestion: '要几种配色？' },
+    ];
+    const line = speakSessionProgress(tasks, T0 + 10_000);
+    expect(line).toMatch(/^两件事在办：Claude Code：画一张结构图，[^；]+；Codex：画一张结构图，在等你确认：要几种配色？。$/);
+    expect(speakSessionProgress(tasks, T0 + 10_000, { locale: 'en' })).toContain('Codex: ');
+  });
+
   it('英文会话：句子骨架是英文，搜索词 / 标题保留原文；用时按 min / s；终态与提问也有英文说法', () => {
     const messages = newsTaskMessages();
     const snapshot = messages[messages.length - 1]!.progress;

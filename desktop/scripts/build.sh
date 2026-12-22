@@ -593,11 +593,14 @@ build_payload() {
   step "payload：pnpm install（构建依赖）"
   run_in "${SRC}" pnpm-install pnpm install --frozen-lockfile --config.confirmModulesPurge=false || die "pnpm install 失败"
 
+  step "payload：构建 protocol / core / admin-server / admin-web / coding-web"
   local p
+  for p in @cpmo/protocol @cpmo/core @cpmo/admin-server @cpmo/admin-web @cpmo/coding-web; do
     info "pnpm --filter ${p} run build"
     run_in "${SRC}" "build-${p#@cpmo/}" pnpm --filter "${p}" run build || die "${p} 构建失败"
   done
   [ -f "${SRC}/apps/admin-web/dist/index.html" ] || die "admin-web 没有产出 dist/index.html"
+  [ -f "${SRC}/apps/coding-web/dist/index.html" ] || die "coding-web 没有产出 dist/index.html"
 
   step "payload：生产依赖"
   rm -rf "${PAYLOAD}"; mkdir -p "${PAYLOAD}"
@@ -611,6 +614,10 @@ build_payload() {
   mkdir -p "${PAYLOAD}/apps/admin-web"
   cp "${SRC}/apps/admin-web/package.json" "${PAYLOAD}/apps/admin-web/"
   copy_tree "${SRC}/apps/admin-web/dist" "${PAYLOAD}/apps/admin-web/dist"
+  # Coding 前台（本机服务挂在 /coding-front/，admin-server defaultCodingWebDist = admin-web dist 的兄弟目录）：只要 dist，
+  # 不放 package.json——工作区 apps/* 里没有 package.json 的目录 pnpm 不当成包，生产依赖安装不用再排除它
+  mkdir -p "${PAYLOAD}/apps/coding-web"
+  copy_tree "${SRC}/apps/coding-web/dist" "${PAYLOAD}/apps/coding-web/dist"
   if [ "${TARGET}" = "windows-amd64" ]; then
     install_prod_windows
   else
@@ -1451,6 +1458,17 @@ PY
   chmod 755 "${APP}/Contents/MacOS/${NODE_BINARY}"
   copy_licenses "${APP}/Contents/Resources/licenses"
   ditto "${PAYLOAD}" "${APP}/Contents/Resources/app"
+  # 语音操作电脑（cua 插件）的原生动作层：Swift 常驻进程，cua 插件按 <cpm-node 所在目录>/../Resources/cua-helper 找它。
+  # 只出本机架构（swiftc -target $(uname -m)），所以只在目标架构与本机一致时带；编不出来只告警、不拦打包（cua 模式会如实报「找不到辅助进程」）
+  if [ "${IS_DARWIN}" = "1" ] && [ "$(uname -m)" = "$( [ "${TARGET_ARCH}" = amd64 ] && echo x86_64 || echo "${TARGET_ARCH}")" ]; then
+    if bash "${DESKTOP_DIR}/cua-helper/build.sh" >/dev/null 2>&1; then
+      cp "${DESKTOP_DIR}/cua-helper/bin/cua-helper" "${APP}/Contents/Resources/cua-helper"
+      chmod 755 "${APP}/Contents/Resources/cua-helper"
+      ok "cua-helper 已带上（Resources/cua-helper）"
+    else
+      warn "cua-helper 编译失败（swiftc），本包不带；语音操作电脑模式不可用"
+    fi
+  fi
   check_app_arch "${APP}"
   # 构建机的扩展属性（quarantine / provenance）不进包
   xattr -cr "${APP}"
@@ -1994,6 +2012,7 @@ if exe:
     if odd:
         bad.append("cpm-harness.exe 依赖非系统 DLL：%s（目标机器上没有就起不来）" % ", ".join(odd))
 app = os.path.join(root, "resources", "app")
+for f in ("app-version.json", "packages/admin-server/dist/desktop.js", "apps/admin-web/dist/index.html", "apps/coding-web/dist/index.html",
           "runtime/python/python.exe", "runtime/bin/node.cmd", "runtime/npm/bin/npm-cli.js"):
     if not os.path.isfile(os.path.join(app, f)):
         bad.append("缺 resources/app/" + f)

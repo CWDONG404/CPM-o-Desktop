@@ -185,6 +185,7 @@ describe('来源名 / 字段名本地化', () => {
 });
 
 describe('分组与勾选', () => {
+  it('按 MiniCPM-o 5.5 配方 → 提示词 → 路由器 → 不在可写范围 分组', () => {
     expect([...groupFields(recipe).keys()]).toEqual(['o5', 'prompts', 'router', 'other']);
   });
 

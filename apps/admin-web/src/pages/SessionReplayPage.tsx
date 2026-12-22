@@ -188,6 +188,15 @@ export default function SessionReplayPage() {
       }
       titleExtra={session.traceId !== undefined && session.traceId !== '' ? <TraceIdLine traceId={session.traceId} /> : undefined}
       description={<span className="cpm-replay-summary">{description}</span>}
+      actions={
+        <ReplayHeaderActions
+          sessionId={id}
+          session={{ pinned: session.pinned, archived: session.archived === true }}
+          live={live}
+          words={words}
+          onContinue={() => navigate(`/?continue=${encodeURIComponent(id)}`)}
+        />
+      }
     >
       {empty ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0, overflowY: 'auto' }}>

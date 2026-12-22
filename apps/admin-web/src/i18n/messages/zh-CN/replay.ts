@@ -32,6 +32,7 @@ export const replay = {
     unpinDesc: '恢复自动清理（录音、通信记录、任务记录）',
     pinnedToast: '已保留：不再被自动清理',
     unpinnedToast: '已取消保留',
+    continueSession: '继续对话',
     export: '导出',
     archive: '归档',
     unarchive: '取消归档',

@@ -54,6 +54,7 @@ function field(key: string, label: string, tier: ConfigFieldDescriptor['uiHint']
 
 const O5: ConfigNamespaceDescriptor = {
   namespace: 'o5-adapter',
+  label: '语音模型（MiniCPM-o 5.5）',
   version: 1,
   fields: [
     field('backendWsUrl', '模型端点', 'common'),

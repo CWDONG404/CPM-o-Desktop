@@ -38,6 +38,7 @@ import { mockApi, NOT_FOUND, pageAfter, type MockApi } from './helpers/mockApi';
 const zh = getMessages('zh-CN');
 const ID = 'sess_empty';
 const T0 = Date.UTC(2026, 9, 1, 2, 0, 0);
+const UNCONFIGURED = '语音模型未配置：请在「设置 › 模型与端点 › 前台语音模型」填写模型端点（MiniCPM-o 5.5 backend WebSocket 地址）后重新开始会话。';
 
 function detail(overrides: Partial<SessionDetailPayload['session']> = {}, unitCount = 0): SessionDetailPayload {
   return {

@@ -1,6 +1,7 @@
 /**
  * unit 五轨数据的纯函数层（无 IO、无 store 依赖——喂假数据可单测）：
  *
+ * 五轨 = MiniCPM-o 5.5 unit 的真实结构（user_video / user_audio / input_event / ai_spoken /
  * ai_non_spoken）。协议 unit.tick 只带 lane，本层负责把散落在同会话其他事件里的
  * 轨道事实就地推导并挂到 unit 上（不改协议）：
  * - videoSource：实时=store 本地采集源（camera/screen）；回灌=wire media.summary

@@ -23,6 +23,7 @@ export interface RolePackageManifest {
   version: string;
   author?: string;
   license?: string;
+  /** 渲染器：live2d（缺省）= Live2D 模型；orb = 灵动圆球（透明 WebP 动画）。 */
   renderer?: 'live2d' | 'orb';
   live2d?: {
     /** 相对角色包目录的模型清单路径（Cubism 4 = *.model3.json；Cubism 2 = *.model.json）。 */
@@ -67,6 +68,7 @@ export function validateManifest(raw: unknown): string | null {
   if (typeof m.name !== 'string' || !m.name) return '缺少 name';
   if (typeof m.version !== 'string') return '缺少 version';
   if (m.renderer !== undefined && m.renderer !== 'live2d' && m.renderer !== 'orb') return 'renderer 只支持 live2d 或 orb';
+  // orb 渲染器：独立动图，不需要 live2d 资源
   if (m.renderer === 'orb') return null;
   const live2d = m.live2d as Record<string, unknown> | undefined;
   if (!live2d || typeof live2d.model !== 'string') return '缺少 live2d.model';
@@ -135,6 +137,7 @@ export const PET_WINDOW_SIZES: Record<PetSize, PetWindowSize> = {
 };
 
 /**
+ * 灵动圆球使用原来的窗口基准，舞台在 PetApp 中分配给圆球和下方字幕。
  */
 export const ORB_WINDOW_SIZES: Record<PetSize, PetWindowSize> = {
   small: { width: 300, height: 360, petHeight: 96 },

@@ -36,6 +36,7 @@ async function createCtx(estimate = true, dialect = 'semantic-v4',
 beforeEach(() => { probe.mockReset(); probe.mockResolvedValue({}); });
 afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.stop(); });
 
+describe('MiniCPM-o 5.5 adapter context telemetry', () => {
   it('does not expose pending init as body growth or consume the bridge fresh-context check on cap-only created', async () => {
     let release!: (value: { tokens: number; method: 'sdk' }) => void;
     const ctx = await createCtx(true, 'semantic-v4', { count: () => new Promise((resolve) => { release = resolve; }) });
@@ -195,6 +196,7 @@ afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.stop(); 
     retired.close();
   });
 
+  it('keeps GPT-Live without MiniCPM-o 5.5 probing or invented caps', async () => {
     const ctx = await createCtx(false, 'gpt-live');
     ctx.o5.ws.dispatch({ type: 'session.started', session_id: 'live' });
     expect(ctx.o5.contextLimits).toEqual({});

@@ -54,6 +54,7 @@ describe('deriveSetupSummary', () => {
     expect(o5.state).toBe('fail');
     expect(o5.href).toBe('/settings?ns=o5-adapter&field=backendWsUrl');
     expect(o5.required).toBe(true);
+    expect(o5.title).toBe('语音模型（MiniCPM-o 5.5）');
     expect(o5.why).toBe('语音会话的对话模型，没有它无法开始说话');
     const brain = summary.rows.find((row) => row.key === 'brain')!;
     expect(brain.href).toBe('/settings?ns=brain&field=endpoint');
@@ -70,6 +71,7 @@ describe('deriveSetupSummary', () => {
     expect(executor.detail).toBe('体检没有返回这一项（对应插件未装载）');
     // 待处理 = fail / warn（off 不算问题；体检没返回的项算 unknown 也不算）
     expect(summary.attention.map((row) => row.key)).toEqual(['o5-adapter', 'brain', 'embedding']);
+    expect(describeSetupSummary(summary, zhCN.setup)).toBe('还不能开始：语音模型（MiniCPM-o 5.5）、任务模型未就绪');
   });
 
   it('必需项就绪 + 推荐项关闭：可开始、无待处理、摘要给就绪计数', () => {
@@ -108,11 +110,13 @@ describe('deriveSetupSummary', () => {
     const english = deriveSetupSummary(items, en.setup);
     expect(english.rows.map((row) => [row.key, row.state, row.href])).toEqual(zh.rows.map((row) => [row.key, row.state, row.href]));
     const o5 = english.rows.find((row) => row.key === 'o5-adapter')!;
+    expect(o5.title).toBe('Voice model (MiniCPM-o 5.5)');
     expect(o5.actionLabel).toBe('Open settings');
     expect(o5.detail).toBe('server detail');
     expect(english.rows.find((row) => row.key === 'brain')!.actionLabel).toBe('Open settings');
     expect(english.rows.find((row) => row.key === 'asr')!.actionLabel).toBe('Turn on');
     expect(english.rows.find((row) => row.key === 'executor')!.detail).toBe('Not reported by the readiness check (the matching plugin is not loaded)');
+    expect(describeSetupSummary(english, en.setup)).toBe('Cannot start yet: Voice model (MiniCPM-o 5.5), Task model are not ready');
     expect(describeSetupSummary(deriveSetupSummary(undefined, en.setup), en.setup)).toBe('Checking readiness…');
     const ready = deriveSetupSummary([item('o5-adapter', 'ok'), item('brain', 'ok'), item('embedding', 'warn')], en.setup);
     expect(describeSetupSummary(ready, en.setup)).toBe('Ready to start; Embedding (memory retrieval) needs attention');
@@ -130,6 +134,8 @@ describe('deriveSetupSummary · 前台协议', () => {
     const o5 = deriveSetupSummary(items, zhCN.setup, { voiceDialect: 'semantic-v3' });
     const voiceOf = (summary: ReturnType<typeof deriveSetupSummary>) => summary.rows.find((row) => row.key === 'o5-adapter')!;
     expect(voiceOf(live)).toMatchObject({ title: '语音模型（GPT-Live）', why: zhCN.setup.o5AdapterGptLive.why, state: 'fail', href: '/settings?ns=o5-adapter&field=backendWsUrl' });
+    expect(voiceOf(o5).title).toBe('语音模型（MiniCPM-o 5.5）');
+    expect(voiceOf(deriveSetupSummary(items, zhCN.setup)).title).toBe('语音模型（MiniCPM-o 5.5）');
     expect(describeSetupSummary(live, zhCN.setup)).toContain('语音模型（GPT-Live）');
     // 其余行不受影响
     expect(live.rows.filter((row) => row.key !== 'o5-adapter').map((row) => row.title)).toEqual(o5.rows.filter((row) => row.key !== 'o5-adapter').map((row) => row.title));

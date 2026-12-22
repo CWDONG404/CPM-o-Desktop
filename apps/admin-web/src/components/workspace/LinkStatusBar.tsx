@@ -8,6 +8,7 @@
  *   （就绪清单只看端点填没填，这一档清单里看不出来）；
  * - 连不上 / 被关闭 / 通道被占用：红色「连不上语音模型」+ 服务端给的真实原因 +「重试」「看详情」；原因是证书校验没通过（自签 / 内网 CA）时
  *   「看详情」换成「去设置」，深链到「跳过 TLS 证书校验」（/settings?ns=o5-adapter&field=tlsInsecureSkipVerify，打开分区「高级设置」并高亮）；
+ * - 会话切换：持续显示加载图标与输入暂停提示，包括 problemsOnly 模式；新会话就绪后移除。
  * - 网关排队中（WS 已连上、模型侧 backendPhase=queued）：信息条「排队中（第 N 位，共 M 人，预计约 X 分钟）」+ 排队编号 +
  *   「取消排队」（problemsOnly 时也渲染——排队要让人看见、能放弃）；
  * - 已配置 / 已连接：一条信息条标明端点（problemsOnly 时不渲染——对话页只在出问题时占位）。
@@ -16,6 +17,7 @@
  */
 import { useState } from 'react';
 import { Alert, Button, Space, Typography } from 'antd';
+import { LoadingOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useQueueCancel, useVoiceLink, voiceLinkLabel, type VoiceLinkInfo } from '../../hooks/useVoiceLink';
 // O5_SETTINGS_PATH = 语音模型配置面（设置 › 模型与端点 › 前台语音模型，落到端点字段）：看详情 / 未配置「去设置」的落点——这里能改端点、
@@ -48,6 +50,7 @@ export function LinkStatusBar({
 }: {
   /** 紧凑形态（小字、无 icon 描述行）。 */
   compact?: boolean;
+  /** 只在需要处理（未配置 / 连接失败）、网关排队或输入暂停时渲染。 */
   problemsOnly?: boolean;
   /** 「端点没填」的未配置态不渲染（页面上另有就绪清单承接这一条时用；服务端指明出错字段的未配置、连接失败态照旧）。 */
   hideUnconfigured?: boolean;
@@ -127,6 +130,21 @@ export function LinkStatusBar({
             </Button>
           </Space>
         }
+      />
+    );
+  }
+
+  if (link.state === 'connecting' && link.switching) {
+    return (
+      <Alert
+        type="info"
+        showIcon
+        icon={<LoadingOutlined spin />}
+        role="status"
+        aria-live="polite"
+        data-session-switching
+        style={compactStyle}
+        message={voiceLinkLabel(link)}
       />
     );
   }

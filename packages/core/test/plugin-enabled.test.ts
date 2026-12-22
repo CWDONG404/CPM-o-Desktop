@@ -131,8 +131,13 @@ describe('memory 开关语义', () => {
     expect(ctx.memory.distillEnabled).toBe(false);
   });
 
+  it('enabled=false 时长期记忆不注入（buildLongTermMemory 返回空串），数据仍在', async () => {
     const ctx = await createTestContext();
+    ctx.memory.applyEvents([{ id: null, kind: 'fact', title: '称呼', summary: '树苏', status: 'unknown', time: null }], { type: 'tool' });
+    expect(ctx.memory.buildLongTermMemory()).toContain('树苏');
     ctx.configCenter.set('memory', 'enabled', false);
+    expect(ctx.memory.buildLongTermMemory()).toBe('');
     ctx.configCenter.set('memory', 'enabled', true);
+    expect(ctx.memory.buildLongTermMemory()).toContain('树苏');
   });
 });

@@ -41,6 +41,7 @@ import { ConfigurablePlugin, defineConfigSpec } from '../../services/configurabl
 import { inferTurnsFromLedger } from './turn-infer';
 import { VadSegmenter } from './vad';
 import { writePcm16Wav } from './wav';
+import { readLabelledRecording } from '../../services/content-label';
 // 类型侧引入以激活 Context 模块增强（ctx.asr 可选回填 / ctx.turnTrace 回合锚点）
 import type {} from '../asr';
 import type {} from '../interaction-bridge';
@@ -303,6 +304,13 @@ export class RecordingCenter extends ConfigurablePlugin<typeof recordingConfigSp
     }
   }
 
+  /** 切换模型前收段并等待已接收音频的转写；不结束逻辑录音会话。调用方负责超时。 */
+  async flushForHandoff(sessionId: string): Promise<void> {
+    this.sessions.get(sessionId)?.vad.flush();
+    this.endAssistantTurn(sessionId);
+    await this.drainTranscripts(sessionId);
+  }
+
   /** 会话结束：VAD 未收段强制收掉、助手 turn 收束、状态清理。 */
   endSession(sessionId: string): void {
     try {
@@ -407,7 +415,14 @@ export class RecordingCenter extends ConfigurablePlugin<typeof recordingConfigSp
    * Downloads include provenance even for recordings created before labelling shipped.
    * 不写标识的发行版原样回文件字节——「读不到文件就回 undefined」这条（admin-server 据此 503）不变。
    */
+  audioFileBytes(uttId: string): Uint8Array | undefined {
+    const file = this.audioFilePath(uttId);
+    if (file === undefined) return undefined;
+    const row = this.ctx.sqlite.db.prepare('SELECT role, session_id FROM utterances WHERE id = ?').get(uttId) as { role: string; session_id: string } | undefined;
+    if (row === undefined) return undefined;
     return readLabelledRecording(file, row.role, uttId, row.session_id, this.contentLabelling);
+  }
+
   /** 相对路径 → 根内绝对路径（越界回 undefined）。 */
   private resolveAudioPath(relative: string): string | undefined {
     const abs = path.resolve(this.root, relative);
@@ -762,6 +777,7 @@ export class RecordingCenter extends ConfigurablePlugin<typeof recordingConfigSp
    * 等本会话已发出、尚未定稿的 ASR 回填完成（会话切换前把最近原话收齐）。超时即返回，pending = 仍未完成的段数。
    * 只等已经收段送检的；正在说、还没收段的那一截不在计数里（切换边界本就要求用户静默）。
    */
+  drainTranscripts(sessionId: string, timeoutMs?: number): Promise<{ pending: number }> {
     if ((this.pendingAsr.get(sessionId) ?? 0) === 0) return Promise.resolve({ pending: 0 });
     return new Promise((resolve) => {
       let settled = false;
@@ -773,6 +789,7 @@ export class RecordingCenter extends ConfigurablePlugin<typeof recordingConfigSp
         resolve({ pending: this.pendingAsr.get(sessionId) ?? 0 });
       };
       const wake = (): void => finish();
+      const timer = timeoutMs === undefined ? undefined : setTimeout(finish, Math.max(0, timeoutMs));
       let waiters = this.drainWaiters.get(sessionId);
       if (waiters === undefined) {
         waiters = new Set();
@@ -849,6 +866,7 @@ export function createRecordingGateway(center: RecordingCenter): RecordingGatewa
   return {
     listUtterances: (sessionId) => center.listUtterances(sessionId),
     audioFilePath: (uttId) => center.audioFilePath(uttId),
+    audioFileBytes: (uttId) => center.audioFileBytes(uttId),
   };
 }
 

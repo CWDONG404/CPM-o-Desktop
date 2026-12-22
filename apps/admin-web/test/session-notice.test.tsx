@@ -19,6 +19,7 @@ import { seedStore } from './helpers/ssrStore';
 const zh = getMessages('zh-CN');
 const LOCAL_PATH = '/Users/someone/voices/ref.wav';
 const SAMPLES: Array<[string, NoticeKind]> = [
+  ['语音模型未配置：请在「设置 › 模型与端点 › 前台语音模型」填写模型端点（MiniCPM-o 5.5 backend WebSocket 地址）后重新开始会话。', 'unconfigured'],
   [`语音模型配置有误：参考音频读不出来：${LOCAL_PATH}（ENOENT）`, 'misconfigured'],
   ['会话切换失败：语音模型配置有误：参考音频读不出来。改好后重新开始会话。', 'misconfigured'],
   ['连不上语音模型：connect ECONNREFUSED 10.0.0.1:7029（请确认端点地址与网络）', 'unreachable'],

@@ -1,9 +1,12 @@
 /**
+ * o5-adapter 插件 —— 小脑（前台 MiniCPM-o 5.5）。
  *
  * 已实现：PCM 互转、1 秒 unit 分帧（force_commit 静音补齐）、one-in-flight ACK 队列、
  *         v3 / v4 init 构造（system.segments/system.tools、训练顺序重排、tts_prompt_audio；v4 音频读本机 WAV 转 base64，见 init-audio.ts）、
  *         tool_result 回填（≤2048B 原子，超限 delta/done 切片）、
+ *         WS 连接（O5WsClient：wire 协议互译 / outbox 缓存 / 网关队列门控 / 鉴权头）、
  *         监控插桩（unit RTT / 一句话 / 首响 / model metrics 附着字段）。
+ * 边界：不做自动重连（MiniCPM-o 5.5 会话与连接同生命周期，断连由上层重建，见 ws-client.ts 头注释）；
  *       spoken/tool_call 语义事件的落库（units / tool_call_log）在 interaction-bridge 完成。
  */
 import crypto from 'node:crypto';
@@ -54,6 +57,7 @@ import type {} from '../trace-log';
 // 同上（ctx.voiceLibrary，可选依赖：o5-adapter.voice 选的库里音色 → 文件路径 / 名字；目录序在本插件之后、运行期用到时已就位）
 import type {} from '../voice-library';
 import { AckQueue, type AckQueueOptions } from './ack-queue';
+import { PreparedSession } from './prepared-session';
 import { BUILTIN_REF_AUDIO, InitAudioError, isBuiltinAudioValue, listBuiltinAudio, loadInitAudio, type InitAudio } from './init-audio';
 // 预置音色清单（纯数据、不 import 任何模块）：没装音色库插件时也能给随包音色起名字
 import { voicePresetOfFile } from '../voice-library/presets';
@@ -91,7 +95,9 @@ import {
 } from './wire-dialect';
 import { GPT_LIVE_DEFAULT_MODEL, GPT_LIVE_DEFAULT_VOICE, GPT_LIVE_DIALECT } from './wire-dialect-gpt-live';
 import { O5WsClient } from './ws-client';
+import { LocalContextEstimator, type ContextUsage } from './context-estimator';
 import { fetchContextLimits, type ContextLimits } from './context-limits';
+import { SdkTokenCounter, type TextTokenCounter } from './token-counter';
 
 export type { ContextUsage } from './context-estimator';
 export type { ContextLimits } from './context-limits';
@@ -114,6 +120,9 @@ declare module 'cordis' {
 }
 
 /** 插件级注入项（仅协议流控逃生口；页面可配内容一律走配置中心）。 */
+export interface O5AdapterConfig extends AckQueueOptions {
+  tokenCounter?: TextTokenCounter;
+}
 
 /** ui_card 训练数据的工具顺序（工具按训练顺序重排；未知工具保持相对顺序排后）。 */
 const TOOL_TRAINING_RANK: Record<string, number> = {
@@ -139,6 +148,7 @@ export function orderToolsForTraining(tools: ToolDefinition[]): ToolDefinition[]
 }
 
 export interface BuildInitParams {
+  memoryText?: string;
   taskPrompt: string;
   tools: ToolDefinition[];
   /**
@@ -163,6 +173,7 @@ const TOOL_NAME_CURRENT_TIME = 'get_current_time';
 const TOOL_NAME_CARD_EVENT = 'card_event';
 /** 前台地点搜索工具（高德 POI → show_card 地图卡）。 */
 const TOOL_NAME_MAP_SEARCH = 'map_search';
+const TOOL_NAME_MEMORY_RETRIEVE = 'retrieve_memory';
 const TOOL_NAME_OPEN_URL = 'open_url';
 /** 前台拍照工具：从用户摄像头的原始画面抓一帧高清图存成照片（不是喂给模型的压缩帧）。 */
 const TOOL_NAME_TAKE_PHOTO = 'take_photo';
@@ -170,6 +181,7 @@ const TOOL_NAME_TAKE_PHOTO = 'take_photo';
 const READING_COMPANION_TOOL_NAMES = ['page_read', 'page_highlight', 'page_tour'] as const;
 
 /**
+ * 模型端点默认留空 = 「未配置」：没有随手可连的本地 MiniCPM-o 5.5 服务，写一个开发占位地址只会让新用户
  * 看到一串连接失败；留空时开始会话直接报「语音模型未配置 → 去设置」。
  */
 const DEFAULT_O5_WS_URL = '';
@@ -206,14 +218,22 @@ export function withMossLiveQuery(url: string, model: string, user: string): str
   return parsed.toString().replace(/\+/g, '%20');
 }
 
+ * 按协议拼连接地址。moss-live 走 model/user；qwen-omni-realtime 走 model；
+ * gemini-live 原样（模型在 setup 帧里）；其余（MiniCPM-o 5.5）协议仍按媒体模式补 mode。
 export function buildBackendUrl(options: {
   url: string;
   dialect: string;
   mediaMode: MediaMode;
   mossModel: string;
   mossUser: string;
+  refAudioLang?: 'zh' | 'en';
 }): string {
   if (options.dialect === 'moss-live') return withMossLiveQuery(options.url, options.mossModel, options.mossUser);
+  const mediaUrl = withMediaModeUrl(options.url, options.mediaMode, options.dialect);
+  if (options.dialect !== 'semantic-v5' || options.refAudioLang === undefined || mediaUrl === '') return mediaUrl;
+  const parsed = new URL(mediaUrl);
+  parsed.searchParams.set('ref_audio_lang', options.refAudioLang);
+  return parsed.toString();
 }
 
 /** 解码策略（session.init config.decoding_policy，v4 与 v5 发；服务端缺省 raise_protocol_error，Demo 用 constrained_decoding）。 */
@@ -294,6 +314,7 @@ export function checkVoiceEcho(
 /**
  * 鉴权 headers：token 优先配置中心 o5-adapter.backendToken，回退环境变量
  * O5_BACKEND_TOKEN（env 仅兜底）；有则带 Bearer。
+ * 不传 dialect = MiniCPM-o 5.5 口径，与改动前逐字节一致。
  */
 }
 
@@ -307,6 +328,7 @@ export function checkVoiceEcho(
  */
 export const o5ConfigSpec = defineConfigSpec({
   namespace: 'o5-adapter',
+  label: '语音模型（MiniCPM-o 5.5）',
   description: '语音模型（内部名 o5-adapter）配置面刻意保持最小：复杂度归任务模型（brain 命名空间）。',
   // 配置文件里 backendWsUrl 留空 = 文件没提供（不锁设置页，到设置页填），与留空密钥同口径
   blankMeansUnset: ['backendWsUrl'],
@@ -314,8 +336,12 @@ export const o5ConfigSpec = defineConfigSpec({
     /** 留空 = 未配置（开始会话直接报「语音模型未配置」，不去连占位地址）。 */
     backendWsUrl: z.string(),
     backendToken: z.string(),
+    contextEstimateEnabled: z.boolean(),
     tokenizerPython: z.string(),
+    /** 选用的音色：'' = 跟随模型设置；否则是音色库里的音色 id（builtin:<文件名> / v_<16 位>）。semantic-v5 使用 refAudioLang。 */
     voice: z.string().max(128),
+    /** semantic-v5 通过 URL 参数选择中文或英文音色，不上传本机参考 WAV。 */
+    refAudioLang: z.enum(['zh', 'en']),
     systemSegments: z.array(z.string()),
     delegateTaskEnabled: z.boolean(),
     queryTaskProgressEnabled: z.boolean(),
@@ -328,20 +354,25 @@ export const o5ConfigSpec = defineConfigSpec({
     timeEnabled: z.boolean(),
     cardEventEnabled: z.boolean(),
     mapSearchEnabled: z.boolean(),
+    memoryRetrieveEnabled: z.boolean(),
     /** open_url：让语音模型在用户自己的设备上用默认浏览器打开一个网址（只打开，不读网页内容）。 */
     openUrlEnabled: z.boolean(),
     /** take_photo：用户让拍照 / 摆好姿势时，从摄像头原始画面抓一帧高清图存成照片。默认关。 */
     photoEnabled: z.boolean(),
     /** 浏览器伴读：page_read / page_highlight / page_tour（在用户自己的 Chrome 网页上读结构、高亮讲解、分步导览）。默认关。 */
     readingCompanionEnabled: z.boolean(),
+    /** MiniCPM-o 5.5 后端是否支持会话内动态工具定义更新；旧 worker 不认识该事件，默认关闭。 */
     liveToolUpdateEnabled: z.boolean(),
     /**
      * standalone 总开关（默认关）：允许 CPM-o Desktop 经 input.standalone 独立向语音模型注入文字 / 事件（键入文字、后台提问口播、
+     * 主动进度、后台无管道通知）。只有协议支持（semantic-v4 且工具调用开着 / gpt-live）且开关打开时 textChannelSupported 才为 true；
      * semantic-v3 / realtime-plain 部署发了会被掐会话（红线 §14.8），开关打开也不会发。
      */
     standaloneEnabled: z.boolean(),
     dialect: z.enum(WIRE_DIALECTS),
+  /** dialect=gpt-live 时 session.start 的模型名（其余协议不读）。 */
     liveModel: z.string().min(1),
+  /** dialect=gpt-live 时的音色（其余协议不读）。 */
     liveVoice: z.string().min(1),
     /** moss-live：URL model 查询参数。URL 已写 model= 时不覆盖。 */
     mossModel: z.string().min(1),
@@ -382,8 +413,10 @@ export const o5ConfigSpec = defineConfigSpec({
   defaults: {
     backendWsUrl: DEFAULT_O5_WS_URL,
     backendToken: '',
+    contextEstimateEnabled: true,
     tokenizerPython: '',
     voice: VOICE_FOLLOW_MODEL,
+    refAudioLang: 'zh' as const,
     systemSegments: [],
     delegateTaskEnabled: true,
     queryTaskProgressEnabled: false,
@@ -396,11 +429,13 @@ export const o5ConfigSpec = defineConfigSpec({
     timeEnabled: false,
     cardEventEnabled: false,
     mapSearchEnabled: false,
+    memoryRetrieveEnabled: true,
     openUrlEnabled: true,
     photoEnabled: false,
     readingCompanionEnabled: false,
     liveToolUpdateEnabled: false,
     standaloneEnabled: false,
+    dialect: 'semantic-v5' as const,
     liveModel: GPT_LIVE_DEFAULT_MODEL,
     liveVoice: GPT_LIVE_DEFAULT_VOICE,
     mossModel: MOSS_DEFAULT_MODEL,
@@ -426,7 +461,16 @@ export const o5ConfigSpec = defineConfigSpec({
     activeEntryId: '',
   },
   uiHints: {
+    contextEstimateEnabled: {
+      label: '本地上下文估算',
+      help: '服务端没有持续返回上下文用量时，按已发送输入和模型输出估算并触发切换；服务端用量优先。新会话生效。',
+      tier: 'advanced',
+    },
+    tokenizerPython: {
+      label: 'MiniCPM-o 5.5 tokenizer Python',
       help: '安装 minicpm-o5-sdk 的 Python 可执行文件路径；留空 = 自动（环境变量 CPM_TOKENIZER_PYTHON → 桌面版随包 Python → python3）。异步计算文本 token；不可用时明确降级为 UTF-8 字节估算。新会话生效。',
+      tier: 'advanced',
+    },
     backendWsUrl: {
       label: '模型端点',
       help:
@@ -443,9 +487,16 @@ export const o5ConfigSpec = defineConfigSpec({
     voice: {
       label: '音色',
       help:
+        '语音模型用哪个音色。semantic-v5 通过「参考音频语言」选择中文或英文，不上传本机参考音频。留空 = 跟随模型设置；' +
         '否则是音色库里的音色（在「设置 › 音色」里导入 / 录制 / 选用）：生成音频时替换 TTS Prompt 音频，模型设置本来带 System 参考音频时一并替换。' +
         '会话开始时定下，中途改了从下一场会话生效。semantic-v3 / realtime-plain 的参考音频在部署服务器上、GPT-Live 有自己的音色名，这里不生效。',
       tier: 'common',
+    },
+    refAudioLang: {
+      label: '参考音频语言',
+      help: 'semantic-v5 通过端点 URL 的 ref_audio_lang 选择模型音色。只支持中文（zh）和英文（en），不会上传本机参考音频。变更下次连接生效。',
+      tier: 'common',
+      visibleWhen: { key: 'dialect', equals: ['semantic-v5'] },
     },
     systemSegments: {
       label: 'System Segments',
@@ -523,6 +574,11 @@ export const o5ConfigSpec = defineConfigSpec({
         '要先启用浏览器伴读并装好 Chrome 扩展：「设置 › 浏览器伴读」里的「启用浏览器伴读」开关会连同本开关一起打开。默认关。变更下次会话生效。',
       tier: 'common',
     },
+    memoryRetrieveEnabled: {
+      label: 'retrieve_memory 开关',
+      help: '允许前台按事件标题检索记忆，返回最相关的 3 个事件原文。变更下次会话生效。',
+      tier: 'common',
+    },
     mapSearchEnabled: {
       label: 'map_search 开关',
       help:
@@ -534,6 +590,7 @@ export const o5ConfigSpec = defineConfigSpec({
     liveToolUpdateEnabled: {
       label: '会话内动态工具更新',
       help:
+        '启用后，动态工具发布/收回会在当前 MiniCPM-o 5.5 会话发送 input.tool_definition；必须确认 MiniCPM-o 5.5 worker 已实现该扩展，' +
         '旧 semantic-v3 worker 不认识此事件，默认关闭。关闭时保持下次新会话加载。',
       tier: 'advanced',
     },
@@ -546,13 +603,17 @@ export const o5ConfigSpec = defineConfigSpec({
       label: '独立文本通道（standalone）',
       help:
         '允许 CPM-o Desktop 经 input.standalone 独立向语音模型注入文字/事件（键入文字、后台提问口播、主动进度、后台通知）。' +
+        '只有 semantic-v4（工具调用开着）与 GPT-Live 协议支持；semantic-v3 / realtime-plain 部署发了会被掐会话，开关打开也不会发。' +
         '默认关。关着时键入文字框不可用、后台提问只弹卡或借管道回填、主动进度与后台无管道通知一律不发（会话切换的两阶段预热交接不受此开关影响）。变更下次会话生效。',
       tier: 'common',
     },
     dialect: {
+      label: '后端协议',
+      // 面向所有用户的说明：只讲「怎么选」。各协议的 wire 细节（帧形状 / init / ACK / 部署示例）见 wire-dialect.ts 里各协议自己的文件头注释。
       help:
         '语音模型服务用的通信协议，要和服务那边一致，选错会连不上或没有声音。一般不用手动选：用预设、「拉取原生配方」或经账户集成接入时会自动填好。' +
         'semantic-v3：MiniCPM-o 双工部署或网关；' +
+        'semantic-v4：MiniCPM-o 5.5 Realtime API（地址形如 …/e/<端点名>/v1/realtime），参考音频用本机 WAV 文件；' +
         'semantic-v5：MiniCPM-o 最新实时端点，通过 ref_audio_lang 选择中文或英文音色，不上传本机参考音频（默认）；' +
         'realtime-plain：MiniCPM-o-Demo 的简单实时协议，不支持工具调用，音色由服务端决定；' +
         'gpt-live：OpenAI GPT-Live，模型与音色在「GPT-Live 模型 / 音色」里设；' +
@@ -560,18 +621,22 @@ export const o5ConfigSpec = defineConfigSpec({
     },
     liveModel: {
       label: 'GPT-Live 模型',
+      help: '后端协议为 gpt-live 时 session.start 里的模型名（默认 gpt-live-1；兼容网关按它鉴权计费）。其余协议不读。变更下次连接生效。',
       tier: 'advanced',
     },
     liveVoice: {
       label: 'GPT-Live 音色',
+      help: '后端协议为 gpt-live 时的输出音色（默认 marin，可填网关支持的其它音色名）。其余协议不读。变更下次连接生效。',
       tier: 'advanced',
     },
     mossModel: {
       label: 'MOSS 模型 ID',
+      help: 'moss-live 协议的 URL model 查询参数（默认 moss-live-1.0）。地址里已经写了 model= 时以地址为准。变更下次连接生效。',
       tier: 'advanced',
     },
     mossUser: {
       label: 'MOSS 稳定用户 ID',
+      help: 'moss-live 协议的 URL user 查询参数。记忆范围选「跨会话」时必填，重连必须用同一个。地址里已经写了 user= 时以地址为准。',
       tier: 'advanced',
     },
     mossMemoryScope: {
@@ -613,14 +678,17 @@ export const o5ConfigSpec = defineConfigSpec({
         `semantic-v4：本机 WAV 的绝对路径（或 ~/ 开头），或 ${BUILTIN_REF_AUDIO}（随包训练参考音频），开会话时读出以 base64 WAV 上传` +
         '（不是 16 kHz 单声道 PCM16 会自动转换）。sysalign checkpoint 必填（训练用 ref06，一般与 TTS Prompt 音频填同一个文件）；task_only 布局必须留空。',
       tier: 'advanced',
+      visibleWhen: { key: 'dialect', equals: ['semantic-v3', 'semantic-v4'] },
     },
     ttsPromptAudioPath: {
       label: 'TTS Prompt 音频',
       help:
         '语音模型开口时参照的声音。开着「生成音频」时必填，缺了会话起不来。' +
         'semantic-v3：填模型服务所在服务器上的文件路径（不是本机路径）；' +
+        `semantic-v4：填本机 WAV 文件的完整路径（或 ~/ 开头），也可以填 ${BUILTIN_REF_AUDIO} 使用随包自带的参考音频。` +
         '模型设置里带「System 参考音频」时，一般两项填同一个文件。',
       tier: 'advanced',
+      visibleWhen: { key: 'dialect', equals: ['semantic-v3', 'semantic-v4'] },
     },
     segmentsLayout: {
       label: 'Segments 布局',
@@ -665,6 +733,7 @@ export const o5ConfigSpec = defineConfigSpec({
     savedEndpoints: {
       label: '已保存的语音模型端点',
       help:
+        '设置页「模型与端点」里保存的多个语音模型端点（名称、服务商、WS 地址、Token、协议、配方）。「使用」某条时会把它的字段写进上面的运行键；' +
         'Token 明文存在本地库，导出配置时脱敏。',
       tier: 'advanced',
     },
@@ -696,6 +765,7 @@ export const o5ConfigSpec = defineConfigSpec({
         latencyMs: 0,
         detail: gptLive
           ? '未配置模型端点：先填写 GPT-Live WebSocket 地址（…/v1/live/sessions）再测试'
+          : '未配置模型端点：先填写 MiniCPM-o 5.5 backend WebSocket 地址再测试',
         checkedAt: started,
       };
     }
@@ -725,6 +795,7 @@ export const o5ConfigSpec = defineConfigSpec({
         latencyMs: Date.now() - started,
         detail: gptLive
           ? `WS 握手成功：${url}（GPT-Live，模型 ${liveModel}）；未发 session.start，不开会话、不计费`
+            : `WS 握手成功：${url}（协议 ${dialect}）；未发 init，不占用会话`,
         checkedAt: Date.now(),
       };
     } catch (error) {
@@ -763,6 +834,7 @@ export const o5ConfigSpec = defineConfigSpec({
 /** 连通性检测握手超时。 */
 const O5_CHECK_TIMEOUT_MS = 8_000;
 
+/** 一条连接的归属（会话 / 代次 / 协议）：连接层迟到的回调按它落账，不读 adapter 的当前值。 */
 interface TransportOwner {
   sessionId: string | undefined;
   generation: number;
@@ -797,6 +869,7 @@ export function filterForegroundTools(
     timeEnabled: boolean;
     cardEventEnabled: boolean;
     mapSearchEnabled: boolean;
+    memoryRetrieveEnabled?: boolean;
     openUrlEnabled?: boolean;
     photoEnabled?: boolean;
     readingCompanionEnabled?: boolean;
@@ -813,6 +886,7 @@ export function filterForegroundTools(
   if (!switches.timeEnabled) disabled.add(TOOL_NAME_CURRENT_TIME);
   if (!switches.cardEventEnabled) disabled.add(TOOL_NAME_CARD_EVENT);
   if (!switches.mapSearchEnabled) disabled.add(TOOL_NAME_MAP_SEARCH);
+  if (switches.memoryRetrieveEnabled === false) disabled.add(TOOL_NAME_MEMORY_RETRIEVE);
   if (switches.openUrlEnabled === false) disabled.add(TOOL_NAME_OPEN_URL);
   // 拍照默认关：只有显式打开才下发（undefined 也按关处理——它涉及摄像头隐私）
   if (switches.photoEnabled !== true) disabled.add(TOOL_NAME_TAKE_PHOTO);
@@ -867,6 +941,11 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   get lastInit(): SessionInitEvent | undefined { return this.initialEvent; }
   /** 监控插桩状态（§12.5 时间维度采集点全部在本插件内）。 */
   private sessionId: string | undefined;
+  private transportGeneration = 0;
+  private archiveSequence = 0;
+  private lastPlainInput = '';
+  private holdForRotation = false;
+  /** 当前代次（一个 core 会话串行承载的第几条 MiniCPM-o 5.5 连接，从 1 起；随 setSession 传入，指标 payload 带上）。 */
   private generation = 1;
   /** 本代分帧器的起始 unit 序号（resetTransport 传入；下一个 unit = startUnitSeq + 1）。 */
   private startUnitSeq = 0;
@@ -884,10 +963,21 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   private lastToolResultAt = 0;
   /** 本连接 WS 握手注入的 W3C traceparent（每次重建连接层刷新）。 */
   private wsTraceparentValue = '';
+  private tokenCounter?: SdkTokenCounter;
+  private counterPython?: string;
+  private contextEstimator?: LocalContextEstimator;
   private readonly contextLimitsProbes = new WeakSet<LocalContextEstimator>();
+  private readonly contextUsageHandlers: Array<(usage: ContextUsage) => void> = [];
   private serverEventDepth = 0;
   private pendingContextUsageGeneration?: number;
+
+  get contextUsage(): ContextUsage | undefined { return this.contextEstimator?.usage; }
   get contextLimits(): ContextLimits { return this.contextEstimator?.limits ?? {}; }
+
+  onContextUsage(handler: (usage: ContextUsage) => void): () => void {
+    this.contextUsageHandlers.push(handler);
+    return () => { const i = this.contextUsageHandlers.indexOf(handler); if (i >= 0) this.contextUsageHandlers.splice(i, 1); };
+  }
 
   private notifyContextUsage(generation: number): void {
     if (generation !== this.transportGeneration) return;
@@ -899,8 +989,11 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
    * 本条连接归属的会话（setSession 更新）：连接层回调（尤其 gpt-live 关闭握手里迟到的最终用量 / closed 帧）按它落账，
    * 不读 adapter 当前的 sessionId——resetTransport 后那已经是下一个会话。
    */
+  private transportOwner: TransportOwner = { sessionId: undefined, generation: 1, dialect: 'semantic-v5' };
   /** 本连接实时音频块缓冲累计丢弃时长（ms；流水节流用）。 */
   private audioChunkDroppedMs = 0;
+  /** 本条连接的协议（buildTransport 时按配置定死；能力 / 媒体模式判定都按它，不随会话中途改配置漂移）。 */
+  private transportDialect: WireDialect = 'semantic-v5';
   /** 本场会话的参考音频与音色（pinSessionAudio 定下、releaseSessionAudio 清掉；buildInit 优先用它）。 */
   private sessionAudio: InitAudioPlan | undefined;
   /** 音色核对订阅者（adapter 级，跨 resetTransport 存活）。 */
@@ -914,16 +1007,30 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     migrateRecipeSourceDefaults(ctx.configCenter, (message) => console.info(message));
     this.options = options;
     this.buildTransport();
+    ctx.on('dispose', () => this.tokenCounter?.stop());
   }
 
   /**
+   * 以当前生效配置构建连接层（framer/ackQueue/ws）——"端点/协议/token 变更
    * 下次连接生效"的落点：构造时调用一次，resetTransport() 重建。
    * 媒体模式为会话级语义：session 意图（resetTransport 传入）优先于配置 mediaMode，
+   * video 时连接 URL 追加 ?mode=video（MiniCPM-o 5.5 视频槽在 init 定死，一条连接内不可切；会话中途启用视频由 bridge 经会话切换
    * 带新 mediaMode 调 resetTransport 换连接）。
    */
+  private buildTransport(prepared?: PreparedSession): void {
     this.initialEvent = undefined;
+    const generation = ++this.transportGeneration;
+    const archiveGeneration = prepared?.archiveGeneration ?? ++this.archiveSequence;
     this.contextEstimator = prepared?.estimator ?? new LocalContextEstimator({ count: (input) => {
+      if (this.options.tokenCounter) return this.options.tokenCounter.count(input);
       const python = resolveTokenizerPython(this.config.tokenizerPython);
+      if (!this.tokenCounter || this.counterPython !== python) {
+        this.tokenCounter?.stop();
+        this.counterPython = python;
+        this.tokenCounter = new SdkTokenCounter(python, () => this.ctx.logger?.warn?.(
+          'o5-adapter: SDK tokenizer unavailable; local context estimate uses UTF-8 bytes'));
+      }
+      return this.tokenCounter.count(input);
     } }, () => {}, undefined, this.config.contextEstimateEnabled);
     this.contextEstimator.onChange(() => this.notifyContextUsage(generation));
     const dialect = (prepared?.ws.dialect ?? this.config.dialect) as WireDialect;
@@ -950,6 +1057,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
       mediaMode,
       mossModel: this.config.mossModel,
       mossUser: this.config.mossUser,
+      refAudioLang: this.config.refAudioLang,
     }), {
       codec: createWireCodec(dialect, {
         liveModel: this.config.liveModel,
@@ -960,11 +1068,13 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
         videoSource: this.config.mossVideoSource,
         mediaMode,
       }),
+      // 第三方 provider 按协议取鉴权头形状（gemini = x-goog-api-key）、再回退各家环境变量，且不带内部 traceparent
       tlsInsecureSkipVerify: this.config.tlsInsecureSkipVerify === true,
       // 网关队列门控：semantic-v3 / realtime-plain 走网关排队帧
       queueGate: DIALECTS_WITH_QUEUE_GATE.includes(dialect) && this.config.queueGate !== false,
       queueDoneTimeoutMs: this.config.queueDoneTimeoutMs,
       // realtime-plain：session.created 前不推流（created 前收 input.append 有被踢风险）；gpt-live：session.started 前不能送音频
+      holdInputUntilCreated: DIALECTS_HOLD_INPUT_UNTIL_CREATED.includes(dialect) || this.holdForRotation,
       // 连接 / 排队 / 冷启动期间 outbox 里的音频 unit 有上限（会话切换时新连接冷启动可达 28s）：超出丢最旧并记账
       onOutboxDropped: (unit, reason) => this.noteOutboxDropped(unit, reason),
       onAudioChunkDropped: (durationMs) => this.noteAudioChunkDropped(durationMs),
@@ -972,19 +1082,31 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     // 只落台账的下行控制帧（gpt-live 回执 / 命令被拒 / 用户字幕；关闭握手里的最终 closed 帧）与用量快照：按本连接归属会话落账
     this.ws.onDiagnostic((frame) => this.recordWireFor(owner.sessionId, 'down', frame));
     this.ws.onUsage((usage) => this.noteUsage(owner, usage));
+    let archiveSessionId: string | undefined;
+    this.ws.onRawFrame((direction, payload) => {
+      archiveSessionId ??= owner.sessionId;
+      this.ctx.foregroundArchive?.record(archiveSessionId, 'model', direction, payload, archiveGeneration);
+      if (generation === this.transportGeneration && direction === 'in') this.contextEstimator?.input(payload);
+    });
+    this.ws.onEvent((event) => { if (generation === this.transportGeneration) this.handleServerEvent(event); });
     // wire 台账（可选依赖）：上行在语义事件层观测（含 outbox 缓存的事件），下行在 handleServerEvent 落账；
     // adapter 级 onOutbound 订阅者（会话切换的用量计量等）在同一处广播——handler 同步调用、不拷贝事件体（input.append 很大）
     // 音色核对（v4）：记下本连接 init 发出去的两份参考音频 sha256，session.created 回报时对一遍
     let sentAudio: { systemRef?: string; ttsPrompt?: string } | undefined;
     this.ws.onOutbound((event) => {
+      if (generation !== this.transportGeneration) return;
       if (event.type === 'session.init') {
         this.initialEvent = event;
         if (isBase64SemanticDialect(dialect)) sentAudio = initAudioSha256(event);
       }
+      this.recordWireFor(owner.sessionId, 'up', event);
       for (const handler of this.outboundHandlers) handler(event);
     });
     // sp_tokens 落账（红线 §14.3「只存不用」——台账是唯一存放处，供审计/会话导出）：
+    // 协议若经 spTokens 通道单独上抛 token（不产生语义事件），在此落账，否则永久丢失；
+    // semantic-v3 协议无 spTokens 通道（sp_tokens 帧走 decode default 透传，
     // 经 handleServerEvent 落账），本回调不会触发，无重复行。
+    this.ws.onSpToken((token) => { if (generation === this.transportGeneration) this.recordWire('down', { type: 'response.output.sp_tokens', token }); });
     // 生命周期帧（排队 / created / closed / 网关 error）只走 lifecycle 通道、不产生语义事件——也在这里落账，排障时
     // 查得到排了多久、服务端 session_id、关闭原因（此前台账里没有，10-02 那次排障只能进程外旁路抓帧）
     const ws = this.ws;
@@ -1015,10 +1137,29 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
       });
   }
 
+  createPreparedSession(): PreparedSession {
     if (!isBase64SemanticDialect(this.dialect) || !this.fcEnabled) throw new Error('两阶段预热需要 semantic-v4/v5 FC');
     const ws = new O5WsClient(withMediaModeUrl(this.config.backendWsUrl, 'audio', this.dialect), {
       codec: createWireCodec(this.dialect), headers: buildAuthHeaders(process.env, this.config.backendToken),
+      tlsInsecureSkipVerify: this.config.tlsInsecureSkipVerify, queueGate: this.config.queueGate,
+      holdInputUntilCreated: true, queueDoneTimeoutMs: this.config.queueDoneTimeoutMs,
+    });
+    const estimator = new LocalContextEstimator({ count: async (input) => {
+      if (this.options.tokenCounter) return this.options.tokenCounter.count(input);
+      // The active connection already owns the shared tokenizer process.
+      if (this.tokenCounter) return this.tokenCounter.count(input);
+      return { tokens: Buffer.byteLength(input.texts.join('') + JSON.stringify(input.tools ?? [])), method: 'utf8-bytes' };
     // Standby admission needs init accounting even if active local estimates are disabled.
+    } }, () => {});
+    const prepared = new PreparedSession(ws, estimator);
+    const sessionId = this.sessionId;
+    const archiveGeneration = ++this.archiveSequence;
+    prepared.archiveGeneration = archiveGeneration;
+    prepared.hold(ws.onRawFrame((direction, payload) => {
+      this.ctx.foregroundArchive?.record(sessionId, 'model', direction, payload, archiveGeneration);
+      if (direction === 'in') estimator.input(payload);
+    }));
+    prepared.hold(ws.onEvent((event) => estimator.output(event)));
     const headers = buildAuthHeaders(process.env, this.config.backendToken);
     const tlsInsecureSkipVerify = this.config.tlsInsecureSkipVerify === true;
     let sentAudio: { systemRef?: string; ttsPrompt?: string } | undefined;
@@ -1031,6 +1172,21 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
       estimator.created(event.raw);
       this.probeContextLimits(ws, estimator, headers, tlsInsecureSkipVerify, () => !prepared.signal.aborted);
     }));
+    return prepared;
+  }
+
+  /** Adopt the already initialized connection and its KV accounting; never resend init. */
+  adoptPreparedSession(prepared: PreparedSession): O5WsClient {
+    prepared.signal.throwIfAborted();
+    const retired = this.ws;
+    prepared.detach();
+    this.framer.stop(); this.ackQueue.stop(); this.unitSentAt.clear();
+    this.startUnitSeq = prepared.units;
+    this.lastPlainInput = ''; this.spokenStartedAt = 0; this.lastToolResultAt = 0;
+    this.buildTransport(prepared);
+    return retired;
+  }
+
   /**
    * 重建连接层：关闭旧 ws、丢弃残留分帧/ACK 状态，以配置中心当前值重建
    * （interaction-bridge 每次 session.start 调用——配置热切换"下次会话生效"）。
@@ -1041,6 +1197,9 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
    * 注意：外部在旧 ws 上注册的 onLifecycle/onClose 需在重建后重新注册（adapter 级 onUnitFramed / onServerEvent /
    * onOutbound 订阅跨重建存活）。
    */
+  resetTransport(options: { mediaMode?: MediaMode; fc?: boolean; startUnitSeq?: number; rotation?: boolean } = {}): void {
+    this.lastPlainInput = '';
+    this.holdForRotation = options.rotation === true;
     this.sessionMediaMode = options.mediaMode;
     this.sessionFcEnabled = options.fc ?? true;
     this.startUnitSeq = options.startUnitSeq ?? 0;
@@ -1059,6 +1218,9 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     return this.ws.connect();
   }
 
+  /** 普通双工没有 ACK，以最后已发输入的 output metrics 回显确认收尾。 */
+  get inputsIdle(): boolean { return this.ackQueue.isIdle && this.lastPlainInput === ''; }
+
   /**
    * 上行积压：已分帧、还压在 ACK 队列里等放行的 unit 数（不含在途那一条；1 unit = 1 秒音频 ≈ 模型比实时晚几秒）。
    * 旁路 ACK 的会话（realtime-plain / gpt-live / 会话级关工具调用）恒为 0。只读观测，不改流控。
@@ -1067,6 +1229,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
 
   /**
    * 当前会话 id 与代次（供指标事件归属会话时间轴；联调脚本/session 管理设置）。
+   * generation：会话切换后同一 core 会话的第几条 MiniCPM-o 5.5 连接（从 1 起），指标 payload 带 generation 标签。
    */
   setSession(sessionId: string | undefined, generation = 1): void {
     this.sessionId = sessionId;
@@ -1166,15 +1329,18 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     return this.framer.bufferedSamples;
   }
 
+  /** 当前连接的协议（resetTransport 时按配置定死）。 */
   get dialect(): WireDialect {
     return this.transportDialect;
   }
 
+  /** 当前连接协议的能力（bridge 运行期据此分支：前台工具、force_listen、回填转述、视频、会话切换）。 */
   get capabilities(): DialectCapabilities {
     return dialectCapabilities(this.transportDialect);
   }
 
   /**
+   * 按配置（下一次连接要用的协议）的能力：新会话的 init 组装 / 提示词预览用——会话之间改了协议，预览立即按新协议出；
    * 会话进行中与 capabilities 一致（resetTransport 按同一配置重建）。
    */
   get configuredCapabilities(): DialectCapabilities {
@@ -1182,6 +1348,8 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   }
 
   /**
+   * 打断当前口播：没有 unit 级 force_listen 的协议（gpt-live）发一条 input.interrupt（编码成系统级指示）并返回 true；
+   * MiniCPM-o 5.5 协议返回 false，由 bridge 照旧在下一拍 unit 带 force_listen。
    */
   interruptSpeech(): boolean {
     if (this.capabilities.forceListen) return false;
@@ -1195,6 +1363,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   }
 
   /**
+   * 当前连接的协议是否支持 input.standalone（不看总开关）：gpt-live；semantic-v4 另要求本会话工具调用开着——普通双工会话的
    * codec 把 standalone 编码为 null。semantic-v3 / realtime-plain worker 都不支持（codec 静默丢弃）。体检 / 诊断用。
    */
   get standaloneDialectSupported(): boolean {
@@ -1204,6 +1373,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   }
 
   /**
+   * 文本通道是否可用 = 总开关 `standaloneEnabled` 打开 **且** 协议支持（standaloneDialectSupported）。
    * 所有 standalone 发送点（键入文字、后台提问口播、主动进度、后台无管道通知）都以它为准：开关关着（默认）或
    * v3 / realtime-plain 部署下一条都不发——与开关出现之前的 v3 行为完全一致。
    */
@@ -1222,7 +1392,9 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   }
 
   /**
+   * 文本通道：input.standalone 注入小脑上下文（协议不支持时 codec 静默丢弃）。origin 缺省 typed（用户键入）；
    * 后台提问口播传 prompt、主动进度传 progress、无管道通知传 notice（gpt-live 据此分别译成 instructions / commentary / thinking / commentary）。
+   * 调用方必须先看 textChannelSupported（总开关 × 协议）；本方法不再复查，便于测试替身直接观测上行。
    */
   sendStandalone(text: string, origin?: StandaloneOrigin): void {
     this.ws.send({ type: 'input.standalone', text, ...(origin !== undefined && origin !== 'typed' ? { origin } : {}) });
@@ -1239,6 +1411,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     return event;
   }
 
+  /** 本会话实际生效的媒体模式：session 意图（resetTransport 传入）优先，回落配置；协议不支持视频（gpt-live）一律 audio。 */
   get activeMediaMode(): MediaMode {
     if (!dialectCapabilities(this.transportDialect).video) return 'audio';
     return this.sessionMediaMode ?? (this.config.mediaMode as MediaMode);
@@ -1326,10 +1499,12 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
    * 只读探测：写回配置由前端确认后走 PUT /config/o5-adapter（版本历史可回滚）。
    */
   fetchNativeRecipe(): Promise<O5NativeRecipeResult> {
+    // 非 MiniCPM-o 5.5 协议（gpt-live）没有部署自报配方面：不去探它的 HTTP 路径（也不把 Bearer Token 发到那些路径上）
     if (!this.configuredCapabilities.o5Recipe) {
       return Promise.resolve({
         ok: false,
         baseUrl: '',
+        detail: `当前后端协议 ${this.config.dialect} 没有 MiniCPM-o 5.5 原生配方：只需端点、Token、模型名与音色`,
         fetchedAt: Date.now(),
       });
     }
@@ -1386,10 +1561,14 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   buildInit(params: BuildInitParams): SessionInitEvent {
     const config = this.config;
     const generateAudio = params.generateAudio ?? config.generateAudio;
+    // MiniCPM-o 5.5 专属项（训练壳 / 参考音频 / TTS prompt / checkpoint / unit_policy）只对 MiniCPM-o 5.5 协议有意义：gpt-live 只带任务段，
+    // 工具面也不下发（client 委派，前台模型没有工具）——切到 gpt-live 时配置里残留的 MiniCPM-o 5.5 配方不会混进 instructions
     const caps = this.capabilities;
+    // init 跟着本条连接的协议走（codec 按它编码；resetTransport 按配置定死，与 config.dialect 一致）
     const v4 = isBase64SemanticDialect(this.transportDialect);
     const v5 = this.transportDialect === 'semantic-v5';
     // 参考音频与音色：本场会话开始时定下的（pinSessionAudio）优先——之后每一代连接都用同一份，中途改设置只影响下一场；
+    // 没定（或协议 / 生成音频开关与定下时不同）按当前配置现取，要转换时告警一次（缓存命中也告警，见 loadInitAudio）
     const audio = this.audioPlanFor(this.transportDialect, generateAudio);
     const segments: SystemSegment[] = [];
     for (const shell of caps.o5Recipe ? config.systemSegments : []) {
@@ -1400,6 +1579,9 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     if (audio.systemRef !== undefined) {
       segments.push({ kind: 'audio', audio: audio.systemRef });
     }
+    const taskText = [params.taskPrompt, params.memoryText].filter((text) => text?.trim()).join('\n\n');
+    if (taskText !== '') {
+      segments.push({ kind: 'text', text: taskText });
     }
     // 会话级工具调用开关关闭 = 普通双工：不发工具、fc_duplex=false（连接同一地址）
     const init: SessionInitEvent = {
@@ -1443,6 +1625,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
    *   generate_audio=true 而没选音色、TTS Prompt 音频又留空 → 明确报错（不静默兜底）；System 参考音频留空 = 不带音频段（task_only，同 v3）；
    * - semantic-v3 / realtime-plain：原样 {source:'path'}（部署服务器路径；realtime-plain 的 codec 不上 wire）——semantic-v3 填了
    *   builtin: 直接报错（发出去部署也读不到）；音色选择不生效（参考音频在部署服务器上）；
+   * - 没有 MiniCPM-o 5.5 配方面的协议（gpt-live）：不带音频。
    * 失败抛 InitAudioError（可读中文原因 + field = 出错的配置键）。warn：参考音频要转换时告警（预检不传，免得一次开会话告警两遍）。
    */
   private resolveAudioPlan(dialect: string, generateAudio: boolean, warn?: (message: string) => void): InitAudioPlan {
@@ -1450,6 +1633,8 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     const voiceId = config.voice.trim();
     const base = { dialect, generateAudio, sha256: {}, voice: { id: voiceId } };
     if (!dialectCapabilities(dialect).o5Recipe) return base;
+    // semantic-v5 selects the built-in voice through ref_audio_lang in the URL and never uploads reference audio.
+    if (dialect === 'semantic-v5') return base;
     if (isBase64SemanticDialect(dialect)) {
       const selected = voiceId !== VOICE_FOLLOW_MODEL ? this.resolveVoice(voiceId) : undefined;
       const load = (value: string, label: string, field: string): { ref: AudioRef; sha256: string } => {
@@ -1498,6 +1683,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
         if (!isBuiltinAudioValue(value)) continue;
         throw new InitAudioError(
           `semantic-v3 需要部署服务器上的路径：${label}填的是 ${value.trim()}（随包音频只给 semantic-v4 用）——` +
+            '改成模型部署服务器上的绝对路径，或把「后端协议」切到 semantic-v4',
           field,
         );
       }
@@ -1534,6 +1720,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     return { value: file, name: voice.name, builtin: false };
   }
 
+  /** buildInit 用的参考音频：本场会话定下的（协议 / 生成音频与定下时一致才用）优先，否则按当前配置现取（要转换时告警）。 */
   private audioPlanFor(dialect: string, generateAudio: boolean): InitAudioPlan {
     const pinned = this.sessionAudio;
     if (pinned !== undefined && pinned.dialect === dialect && pinned.generateAudio === generateAudio) return pinned;
@@ -1541,6 +1728,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   }
 
   /**
+   * 开会话：按当前配置（协议 / 生成音频 / 参考音频 / 选用的音色）定下本场会话的参考音频，读好放在内存里——之后这场会话的每一代连接
    * （会话切换、预热交接、中途换媒体模式）组装 init 都用这一份；中途改设置只影响下一场会话，会话中删掉音色也不影响这一场。
    * 有问题返回可读原因 + 出错的配置键（bridge 据此直接拒绝开会话，不去连接），并清掉上一场留下的；没问题返回 undefined。
    */
@@ -1592,6 +1780,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   }
 
   /**
+   * 开会话前预检 init 参考音频（按配置的协议 = 下一条连接要用的协议；v4 读本机 WAV 走缓存，v3 只挡 builtin:；含选用的音色）：
    * 有问题返回可读原因 + 出错的配置键，没问题返回 undefined。不告警、不定下（开会话用 pinSessionAudio）。体检（routes-health）另有同口径的检查。
    */
   initAudioIssue(): { message: string; field?: string } | undefined {
@@ -1623,6 +1812,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
 
   /**
    * 推送音频片段：分帧 → ACK 门控 → 立发或排队。返回本次实际发送的事件。
+   * 协议自带实时音频通道（gpt-live）时浏览器块先原样直发（不等 1 秒 unit，免得多 ≤1 秒延迟、破坏它自己的轮次判断）；
    * unit 照分帧（UI unit 时钟 / 录音 / unit.tick 不变），其 input.append 由 codec 编码为 null、不重复上 wire。
    */
   pushAudio(fragment: UnitFragment): InputAppendEvent[] {
@@ -1645,6 +1835,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
         }
       }
       if (send) {
+        if (this.ackQueue.bypassed) this.lastPlainInput = send.input_id;
         this.unitSentAt.set(send.input_id, Date.now());
         this.ws.send(send);
         sent.push(send);
@@ -1660,6 +1851,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   pushToolResult(toolCallId: string, result: string): O5ClientEvent[] {
     const bytes = Buffer.byteLength(result, 'utf8');
     const events: O5ClientEvent[] = [];
+    // v4 documents only atomic string content, not the legacy delta/done extension.
     if (isBase64SemanticDialect(this.dialect) || bytes <= TOOL_RESULT_MAX_BYTES) {
       const event: InputToolResultEvent = {
         type: 'input.tool_result',
@@ -1712,7 +1904,9 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
 
   private dispatchServerEvent(event: O5ServerEvent): void {
     const now = Date.now();
+    this.contextEstimator?.output(event);
     this.recordWire('down', event);
+    if (event.type === 'response.context.usage' && event.input_id === this.lastPlainInput) this.lastPlainInput = '';
     if (event.type === 'response.unit.committed') {
       const ackedId = this.ackQueue.pendingInputId;
       const { isAck, send } = this.ackQueue.acknowledge(event);
@@ -1783,6 +1977,7 @@ export const inject = {
   configRegistry: { required: true },
   metrics: { required: false },
   wireLedger: { required: false },
+  foregroundArchive: { required: false },
   // 流水（outbox 丢帧一行）为真可选；目录序在本插件之后、provide 不广播，运行期用到时已就位
   traceLog: { required: false },
   // 音色库（o5-adapter.voice 选的库里音色 → 文件 / 名字）：同上，目录序在后、运行期已就位；缺席时选库里音色如实报错

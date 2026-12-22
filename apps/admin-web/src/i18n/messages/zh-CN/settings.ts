@@ -276,6 +276,7 @@ export const settings = {
     labels: {
       sqlite: 'SQLite 数据库',
       'config-seed': '配置中心 seed',
+      'o5-adapter': '语音模型（MiniCPM-o 5.5）',
       'o5-standalone': '独立文本通道（standalone）',
       brain: '任务模型（后台 Agent）',
       executor: '命令执行 · 子智能体',
@@ -440,7 +441,10 @@ export const settings = {
         left_start_right_stop: '左键开始，右键结束',
         left_toggle_right_menu: '左键开始 / 结束，右键菜单',
       },
+      mode: {
+        duplex: '语音对话',
         cua: '指令操作（不出声）',
+      },
     },
     /** 页脚「在浏览器预览」行右侧按钮。 */
     previewOpen: '打开',
@@ -519,6 +523,7 @@ export const settings = {
     /** 每段名称旁的「什么时候拼进去」说明（condition → 短句；tool 为工具路由逐行传入工具名）。 */
     segmentCondition: (condition: string, tool?: string): string => {
       const map: Record<string, string> = {
+        'o5-full': 'MiniCPM-o 5.5 日常会话',
         always: '始终',
         full: '日常档位',
         delegate: '启用 delegate_task',
@@ -686,6 +691,7 @@ export const settings = {
       empty: '还没有保存的模型',
       /** 空列表的引导（按分区）。 */
       emptyHint: {
+        voice: '添加一条 MiniCPM-o 5.5、GPT-Live 等实时语音端点，保存在本机，随时切换',
         brain: '添加一个 OpenAI 兼容或 Anthropic 端点，填好 Key 就能接手后台任务',
       },
       unsupported: '当前版本不支持保存多个配置；下面这一行就是正在运行的配置',
@@ -827,6 +833,7 @@ export const settings = {
       /** 卡片标题下的一句说明。 */
       description: '负责听和说。自定义的语音模型端点保存在本机，点一条即可使用',
       /** 服务商显示名（键 = voiceProviders.ts 的 id）。 */
+      providers: { omni: 'MiniCPM-o（Omni / MiniCPM-o 5.5）', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
       providerHelp: 'MiniCPM-o（Omni / MiniCPM-o 5.5）：双工实时语音模型，经 FC duplex 网关接入，填部署暴露的 WS 地址；协议与配方只对它生效。OpenAI GPT-Live（gpt-live-1）：OpenAI 的实时语音模型，Bearer 鉴权，官方端点或兼容网关均可；会话按分钟计费，不支持视频，查资料 / 执行操作照常交给后台。MOSS Live：MOSS 官方实时语音，默认 wss://api.mosi.cn/v1/realtime，Bearer 鉴权，协议固定',
       /** WS 地址行的说明（按服务商）。 */
       wsUrlHelp: {

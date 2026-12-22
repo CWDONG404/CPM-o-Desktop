@@ -10,13 +10,16 @@
  * - 后台：名称 / 服务商（预设，选中后按 applyProviderPreset 预填端点 + 默认模型名，手改过的不覆盖）/ 端点 / 模型名（可输入的预设列表）/
  *   API Key（Password；已保存时占位 `已保存（sk-***abc）`，行尾「清除」）/ 备注；协议只读徽标（claude* → Anthropic Messages）；
  * - 前台：名称 / 服务商（与后台同构的下拉，voiceProviders 预设：MiniCPM-o / OpenAI GPT-Live；选中后按 applyVoiceProviderPreset 预填 WS 地址 /
+ *   模型名 / 音色、清理不支持的协议 / 配方，手改过的不覆盖）/ WS 地址（说明与占位按服务商）/ Token（说明按服务商）/
  *   跳过 TLS 证书校验（三态：沿用当前 / 跳过 / 不跳过，两种服务商都有——端点属性，配方不写它，只能由条目带；新条目默认「不跳过」）/
+ *   MiniCPM-o：semantic-v5 参考音频语言 / 独立文本通道（三态）/ 配方摘要行（Profile 默认跟随部署，钉了时行尾「改为跟随部署」；
  *   条目使用中时「记下当前配方」把运行键里的配方快照进草稿，存了配方时「清除配方」回到「使用时沿用当前值」）；
  *   GPT-Live：模型名（AutoComplete，预设 gpt-live-1）/ 音色（AutoComplete，marin 等常见值，允许自填），服务商行尾一句「按分钟计费 · 不支持视频」；
  *   最后备注；新增前台条目时标题行右侧「从预设填入」（voicePresets.ts，选中即填全部字段、仍可改），列表里已有同地址的条目时字段下方一条
  *  「已存在，直接使用」；
  * - 页脚：测试连接（草稿映射成运行键形状 POST /config/<ns>/check，用编辑器里的值、含 TLS；没连上且原因是证书问题时结果旁一键
  *  「跳过 TLS 证书校验并重测」）/ 保存（按 id 合并写回列表：savedListWrite 先取最新列表再 upsert，不拿打开编辑器时的旧快照整份覆盖）/
+ *   保存并使用（同一次 PUT 里带上运行键 + activeEntryId + lastUsedAt；沿用的音频现值口径对不上条目协议时另给警告 toast、协议变了又没存全配方时
  *   回列表后出「应用推荐配方」提示，同列表「使用」）/ 删除（Popconfirm；只删列表，不动运行键，删的正是使用中记录的那条时清空记录）；
  *   校验：名称 + WS 地址（ws:// / wss://）或端点 + 模型名必填，
  *   错误用行 meta 红字，保存禁用；
@@ -53,6 +56,7 @@ import {
   applyVoiceProviderPreset,
   blankEntry,
   entryProfileId,
+  entryWireDialect,
   entryRecipeFieldsOf,
   entryValid,
   isActiveEntry,
@@ -119,6 +123,7 @@ export function presetOptions(locale: Locale): Array<{ value: VoicePresetId; lab
 }
 
 /**
+ * 测试连接结果旁要不要给「跳过 TLS 证书校验并重测」：前台草稿（MiniCPM-o 5.5 / GPT-Live 都读这个开关）、还没选「跳过」、这次没连上且原因是
  * 证书问题（自签 / 内网 CA；请求本身失败时看错误原文）。选了「跳过」再失败就不再给（跳过校验仍连不上就不是证书的事）。
  */
 export function certRetryable(draft: SavedEntry, result: CheckOutcome | undefined): boolean {
@@ -126,6 +131,7 @@ export function certRetryable(draft: SavedEntry, result: CheckOutcome | undefine
   return 'error' in result ? isTlsCertificateProblem(result.error) : !result.ok && isTlsCertificateProblem(result.detail);
 }
 
+/** 保存 / 测试连接前的前台草稿收尾（settleEntrySettings：非 v4 不存 standalone、GPT-Live 不存 MiniCPM-o 5.5 专属项；后台条目原样）。 */
 export function settleDraft(entry: SavedEntry): SavedEntry {
   return isVoiceEntry(entry) ? settleEntrySettings(entry) : entry;
 }
@@ -311,6 +317,7 @@ export function ModelEntryEditorView(props: ModelEntryEditorViewProps) {
           control={<Input size="small" className={EDITOR_FIELD_CLASS} value={voice.backendWsUrl} placeholder={voicePreset.endpoint !== '' ? voicePreset.endpoint : te.placeholder.wsUrl} disabled={busy} onChange={(event) => onPatch({ backendWsUrl: event.target.value })} onBlur={() => onBlur('backendWsUrl')} aria-label={f.wsUrl} />}
         />
         {secretRow(f.token, voiceProviderId === 'gpt-live' ? gptLive.tokenHelp : f.tokenHelp, 'backendToken')}
+        {/* 端点属性（MiniCPM-o 5.5 / GPT-Live 都读）：三态——沿用当前（老条目，不存）/ 跳过 / 不跳过；测试连接也按这里测 */}
         <SettingRow
           data-key="tlsInsecureSkipVerify"
           label={f.tls}
@@ -386,7 +393,27 @@ export function ModelEntryEditorView(props: ModelEntryEditorViewProps) {
             }
           />
         )}
+        {entryWireDialect(voice) === 'semantic-v5' && (
+          <SettingRow
+            data-key="refAudioLang"
+            label={f.refAudioLang}
+            help={f.refAudioLangHelp}
+            control={
+              <Select<'zh' | 'en'>
+                size="small"
+                className={EDITOR_FIELD_CLASS}
+                value={voice.refAudioLang ?? 'zh'}
+                options={(['zh', 'en'] as const).map((language) => ({ value: language, label: <span data-option={language}>{f.refAudioLangOptions[language]}</span> }))}
+                disabled={busy}
+                popupMatchSelectWidth={false}
+                onChange={(refAudioLang) => onPatch({ refAudioLang })}
+                aria-label={f.refAudioLang}
+              />
+            }
+          />
+        )}
         {showsStandaloneRow(voice) && (
+          // semantic-v4 / semantic-v5 支持；三态，新增或切换到支持的协议时定成开启（withDialect）
           <SettingRow
             data-key="standaloneEnabled"
             label={f.standalone}
@@ -653,6 +680,7 @@ export function ModelEntryEditor({ role, id, presetId, onBack }: ModelEntryEdito
   const errors = validateEntry(role, draft);
   const visibleErrors: EntryErrors = attempted ? errors : Object.fromEntries(Object.entries(errors).filter(([key]) => touched[key] === true));
   const effective = withTypedSecret(draft, secretTyped);
+  // 改协议走 withDialect：改选 semantic-v4 / semantic-v5 且 standalone 还没定 → 定成开启
   const patch = (changes: Patch): void =>
     setDraft((current) => {
       if (current === undefined) return current;
@@ -671,6 +699,7 @@ export function ModelEntryEditor({ role, id, presetId, onBack }: ModelEntryEdito
     setAttempted(true);
     if (!entryValid(errors) || mutation.isPending) return;
     const now = Date.now();
+    // 端点级设置按编辑器里看到的定下来再存（TLS 没勾 = 否、v4/v5 的 standalone 没动 = 开）
     const entry = normalizeEntry(settleDraft(effective), now);
     // 「保存」只按 id 合并进最新列表；「保存并使用」同列表「使用」：连同运行键 + activeEntryId + lastUsedAt 一次写入
     const plan = activate ? activationPlan(role, entry, now, { upsert: true }) : { ops: [{ kind: 'upsert' as const, entry }] };

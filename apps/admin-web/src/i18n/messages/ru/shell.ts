@@ -6,6 +6,8 @@ import { plural } from './plural';
 export const shell: Shape<typeof zh> = {
   sidebar: {
     newSession: 'Новый сеанс',
+    openCoding: 'Coding-вход',
+    openCodingHint: 'Открыть coding-вход: голосовые задачи выполняют локальные coding-агенты',
     searchSessionsAndArtifacts: 'Поиск по сеансам и результатам',
     collapse: 'Свернуть боковую панель',
     expand: 'Развернуть боковую панель',
@@ -147,6 +149,7 @@ export const shell: Shape<typeof zh> = {
         const parts = [where, wait !== undefined ? `ожидание ${wait}` : undefined].filter((part): part is string => part !== undefined);
         return parts.length > 0 ? `В очереди (${parts.join(', ')})` : 'В очереди…';
       },
+      switching: 'Достигнут лимит контекста. Идёт обработка, ввод приостановлен…',
       preparing: 'Подготовка модели…',
       preparingCatchUp: ({ units, seconds }: { units: number; seconds?: number }): string =>
         seconds !== undefined ? `Подготовка модели… (осталось около ${seconds} с)` : `Подготовка модели… (в очереди ещё ${units} с аудио)`,
@@ -165,6 +168,7 @@ export const shell: Shape<typeof zh> = {
       failed: 'Ошибка подключения',
       connecting: 'Подключение',
       queued: (position?: number): string => (position !== undefined ? `В очереди · №${position}` : 'В очереди'),
+      switching: 'Обработка',
       preparing: 'Подготовка',
     },
     queue: {
@@ -179,6 +183,7 @@ export const shell: Shape<typeof zh> = {
     toolCalls: 'Вызовы инструментов',
   },
   linkStatus: {
+    unconfiguredHint: 'Укажите конечную точку модели (адрес WebSocket бэкенда MiniCPM-o 5.5) в «Настройки › Модели и конечные точки › Голосовая модель (передний план)», затем начните голосовой сеанс.',
     misconfiguredHint: 'Нажмите «Открыть настройки», исправьте отмеченный пункт и начните сеанс заново.',
     modelEndpoint: 'Конечная точка модели: ',
     queueHint: 'Когда подойдёт ваша очередь, голосовая модель подключится автоматически — начинать заново не нужно.',

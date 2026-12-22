@@ -64,6 +64,7 @@ const NODE_LAYOUTS: Record<string, NodeLayout> = {
   // 主链路：音频输入 → 会话接入 → 数据分发 → 语音模型；唤醒检测/输入过滤横插
   interaction: { x: 24, y: LANE_MAIN, w: NODE_W, h: NODE_H, short: '会话接入' },
   fork: { x: 260, y: LANE_MAIN, w: NODE_W, h: NODE_H, short: '数据分发' },
+  'o5-adapter': { x: 496, y: LANE_MAIN, w: NODE_W, h: NODE_H, short: '语音模型（MiniCPM-o 5.5）' },
   'rule-gate': { x: 732, y: LANE_MAIN, w: NODE_W, h: NODE_H, short: '输入过滤/触发' },
   perception: { x: 732, y: LANE_DELEGATE, w: NODE_W, h: NODE_H, short: '唤醒·人脸检测' },
   // 后台任务支路：任务模型 → 命令执行 → 子智能体

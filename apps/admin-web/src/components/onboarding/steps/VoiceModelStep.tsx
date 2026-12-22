@@ -1,4 +1,5 @@
 /**
+ * 引导向导 · 第 1 步 语音模型（MiniCPM-o 5.5）：通用配置步骤（backendWsUrl / backendToken / dialect，可测试连接）
  * + 表单下方的「拉取部署原生配方」（MiniCPM-o-Demo 系网关部署在 HTTP 面自报 System Segments / 参考音频 / TTS Prompt 音频）。
  * 保存时若当前选中的是账户提供方代管的来源（登录过账户又选了进阶），一并清空 activeEntryId（ext/account 的 releaseManagedChoice），免得开会话时被代管选择覆盖。
  */

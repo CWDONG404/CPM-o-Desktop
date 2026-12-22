@@ -16,6 +16,7 @@ export const pageSettings: Shape<typeof zh> = {
   pages: {
     memory: {
       title: '메모리 설정',
+      description: '메모리 센터(네임스페이스, 장기 기억 주입 개수와 token 예산, L2 추출)와 포그라운드 세션 메모리의 압축 주기·한도. 변경 즉시 저장되고 바로 적용됩니다.',
     },
     automation: {
       title: '자동화 설정',

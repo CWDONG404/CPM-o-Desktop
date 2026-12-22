@@ -12,6 +12,7 @@
  */
 import type { ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { DeleteOutlined, DownloadOutlined, FlagFilled, FlagOutlined, InboxOutlined, MessageOutlined, MoreOutlined, ShareAltOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Modal, message, type MenuProps } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { deleteSession, sessionExportUrl, setSessionArchived, setSessionPinned, type SessionListItem } from '../../api/sessions';
@@ -92,6 +93,7 @@ export interface ReplayHeaderActionsProps {
   /** 会话进行中（本窗口连着 / 别处还在活动）：归档与删除都不可用。 */
   live: boolean;
   words: Messages['replay'];
+  onContinue(): void;
 }
 
 export function ReplayHeaderActions({ sessionId, session, live, words, onContinue }: ReplayHeaderActionsProps) {
@@ -175,6 +177,9 @@ export function ReplayHeaderActions({ sessionId, session, live, words, onContinu
   return (
     <>
       {modalHolder}
+      <Button icon={<MessageOutlined />} disabled={live} onClick={onContinue}>
+        {words.actions.continueSession}
+      </Button>
       <Button icon={<DownloadOutlined />} href={sessionExportUrl(sessionId)}>
         {actions.export}
       </Button>

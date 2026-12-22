@@ -1,4 +1,5 @@
 /**
+ * 语音模型（MiniCPM-o 5.5）原生配方 API（设置页「拉取原生配方」的数据源）：
  * - POST /o5/native-recipe     按当前 o5-adapter 生效配置拉部署 defaults 自报面（旧接口，只读探测，保留兼容）
  * - GET  /o5/recipe-sources    来源列表（o5-adapter.recipeSources 里启用的项 + 是否就绪；默认选中第一个）
  * - POST /o5/recipes/pull      {sourceId, url?} → 拉目录 + 逐字段预览（只读；拉不到落 ok=false + failure，不抛错）

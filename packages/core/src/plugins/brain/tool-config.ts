@@ -62,6 +62,7 @@ export const BRAIN_TOOL_SWITCHES = {
   cron_schedule: 'cronEnabled',
   note_save: 'noteEnabled',
   memory_l1_update: 'memoryL1Enabled',
+  view_memory_media: 'viewMemoryMediaEnabled',
   publish_content_block: 'publishContentBlockEnabled',
   find_tools: 'findToolsEnabled',
   map_search: 'mapSearchEnabled',
@@ -105,6 +106,7 @@ export const brainToolsConfigSpec = defineConfigSpec({
     cronEnabled: switchField,
     noteEnabled: switchField,
     memoryL1Enabled: switchField,
+    viewMemoryMediaEnabled: switchField,
     publishContentBlockEnabled: switchField,
     findToolsEnabled: switchField,
     mapSearchEnabled: switchField,
@@ -145,6 +147,7 @@ export const brainToolsConfigSpec = defineConfigSpec({
     cronEnabled: true,
     noteEnabled: true,
     memoryL1Enabled: true,
+    viewMemoryMediaEnabled: true,
     publishContentBlockEnabled: true,
     findToolsEnabled: true,
     mapSearchEnabled: true,
@@ -196,6 +199,8 @@ export const brainToolsConfigSpec = defineConfigSpec({
     todoEnabled: { label: 'todo（待办）', help: switchHelp('todo_upsert 与 todo_list 两个工具共用此开关'), tier: 'common' },
     cronEnabled: { label: 'cron_schedule（定时任务）', help: switchHelp('创建定时/一次性任务'), tier: 'common' },
     noteEnabled: { label: 'note_save（笔记存档）', help: switchHelp('笔记/知识沉淀存档'), tier: 'common' },
+    memoryL1Enabled: { label: 'memory_l1_update（长期记忆写入）', help: switchHelp('长期记忆事件写入'), tier: 'common' },
+    viewMemoryMediaEnabled: { label: 'view_memory_media（查看记忆素材）', help: switchHelp('把记忆里的照片、录音、原始存档画面帧交给任务模型查看（需要模型支持图像输入）'), tier: 'common' },
     publishContentBlockEnabled: {
       label: 'publish_content_block（大段内容卡片登记）',
       help:

@@ -77,6 +77,7 @@ function rmsOf(samples: Float32Array): number {
   return Math.sqrt(sum / samples.length);
 }
 
+describe('uplink audio chain（浏览器采集 → bridge → MiniCPM-o 5.5 wire）', () => {
   it.each([
     ['抗混叠低通（生产路径）', designLowpassFir(SOURCE_SAMPLE_RATE)],
     ['不带低通', undefined],

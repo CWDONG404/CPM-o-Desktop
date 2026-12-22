@@ -83,6 +83,8 @@ export class AckQueue {
     this.disableUnitAck = options.disableUnitAck ?? false;
   }
 
+  get bypassed(): boolean { return !this.fcDuplexEnabled || this.disableUnitAck; }
+
   get isIdle(): boolean {
     return this.pendingId === '' && this.queued.length === 0;
   }

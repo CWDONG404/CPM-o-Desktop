@@ -51,4 +51,6 @@ export interface RecordingGateway {
    * recordings 根目录内且文件存在；无音频/不存在返回 undefined）。
    */
   audioFilePath(uttId: string): string | undefined;
+  /** Label-aware WAV delivery; optional for compatibility with older gateway providers. */
+  audioFileBytes?(uttId: string): Uint8Array | undefined;
 }

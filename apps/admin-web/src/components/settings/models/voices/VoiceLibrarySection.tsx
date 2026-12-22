@@ -1,5 +1,6 @@
 /**
  * 设置 › 音色 分组的音色库区块容器（modal/panes/VoicePane 渲染它；10-18 前在「模型与端点」的前台语音模型列表之后）：
+ * 取数 = useVoiceSelection（o5-adapter.voice 当前值 / 锁定 / 协议 / 本场会话音色）+ 音色列表；视图 = VoiceLibraryView（纯 props）。
  * 动作：试听（一次只播一个，store/voicePreview）、选用（写配置；会话中 toast 说明下一场生效）、改名、删除（使用中的服务端 409，界面先禁用）、
  * 导入音频 / 录一段两个弹窗。
  */
@@ -31,6 +32,7 @@ export function VoiceLibrarySection({ hideTitle = false }: VoiceLibrarySectionPr
   const [busyKey, setBusyKey] = useState<string>();
   const [dialog, setDialog] = useState<'import' | 'record' | null>(null);
 
+  const model = voiceSectionModel({ voices: list.data, setting: selection.setting, refAudioLang: selection.refAudioLang, unavailable: selection.unavailable, dialect: selection.dialect, sessionVoice: selection.sessionVoice }, words);
   const onPreview = (card: VoiceCardModel): void => togglePreview(card.key, voiceAudioUrl(card.id), () => void message.error(words.card.playFailed));
   const onSelect = (card: VoiceCardModel): void => {
     setBusyKey(card.key);
@@ -74,6 +76,7 @@ export function VoiceLibrarySection({ hideTitle = false }: VoiceLibrarySectionPr
         onSelect={onSelect}
         onRename={onRename}
         onDelete={onDelete}
+        showAudioActions={selection.dialect !== 'semantic-v5'}
       />
       <VoiceImportModal open={dialog === 'import'} onClose={() => setDialog(null)} />
       <VoiceRecordModal open={dialog === 'record'} onClose={() => setDialog(null)} />

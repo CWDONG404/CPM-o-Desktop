@@ -224,6 +224,7 @@ export const settings: Shape<typeof zh> = {
     labels: {
       sqlite: 'Base de données SQLite',
       'config-seed': 'Amorçage de la configuration',
+      'o5-adapter': 'Modèle vocal (MiniCPM-o 5.5)',
       'o5-standalone': 'Canal texte autonome (standalone)',
       brain: 'Modèle de tâches (agent d’arrière-plan)',
       executor: 'Exécution de commandes · sous-agents',
@@ -351,7 +352,10 @@ export const settings: Shape<typeof zh> = {
         left_start_right_stop: 'Clic gauche : démarrer ; clic droit : terminer',
         left_toggle_right_menu: 'Clic gauche : démarrer / terminer ; clic droit : menu',
       },
+      mode: {
+        duplex: 'Conversation vocale',
         cua: 'Contrôle par commandes (sans voix)',
+      },
     },
     previewOpen: 'Ouvrir',
     meta: { renderer: 'Moteur de rendu', author: 'Auteur', license: 'Licence', version: 'Version' },
@@ -413,6 +417,7 @@ export const settings: Shape<typeof zh> = {
     brainShared: 'Commun à toutes les langues',
     segmentCondition: (condition: string, tool?: string): string => {
       const map: Record<string, string> = {
+        'o5-full': 'Session MiniCPM-o 5.5 quotidienne',
         always: 'Toujours',
         full: 'Profil par défaut',
         delegate: 'delegate_task activé',
@@ -553,6 +558,7 @@ export const settings: Shape<typeof zh> = {
       notConfigured: 'Non configuré',
       empty: 'Aucun modèle enregistré pour l’instant',
       emptyHint: {
+        voice: 'Ajoutez un point de terminaison vocal temps réel (MiniCPM-o 5.5, GPT-Live…) ; il est enregistré sur cet ordinateur et vous pouvez en changer à tout moment',
         brain: 'Ajoutez un point de terminaison compatible OpenAI ou Anthropic ; une fois la clé saisie, il peut prendre en charge les tâches d’arrière-plan',
       },
       unsupported: 'Cette version ne peut pas enregistrer plusieurs configurations ; la ligne ci-dessous est celle en cours d’exécution',
@@ -591,6 +597,9 @@ export const settings: Shape<typeof zh> = {
         tokenHelp: 'Jeton d’authentification du backend, stocké en clair dans la base locale mono-utilisateur (masqué à l’export) ; laissez vide pour conserver le jeton déjà présent dans les clés d’exécution lors de l’utilisation',
         dialect: 'Protocole',
         dialectHelp: 'Protocole de la passerelle : semantic-v3 / semantic-v4 (WAV local ou builtin:) / semantic-v5 (par défaut ; ref_audio_lang choisit le chinois ou l’anglais, sans upload WAV) / realtime-plain ; doit correspondre au déploiement',
+        refAudioLang: 'Langue de l’audio de référence',
+        refAudioLangHelp: 'semantic-v5 choisit une voix chinoise ou anglaise via le paramètre URL et n’envoie aucun audio de référence local.',
+        refAudioLangOptions: { zh: 'Chinois', en: 'Anglais' },
         recipe: 'Recette',
         recipeHelp: 'Par défaut, le profil de checkpoint suit le déploiement : la session démarre sans profil et le déploiement utilise celui enregistré à son lancement ; changer de point d’accès ne demande aucune saisie. Seul un profil épinglé sur l’entrée (par exemple importé auparavant depuis « Configuration actuelle ») est envoyé, et il doit correspondre au déploiement, sinon la session est refusée — cliquez sur « Suivre le déploiement » pour le retirer. Les chemins de l’audio TTS Prompt et de l’audio de référence système sont des instantanés (leur sens dépend du protocole : v3 = chemin sur le serveur de déploiement du modèle, v4 = fichier WAV sur cet ordinateur ou builtin:). Le shell et la unit policy (et pour v4 la politique de décodage) sont aussi des instantanés : ceux enregistrés sont réécrits à l’utilisation, les autres gardent les valeurs actuelles. Quand l’entrée est en cours d’utilisation, « Enregistrer la recette actuelle » y enregistre les valeurs en cours, et « Effacer la recette » revient aux valeurs actuelles',
         note: 'Note',
@@ -653,6 +662,7 @@ export const settings: Shape<typeof zh> = {
     voice: {
       title: 'Modèle vocal (premier plan)',
       description: 'Écoute et parle. Les points de terminaison vocaux personnalisés sont enregistrés sur cet ordinateur ; cliquez sur l’un d’eux pour l’utiliser',
+      providers: { omni: 'MiniCPM-o (Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
       providerHelp: 'MiniCPM-o (Omni / MiniCPM-o 5.5) : modèle vocal temps réel full-duplex derrière la passerelle FC duplex — saisissez l’adresse WS exposée par votre déploiement ; le protocole et la recette ne valent que pour lui. OpenAI GPT-Live (gpt-live-1) : modèle vocal temps réel d’OpenAI, authentification Bearer, via le point de terminaison officiel ou une passerelle compatible ; les sessions sont facturées à la minute, la vidéo n’est pas prise en charge, et les recherches / actions passent toujours par l’arrière-plan',
       wsUrlHelp: {
         omni: 'Adresse WebSocket du backend MiniCPM-o 5.5, doit commencer par ws:// ou wss://. Les ports de déploiement bougent : si c’est injoignable, vérifiez d’abord que le déploiement est vivant, puis le port. Les déploiements MiniCPM-o 5.5 Realtime API v4 ont la forme wss://<hôte>:<port>/e/<endpoint>/v1/realtime (choisissez le protocole semantic-v4 ; avec un certificat auto-signé, réglez « Ignorer la vérification du certificat TLS » ci-dessous sur « Ignorer »)',

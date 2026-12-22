@@ -19,6 +19,21 @@ const liveTool = {
 };
 
 describe('createWireCodec / SemanticV3Codec', () => {
+  it('v4 translates PCM, standalone receipts and atomic tool content without changing v3', () => {
+    const codec = createWireCodec('semantic-v4');
+    codec.encode({ type: 'session.init', protocol_version: '4', mode: 'full_duplex', fc_duplex: true,
+      generate_audio: false, system: { segments: [], tools: [] } });
+    expect(codec.encode({ type: 'input.append', input_id: 'unit_001', input: { input_id: 'unit_001', audio: 'AAAAAA==' } }))
+      .toEqual({ type: 'input.append', input: { input_id: 'unit_001', audio_base64: 'AAAAAA==', sample_rate: 16000 } });
+    expect(codec.encode({ type: 'input.standalone', text: '历史', origin: 'notice', event_id: 'memory_1' }))
+      .toEqual({ type: 'input.standalone_event', content: '历史', event_id: 'memory_1' });
+    expect(codec.encode({ type: 'input.tool_result', tool_call_id: 'tc_1', result: '结果' }))
+      .toEqual({ type: 'input.tool_result', tool_call_id: 'tc_1', content: '结果' });
+    expect(codec.decode({ type: 'response.unit.started', input_id: 'unit_001', unit_index: 0,
+      tool_events: [], standalone_events: [{ event_id: 'memory_1' }] }).events[0])
+      .toMatchObject({ standalone_events: [{ event_id: 'memory_1' }] });
+  });
+  it('工厂按方言返回 codec；方言 = MiniCPM-o 5.5 v3/v4/v5 + realtime-plain + GPT-Live + MOSS Live + 第三方前台 provider', () => {
     expect(createWireCodec('semantic-v3')).toBeInstanceOf(SemanticV3Codec);
     expect(createWireCodec('semantic-v3')).not.toBeInstanceOf(SemanticV4Codec);
     expect(createWireCodec('semantic-v4')).toBeInstanceOf(SemanticV4Codec);
@@ -26,6 +41,7 @@ describe('createWireCodec / SemanticV3Codec', () => {
     expect(createWireCodec('gpt-live')).toBeInstanceOf(GptLiveCodec);
   });
 
+  it('input.interrupt 是内部事件：MiniCPM-o 5.5 两种方言都不上 wire（打断走下一拍 force_listen）', () => {
     expect(new SemanticV3Codec().encode({ type: 'input.interrupt' })).toBeNull();
     expect(new RealtimePlainCodec().encode({ type: 'input.interrupt' })).toBeNull();
   });
@@ -406,6 +422,8 @@ describe('SemanticV3Codec：fc_duplex=false 普通双工下行（realtime-plain 
     ].flatMap((frame) => {
       const result = v3.decode(frame);
       expect(result.lifecycle).toBeUndefined();
+      expect(result.events.at(-1)).toEqual({ type: 'response.context.usage', metrics: frame.metrics, input_id: frame.input_id, boundary: frame.kind === 'listen' });
+      return result.events.filter((event) => event.type !== 'response.context.usage');
     });
     expect(events).toEqual([
       { type: 'response.spoken.delta', text: '嗨，我是' },
@@ -422,9 +440,19 @@ describe('SemanticV3Codec：fc_duplex=false 普通双工下行（realtime-plain 
     v3.decode(delta('text', 'unit_003', { response_id: RESPONSE, text: '好的' }));
     expect(v3.decode({ type: 'response.done', session_id: SESSION, response_id: RESPONSE, text: '好的' }).events).toEqual([
       { type: 'response.spoken.end', reason: 'turn_eos' },
+      { type: 'response.context.usage', metrics: {}, boundary: true },
     ]);
+    expect(v3.decode(delta('listen', 'unit_004', { response_id: RESPONSE })).events).toEqual([
+      { type: 'response.context.usage', metrics: metrics(0), input_id: 'unit_004', boundary: true },
+    ]); // 已收尾
+    expect(v3.decode({ type: 'response.done', session_id: SESSION }).events).toEqual([
+      { type: 'response.context.usage', metrics: {}, boundary: true },
+    ]); // 没开口不产生 spoken.end
     // 另一条连接的 codec：没有残留的 speaking 状态
     const next = new SemanticV3Codec();
+    expect(next.decode(delta('listen', 'unit_001', { response_id: RESPONSE })).events).toEqual([
+      { type: 'response.context.usage', metrics: metrics(0), input_id: 'unit_001', boundary: true },
+    ]);
   });
 
   it('同一 codec 照常解 FC 形状：unit 四件套不受影响（encode 也不变）', () => {
@@ -518,17 +546,23 @@ describe('RealtimePlainCodec.decode', () => {
     ]);
     expect(rp.decode({ type: 'response.output.delta', kind: 'listen' }).events).toEqual([
       { type: 'response.spoken.end', reason: 'turn_eos' },
+      { type: 'response.context.usage', metrics: {}, boundary: true },
     ]);
   });
 
   it('listen 与 response.done 双收尾去重：只译出一条 spoken.end', () => {
     const rp = new RealtimePlainCodec();
     rp.decode({ type: 'response.output.delta', kind: 'text', text: '好的' });
+    expect(rp.decode({ type: 'response.output.delta', kind: 'listen' }).events).toHaveLength(2);
+    expect(rp.decode({ type: 'response.done', text: '好的' }).events).toHaveLength(1); // 只有用量边界，不重复收尾
     // 未开口时的 listen/done 也不产生收尾事件
+    expect(rp.decode({ type: 'response.output.delta', kind: 'listen' }).events).toHaveLength(1);
+    expect(rp.decode({ type: 'response.done' }).events).toHaveLength(1);
     // 新一轮开口后 done 单独收尾
     rp.decode({ type: 'response.output.delta', kind: 'audio', audio: 'QUJD' });
     expect(rp.decode({ type: 'response.done' }).events).toEqual([
       { type: 'response.spoken.end', reason: 'turn_eos' },
+      { type: 'response.context.usage', metrics: {}, boundary: true },
     ]);
   });
 

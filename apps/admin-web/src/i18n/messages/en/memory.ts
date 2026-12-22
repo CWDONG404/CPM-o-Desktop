@@ -10,6 +10,7 @@ export const memory: Shape<typeof zh> = {
     fact: 'Fact',
     run: 'Command output',
   },
+  description: 'What it remembers: long-term memory (preferences, facts, agreements, to-dos) and searchable L2 material; how foreground sessions are compressed is at the bottom',
   loadErrorTitle: 'memory data',
   hintAria: (title: string): string => `What is ${title}?`,
   namespace: {
@@ -24,14 +25,26 @@ export const memory: Shape<typeof zh> = {
   },
   search: {
     placeholder: 'Search memory: keywords or a description (FTS5 + vector hybrid search)',
+    idleHint: 'L2 uses hybrid search on the server (BM25 + vector + RRF); long-term memory is filtered locally',
     hits: (n: number): string => `${n} L2 ${n === 1 ? 'hit' : 'hits'} from the server`,
     unavailableTitle: 'Hybrid search is unavailable',
     unavailableDetail: 'Search goes through /api/v1/memory/search — it works once the core memory/search gateway is wired up; the lists are unaffected.',
     degraded: (notice: string): string => `Search degraded: ${notice}`,
   },
   l1: {
+    title: 'Long-term memory',
+    extra: 'Preferences, facts, agreements, to-dos and episodes kept across sessions, including those condensed from voice conversations',
+    empty: 'No long-term memory yet — it appears once a voice conversation is condensed, a task wraps up with something worth keeping, or the background model records it',
+    /** 由语音对话压缩出的事件旁的标签；悬停显示会话 id。 */
+    fromConversation: 'Conversation',
+    conversationHint: (sessionId: string) => `From voice session ${sessionId}`,
+    /** 不注入语音模型的条目（已完成待办 / 经历 / 被取代）在 ~tokens 列的说明。 */
+    notInjected: 'Not injected',
     columns: {
       kind: 'Category',
+      content: 'Content',
+      status: 'Status',
+      /** 估算 token 数列（符号不译）。 */
       tokens: '~tokens',
     },
   },
@@ -57,6 +70,7 @@ export const memory: Shape<typeof zh> = {
     usageUnknown: (used: number, reason: string): string => `~${used} tokens · ${reason}`,
     unavailable: 'budget unavailable (the config API is down)',
     loading: 'reading the budget…',
+    meterAria: 'Long-term memory injection token budget in use',
   },
   foreground: {
     title: 'Foreground session memory (compression status)',
@@ -128,6 +142,7 @@ export const memory: Shape<typeof zh> = {
     unknown: 'Compression failed',
   },
   terms: {
+    l1: 'Long-term memory: preferences, facts, agreements and to-dos distilled when a task wraps up or recorded by the background model with memory_l1_update. Entries are merged by title and can change status. They are injected when every voice session and every background task starts (only preferences, facts, agreements and open to-dos), so they are capped by entry count and token budget; search_memory can find them too.',
     l2: 'L2, the distilled layer: the full record and material distilled as each background task wraps up. It is never injected into the voice model — only the background model and search can reach it.',
     fts: 'FTS: the SQLite FTS5 full-text index, recalled by keyword (BM25 ranking). The numbers are indexed entries / total L2 entries.',
     vector: 'Vector: the embedding semantic index, recalled by meaning (KNN), then fused with the FTS results by RRF. Without an embedding key only FTS is used.',

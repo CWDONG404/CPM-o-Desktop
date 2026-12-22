@@ -106,6 +106,7 @@ describe('readinessModel', () => {
   it('一项一行：顺序照服务端，标签与诊断体检同口径，off =「未开启」，语音模型 / 任务模型是必需项', () => {
     const rows = deriveReadinessRows(ITEMS, zh);
     expect(rows.map((row) => row.key)).toEqual(ITEMS.map((item) => item.key));
+    expect(rows.map((row) => row.label)).toEqual(['SQLite 数据库', '语音模型（MiniCPM-o 5.5）', '任务模型（后台 Agent）', '语音转写（ASR）', 'Embedding（记忆检索）', 'data/ 目录']);
     expect(rows.map((row) => row.state)).toEqual(['ok', 'ok', 'fail', 'off', 'warn', 'ok']);
     expect(rows.filter((row) => row.required).map((row) => row.key)).toEqual(['o5-adapter', 'brain']);
     expect(rows.find((row) => row.key === 'brain')).toMatchObject({ href: '/settings?ns=brain&field=apiKey', actionLabel: '去填 Key' });

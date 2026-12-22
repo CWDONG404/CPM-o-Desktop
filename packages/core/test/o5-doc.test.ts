@@ -117,6 +117,8 @@ describe('o5-doc / 五轨映射', () => {
       file_path: 'media/utt-u1.wav',
     });
     expect(userSeg.start_trigger).toEqual({ refs: [{ type: 'global', offset_sec: 2 }], mode: 'immediate' });
+    expect(mediaFiles).toMatchObject([{ zipPath: 'media/utt-u1.wav', absPath: wavAbs }]);
+    expect(Buffer.from(mediaFiles[0]!.data!)).toEqual(fs.readFileSync(wavAbs));
 
     // ai_spoken：助手段 text；无音频文件但时长真实 → 仍带 DocMedia + 告警
     expect(doc.tracks.ai_spoken.segments).toHaveLength(1);
@@ -284,6 +286,7 @@ describe('o5-doc / 五轨映射', () => {
 });
 
 describe('o5-doc / STORE zip', () => {
+  it('tool_response 只给真送达 MiniCPM-o 5.5 的回填：按管道台账闭合方式判断，不看状态', async () => {
     const ctx = await createDb();
     const insert = ctx.sqlite.db.prepare(
       `INSERT INTO tool_call_log (session_id, tool_call_id, name, args_raw, result, status, duration_ms, created_at, close_kind)
@@ -310,6 +313,7 @@ describe('o5-doc / STORE zip', () => {
     const responses = doc.tracks.input_event.segments.map((segment) => segment.event.tool_call_id);
     expect(responses).toEqual(['tc-result', 'tc-ignore', 'tc-stop', 'tc-legacy']);
     expect(doc.tracks.input_event.segments[2]!.event.contents).toEqual([{ kind: 'text', text: '后台任务已取消。' }]);
+    for (const id of ['tc-end', 'tc-late', 'tc-offline']) expect(warnings.some((w) => w.includes(id) && w.includes('没有送达 MiniCPM-o 5.5'))).toBe(true);
     expect(warnings.some((w) => w.includes('call_bg'))).toBe(false);
   });
 

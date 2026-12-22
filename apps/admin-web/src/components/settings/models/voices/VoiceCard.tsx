@@ -19,6 +19,7 @@ export interface VoiceCardProps {
   words: Messages['voices'];
   common: Messages['common'];
   playing: boolean;
+  /** 选用被挡住的原因（协议 / 锁定 / 老核心）。 */
   selectBlocked?: string;
   /** 这张卡正在写（选用 / 改名 / 删除）。 */
   busy?: boolean;

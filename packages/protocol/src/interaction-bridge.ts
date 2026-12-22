@@ -128,6 +128,8 @@ export interface ForegroundPromptPreviewInput {
   timezone?: string;
   locale?: string;
   utcOffsetMinutes?: number;
+  /** 'coding' = 按 coding 前台会话预览（coding 专用提示词 / 工具面）；缺省 = 原管理界面会话。 */
+  surface?: 'coding' | 'cua';
 }
 
 export interface ForegroundPromptPreview {

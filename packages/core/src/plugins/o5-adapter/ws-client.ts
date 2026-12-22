@@ -116,6 +116,7 @@ export class O5WsClient {
   private drainTimer: NodeJS.Timeout | null = null;
   private readonly handlers: ServerEventHandler[] = [];
   private readonly outboundHandlers: ClientEventHandler[] = [];
+  private readonly rawHandlers: Array<(direction: 'in' | 'out', payload: unknown) => void> = [];
   private readonly lifecycleHandlers: LifecycleHandler[] = [];
   private readonly spTokenHandlers: SpTokenHandler[] = [];
   private readonly closeHandlers: CloseHandler[] = [];
@@ -226,6 +227,12 @@ export class O5WsClient {
     };
   }
 
+  /** Actual encoded model input and undecoded model output, including otherwise ignored fields. */
+  onRawFrame(handler: (direction: 'in' | 'out', payload: unknown) => void): () => void {
+    this.rawHandlers.push(handler);
+    return () => { const index = this.rawHandlers.indexOf(handler); if (index >= 0) this.rawHandlers.splice(index, 1); };
+  }
+
   /** 会话生命周期（session.created / session.closed，方言侧信封事件）。 */
   onLifecycle(handler: LifecycleHandler): () => void {
     this.lifecycleHandlers.push(handler);
@@ -284,11 +291,15 @@ export class O5WsClient {
     // 监听与门控必须在 'open' 回调里同步就位，不能等 await 回来再挂：网关 worker 空闲时 queue_done 会随
     // 握手响应同包到达，ws 在 open 之后（先于 await 的续体）就派发这些 message——晚挂即丢帧，
     // init 永远不发，30s 后才以 queue_gate_timeout 报错（e2e「queue_done 随握手同包到达」用例锁住）。
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) {
+        this.observeRaw('out', { type: 'transport.binary', payload_b64: Buffer.from(data as Buffer).toString('base64') });
         const bytes = toBytes(data);
         if (bytes !== null && this.codec.decodeBinary !== undefined && this.draining !== ws && !this.closed) {
           this.dispatchResult(this.codec.decodeBinary(bytes));
         }
         return;
+      }
       let parsed: unknown;
       try {
         parsed = JSON.parse(String(data));
@@ -297,9 +308,11 @@ export class O5WsClient {
         return; // 非 JSON 帧忽略
       }
       if (this.draining === ws) {
+        if (!isBinary) this.observeRaw('out', parsed);
         this.drainFrame(parsed);
         return;
       }
+      this.dispatch(parsed, isBinary);
     });
     await new Promise<void>((resolve, reject) => {
       ws.once('open', () => {
@@ -490,6 +503,8 @@ export class O5WsClient {
   }
 
   /** 下行帧分发（WS message 回调调用；测试也经此注入一帧 wire 数据）。已 close() 的连接忽略一切迟到帧。 */
+  dispatch(rawFrame: unknown, rawObserved = false): void {
+    if (!rawObserved) this.observeRaw('out', rawFrame);
     if (this.closed) return;
     this.dispatchResult(this.codec.decode(rawFrame));
   }
@@ -625,5 +640,11 @@ export class O5WsClient {
       return;
     }
     ws.send(JSON.stringify(frame));
+  }
+
+  private observeRaw(direction: 'in' | 'out', payload: unknown): void {
+    for (const handler of this.rawHandlers) {
+      try { handler(direction, payload); } catch { /* Observability cannot break the transport. */ }
+    }
   }
 }

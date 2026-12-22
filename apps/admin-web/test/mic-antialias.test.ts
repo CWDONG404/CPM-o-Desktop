@@ -51,12 +51,15 @@ registerProcessor('pcm16-downsampler', Pcm16Downsampler);
 
 interface Processor {
   process(inputs: Float32Array[][]): boolean;
+  port: { onmessage?: (event: { data: { paused: boolean; epoch: number } }) => void };
 }
 
 /** 在 Node 侧实例化 AudioWorklet 处理器（stub sampleRate / registerProcessor），可带 processorOptions。 */
+function createDownsampler(sourceRate: number, taps?: Float32Array, source: string = WORKLET_SOURCE): { push(block: Float32Array): void; samples(): Int16Array; pause(paused: boolean): void } {
   const chunks: Int16Array[] = [];
   let ProcessorClass: (new (options?: unknown) => Processor) | undefined;
   class StubBase {
+    port = { postMessage: (data: Int16Array | { resumed: number }) => { if (data instanceof Int16Array) chunks.push(data); } };
   }
   const factory = new Function('sampleRate', 'registerProcessor', 'AudioWorkletProcessor', source);
   factory(sourceRate, (_name: string, cls: new (options?: unknown) => Processor) => {
@@ -65,6 +68,7 @@ interface Processor {
   const processor = new ProcessorClass!(taps !== undefined ? { processorOptions: { taps: Array.from(taps) } } : undefined);
   return {
     push: (block) => void processor.process([[block]]),
+    pause: (paused) => processor.port.onmessage?.({ data: { paused, epoch: 1 } }),
     samples: () => {
       const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
       const out = new Int16Array(total);
@@ -124,6 +128,19 @@ describe('抗混叠低通：频响', () => {
 
 describe('抗混叠低通：经真 worklet（48k → 16k）', () => {
   const taps = designLowpassFir(48_000);
+
+  it('暂停丢弃部分音频块与滤波历史，恢复后只输出新采集的样本', () => {
+    const down = createDownsampler(48_000, taps);
+    feed(down, new Float32Array(3000).fill(0.8));
+    expect(down.samples()).toHaveLength(0);
+    down.pause(true);
+    feed(down, new Float32Array(48_000).fill(0.9));
+    expect(down.samples()).toHaveLength(0);
+    down.pause(false);
+    feed(down, new Float32Array(48_000));
+    expect(down.samples().length).toBeGreaterThan(0);
+    expect(down.samples().every((sample) => sample === 0)).toBe(true);
+  });
 
   it('1kHz 正弦：RMS 不变（语音带不受影响）', () => {
     const down = createDownsampler(48_000, taps);

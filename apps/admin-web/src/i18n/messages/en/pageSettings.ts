@@ -16,6 +16,7 @@ export const pageSettings: Shape<typeof zh> = {
   pages: {
     memory: {
       title: 'Memory settings',
+      description: 'The memory center (namespace, long-term memory injection count and token budget, L2 distillation) and how foreground session memory is compressed. Changes save immediately and apply live.',
     },
     automation: {
       title: 'Automation settings',

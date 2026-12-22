@@ -90,6 +90,7 @@ export const evalBridgeConfigSpec = defineConfigSpec({
       label: '评测协议',
       help:
         'hello 里协商的协议：eval_bridge_v1（默认，原有桥协议）；o5_semantic_v3 / gpt_live = ready 之后这条连接切换为对应协议、' +
+        'harness 当服务端、平台当客户端（帧形状与真实 MiniCPM-o 5.5 网关 / GPT-Live 一样）。命令行 --protocol / 环境变量 CPM_EVAL_PROTOCOL 优先。',
       tier: 'advanced',
     },
     profile: {

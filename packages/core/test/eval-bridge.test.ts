@@ -180,6 +180,8 @@ async function createHarness(options: { o5Url?: string; llmEndpoint?: string } =
   return ctx;
 }
 
+describe('eval-bridge 真实链路（假评测平台 + 桩 MiniCPM-o 5.5 + 桩 LLM）', () => {
+  it('hello/ready → 音频帧喂进 MiniCPM-o 5.5 → tool.call/tool.done/span → audio.out/speech/transcript/state → control close → bye，退出码 0', async () => {
     const llm = await startLlmStub();
     cleanups.push(() => llm.close());
     const o5 = await startO5Stub({ toolCall: DELEGATE_CALL, speakText: (text) => (text.includes(CONCLUSION) ? CONCLUSION : text) });

@@ -4,6 +4,7 @@ import type { Shape } from '../zh-CN';
 
 export const setup: Shape<typeof zh> = {
   essentials: {
+    o5Adapter: { title: '音声モデル（MiniCPM-o 5.5）', why: '音声セッションの会話モデルです。これがないと会話を始められません' },
     brain: { title: 'タスクモデル', why: '「バックグラウンドに任せる」タスクを推論し、ツールを呼び出して結論を出します' },
     asr: { title: '音声文字起こし（ASR）', why: '話した内容をテキストに変換し、セッション記録を検索・振り返りできるようにします' },
     embedding: { title: 'Embedding（メモリ検索）', why: '長期メモリを意味で呼び出します。端末内モデルはワンクリックでのダウンロードが必要で、ないとキーワードの全文一致だけになります' },

@@ -193,7 +193,10 @@ describe('账户来源 / 认不出的条目', () => {
 
 describe('服务商标记与地址摘要', () => {
   it('providerShortName 去掉括号补充说明；ProviderMark 有缩写出缩写、没有出通用图标', () => {
+    expect(providerShortName('MiniCPM-o（Omni / MiniCPM-o 5.5）')).toBe('MiniCPM-o');
+    expect(providerShortName('MiniCPM-o (Omni / MiniCPM-o 5.5)')).toBe('MiniCPM-o');
     expect(providerShortName('OpenAI GPT-Live')).toBe('OpenAI GPT-Live');
+    expect(providerMonogram('omni')).toBe('MiniCPM-o 5.5');
     expect(render(<ProviderMark role="brain" provider="deepseek" />)).toContain('>D<');
     expect(render(<ProviderMark role="voice" provider="unknown" />)).toContain('anticon-audio');
     expect(render(<ProviderMark role="brain" provider="runtime" />)).toContain('anticon-cloud-server');

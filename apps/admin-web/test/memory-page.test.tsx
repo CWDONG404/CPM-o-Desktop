@@ -1,6 +1,9 @@
 /**
  * 记忆页（pages/MemoryPage + MemoryForegroundCard + memoryParts + utils/memoryDisplay）：
  * - 压缩失败码 → 一句人话（超时 / 鉴权 / 404 / 限流 / 5xx / 其它 HTTP / 格式不符 / 截断 / 兜底）；
+ * - 长期记忆注入 token 预算读配置 memory.l1TokenBudget（不再写死 400），只算会注入的条目；配置读不到时只报已用量并如实说明；
+ * - 长期记忆卡：类别 / 标题 + 摘要 / 状态，不注入的条目（已完成待办、被取代）标「不注入」；
+ * - 顺序：「它记得什么」（长期记忆 / L2）在前，前台会话记忆的压缩状态在后；
  * - 压缩失败行：人话 + 失败次数（等待重试时注明自动重试）+「检查任务模型配置」入口，原始错误码默认收起。
  * 本仓前端测试没有 DOM：renderToStaticMarkup + MemoryRouter + QueryClientProvider（数据预先 setQueryData 进缓存）。
  */
@@ -148,6 +151,11 @@ describe('CompressionErrorLine', () => {
 describe('MemoryPage', () => {
   const seed = (budget: unknown) => (client: QueryClient) => {
     client.setQueryData(['memory'], {
+      l1: [],
+      events: [
+        { id: 'mev_1', kind: 'preference', title: '称呼', summary: '用户希望被叫张三', status: 'unknown', time: null, sources: [{ type: 'tool' }], createdAt: 1, updatedAt: 3 },
+        { id: 'mev_2', kind: 'task', title: '提交周报', summary: '周报已经发给主管', status: 'completed', time: '周五', sources: [{ type: 'task', taskId: 't1' }], createdAt: 1, updatedAt: 2 },
+      ],
       l2: [],
       indexHealth: { namespace: 'default', l2Total: 3, ftsRows: 3, vecRows: 2, vectorEnabled: true, segmenterEnabled: true },
       foreground: [foreground()],
@@ -161,7 +169,18 @@ describe('MemoryPage', () => {
     expect(html).not.toContain('/ 400 tokens');
   });
 
+  it('长期记忆卡：类别 / 内容 / 状态；只有会注入的条目计入预算，其余标「不注入」', () => {
     const html = render(<MemoryPage />, seed(400));
+    expect(html).toContain('偏好');
+    expect(html).toContain('用户希望被叫张三');
+    expect(html).toContain('已完成');
+    expect(html).toContain('不注入');
+    expect(html.indexOf('称呼')).toBeLessThan(html.indexOf('提交周报')); // 会注入的排前
+  });
+
+  it('先长期记忆 / L2，后前台会话记忆；压缩失败走人话', () => {
+    const html = render(<MemoryPage />, seed(400));
+    const l1 = html.indexOf('长期记忆');
     const l2 = html.indexOf('L2 汇总提炼层');
     const fg = html.indexOf('前台会话记忆（压缩状态）');
     expect(l1).toBeGreaterThan(-1);

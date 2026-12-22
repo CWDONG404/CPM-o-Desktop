@@ -272,6 +272,7 @@ export function reduceServerFrame(
                 content: message.content,
                 ...(message.card !== undefined ? { card: message.card } : {}),
                 ...(message.progress !== undefined ? { progress: message.progress } : {}),
+                ...(message.tool !== undefined ? { tool: message.tool } : {}),
                 iteration: message.iteration,
                 ts: message.ts,
               },

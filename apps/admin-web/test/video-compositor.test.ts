@@ -3,10 +3,12 @@
  * - fitFrameSize：长边封顶 1280、等比、偶数像素；小图不放大；
  * - compositeLayout：屏幕在左完整保留，右侧摄像头栏宽 = 屏幕宽 × 25%，摄像头按原比例放栏顶、标签下方；整帧长边封顶 1280；
  * - FrameComposer：栏底 → 屏幕 → 摄像头 → 「屏幕」「摄像头」两个标签；画布尺寸不变不重设；摄像头没出帧时栏里留黑、布局不跳；
+ *   主画面没出帧 grab 返回 undefined；尺寸锁：画面尺寸变了等比缩进锁定尺寸、补黑边（MiniCPM-o 5.5 服务端要求同一会话帧尺寸不变）；
  *   画中画才有预览流，单路返回 null（调用方用原流）；stop 停预览轨道。
  * 纯 Node：canvas / video / requestAnimationFrame 用桩。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CAMERA_LABEL, FrameComposer, SCREEN_LABEL, compositeLayout, containRect, fitFrameSize, labelPadding } from '../src/utils/videoCompositor';
 
 describe('fitFrameSize', () => {
   it('长边封顶 1280，等比、偶数像素', () => {
@@ -118,6 +120,7 @@ afterEach(() => {
 describe('FrameComposer', () => {
   it('屏幕 + 摄像头：栏底 → 屏幕 → 摄像头 → 两个标签；JPEG q=0.7 去掉 data: 前缀', () => {
     const composer = new FrameComposer(fakeVideo(2880, 1800, 'screen'), fakeVideo(640, 480, 'camera'));
+    expect(composer.grab()).toEqual({ jpeg: 'QUJD', size: { width: 1280, height: 640 } });
     const canvas = canvases[0]!;
     expect([canvas.width, canvas.height]).toEqual([1280, 640]);
     const layout = compositeLayout({ width: 2880, height: 1800 }, { width: 640, height: 480 });
@@ -153,6 +156,23 @@ describe('FrameComposer', () => {
     const calls = canvases[0]!.calls;
     expect(calls.filter((call) => call.startsWith('draw:'))).toEqual([`draw:screen@0,0,${compositeLayout({ width: 1920, height: 1080 }, { width: 0, height: 0 }).screen.width}x576`]);
     expect(calls.filter((call) => call.startsWith('text:')).map((call) => call.split('@')[0])).toEqual([`text:${SCREEN_LABEL}`, `text:${CAMERA_LABEL}`]);
+  });
+
+  it('尺寸锁：拍照换档 4:3 → 16:9 后，帧仍是锁定的 640×480（等比缩进、上下补黑边）；同尺寸不另画', () => {
+    const video = fakeVideo(640, 480, 'camera');
+    const composer = new FrameComposer(video);
+    const first = composer.grab()!;
+    expect(first.size).toEqual({ width: 640, height: 480 });
+    expect(composer.grab(first.size)!.size).toEqual({ width: 640, height: 480 });
+    expect(canvases).toHaveLength(1);
+    (video as unknown as { videoWidth: number; videoHeight: number }).videoWidth = 1920;
+    (video as unknown as { videoWidth: number; videoHeight: number }).videoHeight = 1080;
+    const raised = composer.grab(first.size)!;
+    expect(raised.size).toEqual({ width: 640, height: 480 });
+    const out = canvases[1]!;
+    expect([out.width, out.height]).toEqual([640, 480]);
+    expect(out.calls).toEqual(['fill:#000000', 'rect@0,0,640x480', 'draw:undefined@0,60,640x360']);
+    expect(containRect({ width: 1280, height: 720 }, { width: 640, height: 480 })).toEqual({ x: 0, y: 60, width: 640, height: 360 });
   });
 
   it('主画面没出帧：grab 返回 undefined（调用方下一块再试）', () => {

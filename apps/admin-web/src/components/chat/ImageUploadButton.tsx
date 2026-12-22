@@ -1,5 +1,6 @@
 /**
  * 语音栏的「上传图片」按钮（从 chat/VoiceBar 拆出，行为不变）：只收 JPEG / PNG / WebP、≤ 5 MB；
+ * MiniCPM-o 5.5 的 video_frames 契约只接受 JPEG——统一缩放到长边 ≤ 2048 并转成 JPEG 后经 store.sendImage 送进会话。
  */
 import { PictureOutlined } from '@ant-design/icons';
 import { Button, Tooltip, Upload, message } from 'antd';
@@ -30,6 +31,7 @@ function loadImage(file: File, words: ImageWords): Promise<HTMLImageElement> {
   });
 }
 
+/** MiniCPM-o 5.5 的 video_frames 契约只接受 JPEG；上传图片统一缩放并转成 JPEG 后再进入 Fork。 */
 async function encodeImageForSession(file: File, words: ImageWords): Promise<string> {
   const image = await loadImage(file, words);
   const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(image.naturalWidth, image.naturalHeight));

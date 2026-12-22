@@ -49,6 +49,8 @@ export function progressRepeatNotice(locale: ProgressLocale = 'zh'): string {
 export interface ProgressSpeechTask {
   /** 原始需求（取主题用）。 */
   request: string;
+  /** 谁在做（coding 前台：agent 显示名）。几件合并成一句时放在主题前，主题一样也分得清。 */
+  owner?: string;
   status: string;
   progress?: BrainTaskProgress;
   /**
@@ -342,6 +344,12 @@ function failedSpokenEn(task: ProgressSpeechTask): string {
  * 多任务合并句：「两件事在办：查天气，正在搜「北京 明天 天气」；订机票，在等你确认：几个人？。」（≤100 字，
  * 调用方给了更小的 maxChars 就按它；放不下时先去掉搜索词）。每件事只说阶段，不带计数与用时。
  */
+/** 合并句里的一项开头：有 owner（coding 前台的 agent）时「Codex：主题」，否则只有主题。 */
+function owned(task: ProgressSpeechTask, locale: ProgressLocale): string {
+  const topic = topicOf(task.request, locale);
+  return task.owner !== undefined ? `${task.owner}${locale === 'en' ? ': ' : '：'}${topic}` : topic;
+}
+
 export function speakSessionProgress(tasks: ProgressSpeechTask[], now: number = Date.now(), options: SpeakProgressOptions = {}): string {
   const locale = options.locale ?? 'zh';
   if (tasks.length === 0) return locale === 'en' ? 'No background tasks are running right now.' : '现在没有在办的后台任务。';
@@ -352,8 +360,11 @@ export function speakSessionProgress(tasks: ProgressSpeechTask[], now: number = 
     const items = tasks.map((task) => {
       if (task.pendingQuestion !== undefined) {
         return locale === 'en'
+          ? `${owned(task, 'en')}, waiting for you to confirm: ${clip(task.pendingQuestion, 40)}`
+          : `${owned(task, 'zh')}，在等你确认：${clip(task.pendingQuestion, 16)}`;
       }
       const stage = briefStage(task, locale, withTargets);
+      return locale === 'en' ? `${owned(task, 'en')}, ${stage}` : `${owned(task, 'zh')}，${stage}`;
     });
     if (locale === 'en') return `${tasks.length} things in progress: ${items.join('; ')}.`;
     const counts = ['', '一', '两', '三', '四', '五', '六', '七', '八'];
@@ -415,7 +426,17 @@ export function clarificationSentence(prompt: Extract<UserPrompt, { kind: 'quest
   return clipBytes(`${lead}${question}${mark}${options}直接告诉我就行，屏幕上也能选。`);
 }
 
+/**
+ * 文本通道（standalone）注入语音模型的提问指令。授权卡的 voiceApprovable：
+ * - 缺省（原界面的会话，授权只认点选）：原样提醒去屏幕上点；
+ * - true / false（coding 前台的会话，见 voice-approval.ts）：可口头批准的（低中风险、单卡）问用户允不允许，其余提醒只能点。
+ */
+export function standalonePromptText(prompt: UserPrompt, voiceApprovable?: boolean): string {
   if (prompt.kind === 'authorize') {
+    if (voiceApprovable === undefined) return `【后台请求授权】${prompt.action}。请用一句话提醒用户在屏幕卡片上选择允许或拒绝。`;
+    return voiceApprovable
+      ? `【后台请求授权】${prompt.action}。请用一句话问用户允不允许，用户可以直接说"可以"或"不行"，也可以在屏幕卡片上选。`
+      : `【后台请求授权】${prompt.action}。这一步风险较高，请用一句话提醒用户在屏幕卡片上选择允许或拒绝（口头答复不算数）。`;
   }
   const options = prompt.options.length > 0 ? `（可选：${prompt.options.map((option) => option.label).join('、')}）` : '';
   return `【后台提问】${toSpokenText(spokenPromptText(prompt.question)).replace(/[。.]$/, '')}${options}。请简短问用户，用户可以直接说出答案。`;

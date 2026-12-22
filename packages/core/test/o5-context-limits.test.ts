@@ -6,6 +6,7 @@ import { CONTEXT_INFO_MAX_BYTES, CONTEXT_INFO_TIMEOUT_MS, createdContextLimits, 
   infoContextLimits } from '../src/plugins/o5-adapter/context-limits';
 import { createWireCodec } from '../src/plugins/o5-adapter/wire-dialect';
 
+describe('MiniCPM-o 5.5 context limits and wire sidecar', () => {
   it('takes the minimum positive cache across mixed models and stricter allocated worker metadata', () => {
     expect(infoContextLimits({ models: [
       { model: { llm_cache_len: 32768, max_session_sec: 900 } },
@@ -88,6 +89,7 @@ import { createWireCodec } from '../src/plugins/o5-adapter/wire-dialect';
   });
 });
 
+// MiniCPM-o 5.5 网关的渠道池按渠道回答 /v1/info（判据与建连一致）：不带 Key = 通用渠道、探渠道池一律 404
 describe('/v1/info 探测的鉴权头（缺省 boundedGet 对本机 http 桩真实发请求）', () => {
   const servers: http.Server[] = [];
   afterEach(async () => {

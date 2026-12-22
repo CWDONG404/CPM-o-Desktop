@@ -341,6 +341,26 @@ describe('recording / ASR 回填与降级', () => {
     expect(rowsOf(ctx, 'sess-asr-ok')[0]?.text).toBe('明天天气怎么样');
   });
 
+  it('模型 session 切换收束 VAD 并等待转写，之后同一逻辑会话仍可继续录音', async () => {
+    let release!: (response: Response) => void;
+    const fetchStub = vi.fn(() => new Promise<Response>((resolve) => { release = resolve; }));
+    const { ctx } = await createHarness({ asr: { fetchImpl: fetchStub as typeof fetch } });
+    ctx.configCenter.setMany('asr', { enabled: true, provider: 'remote', endpoint: 'http://asr.local/v1' });
+    const texts: string[] = [];
+    ctx.recording.onUserTranscript((event) => texts.push(event.text));
+    for (let i = 0; i < 6; i++) ctx.recording.feedUserAudio('rotating', loudChunk());
+    let completed = false;
+    const flush = ctx.recording.flushForHandoff('rotating').then(() => { completed = true; });
+    await waitFor(() => fetchStub.mock.calls.length === 1);
+    expect(completed).toBe(false);
+    release(new Response(JSON.stringify({ text: '切换前最后一句' }), { status: 200 }));
+    await flush;
+    expect(texts).toEqual(['切换前最后一句']);
+    ctx.recording.feedAssistantText('rotating', '继续对话', 2);
+    ctx.recording.endAssistantTurn('rotating');
+    expect(rowsOf(ctx, 'rotating').map((row) => row.text)).toContain('继续对话');
+  });
+
   it('asr 启用但请求失败 → 静默降级 text_source=none（音频行保留）', async () => {
     const fetchStub = (async () => {
       throw new Error('ECONNREFUSED');

@@ -4,6 +4,8 @@
 #
 #   bash desktop/scripts/make-icons.sh
 #
+# 图标源 = desktop/icon/icon-source.png（1024×1024 带透明通道的 CPM-o Desktop 小钢炮图标），
+# 原图另存一份 icon-source-square.png（供需要独立使用方版图标的场合，本脚本不读它）。
 # 流程：icon-source.png →（原样当 1024）→ icon-1024.png → npx tauri icon →
 # desktop/src-tauri/icons/*（含 icon.icns / icon.ico）。
 #

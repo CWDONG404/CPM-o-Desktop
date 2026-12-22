@@ -17,6 +17,7 @@ export const readiness = {
     pending: (n: number): string => `可以开始，还有 ${n} 项待处理`,
     /** 必需项没好：`还差 2 项才能开始`。 */
     blocked: (n: number): string => `还差 ${n} 项才能开始`,
+    /** 必需项名单：`语音模型（MiniCPM-o 5.5）、任务模型未就绪`。 */
     blockedNames: (names: string[]): string => `${names.join('、')}未就绪`,
     /** `9/12 项正常`。 */
     counts: (ok: number, total: number): string => `${ok}/${total} 项正常`,

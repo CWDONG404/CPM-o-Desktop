@@ -1,5 +1,8 @@
 /**
  * 记忆提炼 + 规则生成单测（§7 / §3-§4）：
+ * - distillMemory：任务收尾一次 LLM 调用 → L2 kind='distilled' + 长期记忆事件（memory_events）；
+ *   模型只能沿用列给它的已有事件 id（编造的 id 降级为新建）；同 task 防抖只提炼一次；
+ *   无 LLM key 时跳过（不落库、不抛错）。
  * - proposeRules：候选规则落库 source='brain' enabled=false（安全闸）、trigger 限
  *   keyword/schedule（不合格候选折叠）、bus topic 'rules' 通知；
  *   rule-gate listPending/enable 闭环。
@@ -7,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Context } from 'cordis';
 import type { BusMessage } from '@cpmo/protocol';
+import { BUS_TOPIC_RULES, MEMORY_DB, MEMORY_KIND_DISTILLED } from '../src/constants';
 import { SqliteService } from '../src/services/sqlite';
 import { AgentBusService } from '../src/services/agent-bus';
 import * as configCenterPlugin from '../src/plugins/config-center';
@@ -19,7 +23,13 @@ import type { LlmChatResponse, LlmClient, LlmMessage } from '../src/plugins/brai
 class DistillLlm implements LlmClient {
   distillCalls = 0;
   ruleCalls = 0;
+  lastDistillUser = '';
   reusableIntent: boolean;
+  /** 提炼输出的 events；默认一条新偏好 + 一条带编造 id 的事实。 */
+  events: unknown[] = [
+    { id: null, kind: 'preference', title: '早间新闻', summary: '用户希望每天早上七点听新闻播报。', status: 'unknown', time: '每天早上七点' },
+    { id: 'mev_made_up', kind: 'fact', title: '起床时间', summary: '用户早上七点起床。', status: 'unknown', time: null },
+  ];
 
   constructor(reusableIntent = true) {
     this.reusableIntent = reusableIntent;
@@ -29,9 +39,11 @@ class DistillLlm implements LlmClient {
     const system = messages[0]?.content ?? '';
     if (system.includes('记忆提炼器')) {
       this.distillCalls += 1;
+      this.lastDistillUser = messages[1]?.content ?? '';
       return {
         content: JSON.stringify({
           l2Summary: '完整记录：用户要求每天早上七点播报新闻，任务已确认可行。',
+          events: this.events,
           reusableIntent: this.reusableIntent,
         }),
         toolCalls: [],
@@ -105,12 +117,20 @@ function countDistilled(ctx: Context, taskId: string): number {
 }
 
 describe('brain 记忆提炼 distillMemory', () => {
+  it('任务收尾自动提炼：L2 distilled + 长期记忆事件；编造 id 降级为新建；同 task 防抖', async () => {
     const llm = new DistillLlm(false);
     const ctx = await buildCtx(llm);
     const task = ctx.brain.delegate('每天早上七点播报新闻');
+    await waitFor(() => countDistilled(ctx, task.id) > 0 && ctx.memory.events().length > 0, 'distilled row + events');
 
     // L2：kind='distilled' 落大块提炼
     expect(countDistilled(ctx, task.id)).toBe(1);
+    // 长期记忆事件：两条都落库，来源记到这次任务；编造的 id 不被采用
+    const events = ctx.memory.events();
+    expect(events.map((event) => event.title).sort()).toEqual(['早间新闻', '起床时间']);
+    expect(events.every((event) => event.id.startsWith('mev_') && event.id !== 'mev_made_up')).toBe(true);
+    expect(events[0]!.sources).toEqual([{ type: 'task', taskId: task.id }]);
+    expect(ctx.memory.buildLongTermMemory()).toContain('早间新闻');
 
     // 防抖：同 task 再触发不再调 LLM、不重复落库
     expect(llm.distillCalls).toBe(1);
@@ -126,6 +146,29 @@ describe('brain 记忆提炼 distillMemory', () => {
     expect(ctx.brain.observe(task.id)?.error).toContain('任务模型未配置');
     // 失败任务不走提炼收尾，无提炼落库
     expect(countDistilled(ctx, task.id)).toBe(0);
+    expect(ctx.memory.events()).toHaveLength(0);
+  });
+
+  it('已有事件列给模型；沿用其 id 即原地更新状态（待办完成）', async () => {
+    const llm = new DistillLlm(false);
+    const ctx = await buildCtx(llm);
+    const seeded = ctx.memory.applyEvents(
+      [{ id: null, kind: 'task', title: '提交周报', summary: '周五前把周报发给主管。', status: 'open', time: '周五' }],
+      { type: 'tool' },
+    ).written[0]!;
+    llm.events = [
+      { id: seeded.id, kind: 'task', title: '提交周报', summary: '周报已经发给主管。', status: 'completed', time: '周五' },
+    ];
+    const task = ctx.brain.delegate('周报已经发了，帮我记一下');
+    await waitFor(() => countDistilled(ctx, task.id) > 0 && ctx.memory.event(seeded.id)?.status === 'completed', 'event updated');
+
+    expect(llm.lastDistillUser).toContain(seeded.id);
+    expect(ctx.memory.events()).toHaveLength(1);
+    const updated = ctx.memory.event(seeded.id)!;
+    expect(updated.summary).toBe('周报已经发给主管。');
+    expect(updated.sources).toEqual([{ type: 'task', taskId: task.id }, { type: 'tool' }]);
+    // 已完成的待办不再注入
+    expect(ctx.memory.buildLongTermMemory()).not.toContain('提交周报');
   });
 });
 

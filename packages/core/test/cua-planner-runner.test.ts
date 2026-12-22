@@ -1,5 +1,8 @@
+/**
  * cua 插件纯逻辑单测（指令操作模式）：行命令语法、绘制语法与预算、应用名、AX 匹配 / grounding 回复解析、
  * 多工具规划流（假 SSE）、执行器（假辅助进程 + 假模型）、覆盖层事件。
+ * 不起辅助进程、不连真模型。
+ */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from 'cordis';
 import { RELEASE_PROFILE, type CuaEvent, type CuaOverlayEvent } from '@cpmo/protocol';
@@ -8,21 +11,43 @@ import { AgentBusService } from '../src/services/agent-bus';
 import { SqliteService } from '../src/services/sqlite';
 import * as configCenterPlugin from '../src/plugins/config-center';
 import * as cuaPlugin from '../src/plugins/cua';
+import { textSimilarity } from '../src/plugins/cua/audio-session';
+import { CuaConversation, type CuaTurn } from '../src/plugins/cua/conversation';
 import { lineVerb, parseLine } from '../src/plugins/cua/commands';
 import { DrawBudget, asksForSecret, parseDrawLine, stripLinks, toFrame, gridToPx } from '../src/plugins/cua/draw';
 import { appKey, normalizeAppName, validAppName } from '../src/plugins/cua/app-names';
 import { matchAx, parseGrounderReply, pxToGlobal, globalToPx } from '../src/plugins/cua/resolve';
+import {
   CUA_LIVE_TOOL_NAMES,
   CUA_PLANNER_TOOL_DEFS,
   CUA_PLANNER_TOOL_DEFS_EN,
+  CuaPlanStream,
   DEFAULT_CUA_O5_PROMPT_EN,
   DEFAULT_CUA_O5_PROMPT_ZH,
   DEFAULT_CUA_SYSTEM_PROMPT,
   DEFAULT_CUA_SYSTEM_PROMPT_EN,
+  SAME_SCREEN_TEXT,
   SAME_SCREEN_TEXT_EN,
+  buildPlanMessages,
   cuaPlannerToolDefs,
   cuaPromptLanguage,
+  formatScreen,
+  renderUserContent,
+  type CuaPlannerConfig,
+  type CuaUserContent,
+} from '../src/plugins/cua/planner';
 import { CuaRunner, NO_CHANGE_NOTE, NO_CHANGE_NOTE_EN, describeStep, looksLikeQuestion, screenUnchanged } from '../src/plugins/cua/runner';
+import type { CuaActuator, CuaHelperObserveResult, CuaScreenshot } from '../src/plugins/cua/types';
+
+const CONFIG: CuaPlannerConfig = {
+  endpoint: 'https://llm.example/v1',
+  model: 'm',
+  apiKey: 'k',
+  extraBody: {},
+  timeoutMs: 5_000,
+  systemPrompt: 'SYS',
+};
+
 // ────────────────────────────── 行命令语法 ──────────────────────────────
 
 describe('commands.parseLine', () => {
@@ -233,6 +258,7 @@ function fakeModel(script: PlannerScriptStep[], opts: { grounder?: string; check
     }
     const step = script[Math.min(plannerIndex, script.length - 1)] ?? { text: '完成' };
     plannerIndex += 1;
+    const encoder = new TextEncoder();
     const lines: string[] = [];
     if (step.calls !== undefined) {
       step.calls.forEach((call, index) => {
@@ -247,8 +273,16 @@ function fakeModel(script: PlannerScriptStep[], opts: { grounder?: string; check
     }
     lines.push('data: [DONE]\n\n');
     const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const line of lines) controller.enqueue(encoder.encode(line));
+        controller.close();
+      },
+    });
     return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+  }) as unknown as typeof fetch;
   return { fetchImpl, calls };
+}
+
 describe('CuaPlanStream', () => {
   it('流式切出工具调用：参数跨块累积，闭合才产出', async () => {
     const { fetchImpl } = fakeModel([{ calls: [{ name: 'act', args: { lines: ['click @"下载"', 'type "abc"'] } }] }]);
@@ -260,6 +294,8 @@ describe('CuaPlanStream', () => {
     expect(got[0]?.name).toBe('act');
     expect(got[0]?.args).toEqual({ lines: ['click @"下载"', 'type "abc"'] });
     expect(stream.timing.firstToolMs).toBeGreaterThanOrEqual(0);
+  });
+
   it('一次回多个工具调用（index 0 / 1）', async () => {
     const { fetchImpl } = fakeModel([{ calls: [{ name: 'say', args: { text: 'hi' } }, { name: 'find', args: { target: '发送' } }] }]);
     const stream = new CuaPlanStream(CONFIG, { command: 'x' }, fetchImpl);
@@ -267,6 +303,8 @@ describe('CuaPlanStream', () => {
     for await (const call of stream) names.push(call.name);
     await stream.done;
     expect(names).toEqual(['say', 'find']);
+  });
+
   it('坏 JSON 参数在流结束时标记 invalid', async () => {
     const { fetchImpl } = fakeModel([{ calls: [{ name: 'act', args: '{"lines": [oops' }] }]);
     const stream = new CuaPlanStream(CONFIG, { command: 'x' }, fetchImpl);
@@ -282,20 +320,36 @@ describe('CuaPlanStream', () => {
     await stream.done;
     expect(stream.text).toBe('你是想打开哪个应用？');
     expect(stream.snapshot()).toHaveLength(0);
+  });
+});
+
 // ────────────────────────────── 提示词 ──────────────────────────────
 
 describe('buildPlanMessages / formatScreen', () => {
+  it('应用清单放在系统提示（缓存前缀），屏幕与指令放在用户消息', () => {
+    const messages = buildPlanMessages({ systemPrompt: 'SYS' }, { command: '打开微信', installedApps: ['微信', '计算器'] });
+    expect(messages[0]?.role).toBe('system');
+    expect(messages[0]?.content).toContain('微信');
+    const user = messages[1]?.content as CuaUserContent;
+    expect(user.at(-1)).toEqual({ type: 'text', text: '指令：打开微信' });
+  });
+
   it('历史轮次展开成 user → assistant(tool_calls) → tool，再是本轮 user + append', () => {
+    const turn: CuaTurn = {
+      user: [{ type: 'text', text: 'S1' }, { type: 'text', text: '指令：A' }],
+      full: [{ type: 'text', text: 'S1' }, { type: 'text', text: '指令：A' }],
       messages: [
         { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'act', arguments: '{"lines":["click @\\"发送\\""]}' } }] },
         { role: 'tool', tool_call_id: 'call_1', content: '{"ok":true}' },
       ],
       result: '已执行：点击',
+    };
     const messages = buildPlanMessages(
       { systemPrompt: 'SYS' },
       { command: '发给张三', turns: [turn], append: [{ role: 'assistant', content: '', tool_calls: [] }, { role: 'tool', tool_call_id: 'c2', content: '{}' }] },
     );
     expect(messages.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'tool', 'user', 'assistant', 'tool']);
+    expect(messages[2]).toMatchObject({ tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'act' } }] });
     expect(messages[3]).toMatchObject({ tool_call_id: 'call_1', content: '{"ok":true}' });
   });
 
@@ -304,21 +358,81 @@ describe('buildPlanMessages / formatScreen', () => {
     const text = formatScreen({ app: { name: '访达' }, elements: [{ id: 'e1', role: 'AXButton', title: '下载' }], screenshot: shot });
     expect(text).toContain('#1 AXButton "下载"');
     expect(text).toContain('@"描述" 或 #N');
+  });
+});
+
+const SHOT_A: CuaScreenshot = { base64: 'AAAA', mime: 'image/jpeg', width: 1280, height: 800, scale: 1.2, originX: 0, originY: 0, seq: 5 };
+const SHOT_B: CuaScreenshot = { ...SHOT_A, base64: 'BBBB', seq: 9 };
+const screenOf = (shot: CuaScreenshot, title = '下载'): CuaHelperObserveResult =>
   ({
     app: { name: '访达' },
     elements: [{ id: 'e1', role: 'AXStaticText', title, frame: [100, 100, 80, 24] }],
     screenshot: shot,
   }) as never;
+const turnOf = (screen: CuaHelperObserveResult): CuaTurn => {
+  const user = renderUserContent({ command: 'x', screen });
+  return { user, full: user, screen, result: '已执行：x' };
+};
+
+describe('renderUserContent', () => {
   it('截图 → 屏幕文字 → 指令', () => {
+    const content = renderUserContent({ command: '点下载', screen: screenOf(SHOT_A) });
+    expect(content.map((part) => part.type)).toEqual(['image_url', 'text', 'text']);
+    expect(content[2]).toEqual({ type: 'text', text: '指令：点下载' });
+  });
+
+  it('和上一轮同一帧、元素也一样：不重发截图，只写同上', () => {
+    const content = renderUserContent({ command: '再点一下', screen: screenOf(SHOT_A), turns: [turnOf(screenOf(SHOT_A))] });
+    expect(content).toEqual([{ type: 'text', text: SAME_SCREEN_TEXT }, { type: 'text', text: '指令：再点一下' }]);
+  });
+
   it('同一帧但元素变了：不重发截图；换了帧就重发截图', () => {
+    const sameImage = renderUserContent({ command: 'y', screen: screenOf(SHOT_A, '文稿'), turns: [turnOf(screenOf(SHOT_A))] });
+    expect(sameImage.map((part) => part.type)).toEqual(['text', 'text']);
+    expect((sameImage[0] as { text: string }).text).toContain('和上一轮的截图相同');
+    const newImage = renderUserContent({ command: 'y', screen: screenOf(SHOT_B), turns: [turnOf(screenOf(SHOT_A))] });
+    expect(newImage[0]?.type).toBe('image_url');
+  });
+});
+
+describe('CuaConversation', () => {
+  it('超过轮数砍到后一半，第一轮换回带图的完整内容', () => {
+    const conversation = new CuaConversation({ maxTurns: () => 4 });
+    const screen = screenOf(SHOT_A);
+    const full = renderUserContent({ command: 'x', screen });
+    const same: CuaTurn = { user: [{ type: 'text', text: SAME_SCREEN_TEXT }, { type: 'text', text: '指令：x' }], full, screen, result: 'ok' };
+    conversation.commit([turnOf(screen), same, same, same, same]);
+    const turns = conversation.current();
+    expect(turns).toHaveLength(2);
+    expect(turns[0]?.user).toBe(full);
+    expect(turns[1]?.user[0]).toEqual({ type: 'text', text: SAME_SCREEN_TEXT });
+  });
+
+  it('闲置过久清空；maxTurns=0 不记历史', () => {
+    let now = 0;
+    const conversation = new CuaConversation({ maxTurns: () => 8, idleResetMs: 1000, now: () => now });
+    conversation.commit([turnOf(screenOf(SHOT_A))]);
     now = 500;
+    expect(conversation.current()).toHaveLength(1);
+    now = 2000;
+    expect(conversation.current()).toHaveLength(0);
+    const off = new CuaConversation({ maxTurns: () => 0 });
+    off.commit([turnOf(screenOf(SHOT_A))]);
+    expect(off.current()).toHaveLength(0);
+  });
+});
+
 // ────────────────────────────── 执行器 ──────────────────────────────
+
 function runnerHarness(script: PlannerScriptStep[], opts: { grounder?: string; check?: string; screen?: () => CuaHelperObserveResult | undefined; confirmRisky?: boolean } = {}) {
   const world = fakeModel(script, opts);
   const requests: Array<{ op: string; args: Record<string, unknown> }> = [];
   const actuator: CuaActuator = {
     request: async <T>(op: string, args?: Record<string, unknown>) => {
       requests.push({ op, args: args ?? {} });
+      return { result: {} as T, ms: 1, rttMs: 1 };
+    },
+  };
   const events: CuaEvent[] = [];
   const overlays: CuaOverlayEvent[] = [];
   let observeCount = 0;
@@ -328,6 +442,8 @@ function runnerHarness(script: PlannerScriptStep[], opts: { grounder?: string; c
     return opts.screen !== undefined ? opts.screen() : observeCount === 1 ? screenOf(SHOT_A) : screenOf(SHOT_B);
   };
   const runner = new CuaRunner({
+    actuator,
+    plannerConfig: () => CONFIG,
     installedApps: () => ['访达', 'Safari'],
     observe,
     confirmRisky: () => opts.confirmRisky === true,
@@ -338,10 +454,13 @@ function runnerHarness(script: PlannerScriptStep[], opts: { grounder?: string; c
     fetchImpl: world.fetchImpl,
   });
   return { runner, requests, events, overlays, plannerCalls: world.calls };
+}
+
 describe('CuaRunner（指令操作）', () => {
   it('act: click @"下载" 经无障碍解析 → 全局点点击 + 覆盖层圈选/光标；第二轮回文字收尾', async () => {
     const h = runnerHarness([{ calls: [{ name: 'act', args: { lines: ['click @"下载"'] } }] }, { text: '已点击下载。' }]);
     const result = await h.runner.run({ commandId: 'cmd1', route: 'asr', command: '点下载', emit: (e) => h.events.push(e) });
+    expect(result.ok).toBe(true);
     expect(h.requests).toHaveLength(1);
     expect(h.requests[0]?.op).toBe('mouse.click');
     // AX 元素 frame [100,100,80,24] 全局点 → 中心 (140, 112)（scale=1.2、origin 0）
@@ -385,6 +504,8 @@ describe('CuaRunner（指令操作）', () => {
     expect(findMsg?.content).toContain('"ref":"t1"');
     expect(h.requests.map((r) => r.op)).toEqual(['mouse.move']);
     expect(h.requests[0]?.args).toMatchObject({ x: 140, y: 112 });
+  });
+
   it('type 之后马上 press return：看不到新画面就拒绝（no_fresh_frame）', async () => {
     const same = screenOf(SHOT_A);
     const h = runnerHarness([{ calls: [{ name: 'act', args: { lines: ['type "hello"', 'press return'] } }] }, { text: '完成' }], { screen: () => same });
@@ -403,6 +524,8 @@ describe('CuaRunner（指令操作）', () => {
       screen: () => {
         n += 1;
         return n <= 1 ? screenOf(SHOT_A) : screenOf(SHOT_B);
+      },
+    });
     await h.runner.run({ commandId: 'c', route: 'asr', command: 'x', emit: (e) => h.events.push(e) });
     expect(h.requests.map((r) => r.op)).toEqual(['key.type', 'key.press']);
     expect(h.requests[1]?.args).toEqual({ keys: 'return' });
@@ -425,6 +548,8 @@ describe('CuaRunner（指令操作）', () => {
       expect(ink.args.x).toBe(120);
       expect(ink.args.r).toBe(24);
     }
+  });
+
   it('check 工具：动作后无新画面 → no_fresh_frame；有 → yes', async () => {
     const same = screenOf(SHOT_A);
     const noFresh = runnerHarness([{ calls: [{ name: 'act', args: { lines: ['press #1'] } }] }, { calls: [{ name: 'check', args: { question: '打开了吗' } }] }, { text: '完成' }], { screen: () => same });
@@ -439,43 +564,63 @@ describe('CuaRunner（指令操作）', () => {
       screen: () => {
         n += 1;
         return n <= 2 ? screenOf(SHOT_A) : screenOf(SHOT_B);
+      },
+    });
     await fresh.runner.run({ commandId: 'c', route: 'asr', command: 'x', emit: (e) => fresh.events.push(e) });
     const freshReqs = fresh.plannerCalls.filter((c) => Array.isArray(c.tools));
     const msg2 = (freshReqs[2]?.messages as Array<{ role: string; content?: string }>).filter((m) => m.role === 'tool').at(-1);
     expect(msg2?.content).toContain('"answer":"yes"');
+  });
+
   it('done 行结束指令，结果 ok', async () => {
     const h = runnerHarness([{ calls: [{ name: 'act', args: { lines: ['say "好了"', 'done "搞定"'] } }] }]);
     const result = await h.runner.run({ commandId: 'c', route: 'asr', command: 'x', emit: (e) => h.events.push(e) });
     expect(result.ok).toBe(true);
     expect(result.summary).toBe('搞定');
     expect(h.plannerCalls).toHaveLength(1);
+  });
+
   it('confirmRisky 开着：元素表里叫「删除」的按钮先确认（ask）', async () => {
     const screen = (): CuaHelperObserveResult =>
       ({ app: { name: '访达' }, elements: [{ id: 'e9', role: 'AXButton', title: '删除', frame: [10, 10, 60, 24] }], screenshot: SHOT_A }) as never;
     const h = runnerHarness([{ calls: [{ name: 'act', args: { lines: ['click #1'] } }] }], { screen, confirmRisky: true });
     const result = await h.runner.run({ commandId: 'c', route: 'asr', command: 'x', emit: (e) => h.events.push(e) });
+    expect(result.ok).toBe(false);
     expect(h.requests).toHaveLength(0);
     expect(h.events.some((e) => e.kind === 'ask')).toBe(true);
+  });
+
   it('open 行：应用名归一后 app.open；链接走 url.open', async () => {
     const h = runnerHarness([{ calls: [{ name: 'act', args: { lines: ['open "谷歌浏览器"', 'open "https://example.com"'] } }] }, { text: '完成' }]);
     await h.runner.run({ commandId: 'c', route: 'asr', command: 'x', emit: (e) => h.events.push(e) });
     expect(h.requests[0]).toEqual({ op: 'app.open', args: { name: 'Google Chrome' } });
     expect(h.requests[1]).toEqual({ op: 'url.open', args: { url: 'https://example.com' } });
+  });
+});
+
 describe('runner 小工具', () => {
   it('screenUnchanged：同帧同元素才是没变', () => {
     expect(screenUnchanged(screenOf(SHOT_A), screenOf(SHOT_A))).toBe(true);
     expect(screenUnchanged(screenOf(SHOT_A), screenOf(SHOT_A, '文稿'))).toBe(false);
     expect(screenUnchanged(screenOf(SHOT_A), screenOf(SHOT_B))).toBe(false);
+  });
+
   it('looksLikeQuestion', () => {
     expect(looksLikeQuestion('你是想打开哪个？')).toBe(true);
     expect(looksLikeQuestion('已打开')).toBe(false);
+  });
+
   it('describeStep 工具调用', () => {
     expect(describeStep({ id: '1', name: 'find', args: { target: '发送' }, rawArgs: '' })).toBe('查找「发送」');
     expect(describeStep({ id: '1', name: 'check', args: { question: '打开了吗' }, rawArgs: '' })).toBe('核验：打开了吗');
     expect(describeStep({ id: '1', name: 'say', args: { text: 'hi' }, rawArgs: '' })).toBe('提示：hi');
+  });
+
   it('textSimilarity', () => {
     expect(textSimilarity('打开浏览器', '打开浏览器。')).toBe(1);
     expect(textSimilarity('打开浏览器', '打开计算器')).toBeLessThan(0.7);
+  });
+
   it('NO_CHANGE_NOTE 提到换做法', () => {
     expect(NO_CHANGE_NOTE).toContain('换一种做法');
     expect(NO_CHANGE_NOTE_EN).toContain('different approach');
@@ -960,3 +1105,5 @@ describe('CuaRunner.run(locale=en)', () => {
     expect(user.at(-1)).toEqual({ type: 'text', text: 'Instruction: say hi' });
     const tools = body.tools as Array<{ function: { description: string } }>;
     expect(tools[0]?.function.description).toContain('Run a list of line commands');
+  });
+});

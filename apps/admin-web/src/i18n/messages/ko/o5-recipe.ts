@@ -31,6 +31,7 @@ export const o5Recipe: Shape<typeof zh> = {
   location: (where: string): string => `읽은 위치: ${where}`,
   skippedEntries: (n: number): string => `카탈로그에서 ${n}개 항목을 건너뛰었습니다`,
   notes: '비고',
+  groups: { o5: 'MiniCPM-o 5.5 레시피', prompts: '프롬프트', router: '라우터', other: '쓰기 범위 밖' },
   groupHints: {
     o5: '셸 텍스트, 참조 오디오, checkpoint, unit 정책, 기능 스위치',
     prompts: '전면 작업 프롬프트, 위임 규칙, 백그라운드 시스템 프롬프트',
@@ -42,6 +43,7 @@ export const o5Recipe: Shape<typeof zh> = {
   status: { write: '쓰기', same: '변경 없음', 'locked-file': '설정 파일로 고정', rejected: '쓰기 거부' },
   rejectReasons: {
     'bad-path': '키가 「네임스페이스.키」 형식이 아닙니다',
+    'out-of-scope': '레시피는 MiniCPM-o 5.5 레시피 / 프롬프트 / 라우터 세 그룹만 쓸 수 있습니다',
     'unknown-key': '이 버전에는 해당 설정 항목이 없습니다(CPM-o Desktop 업데이트가 필요할 수 있음)',
     'not-allowed': '엔드포인트, 자격 증명, 소스 설정은 레시피로 쓸 수 없습니다',
     secret: '레시피에 비밀 값을 넣을 수 없습니다',

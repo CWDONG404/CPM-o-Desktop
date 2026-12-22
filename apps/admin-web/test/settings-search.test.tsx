@@ -32,8 +32,10 @@ function field(key: string, label: string, tier: ConfigFieldDescriptor['uiHint']
 const REGISTRY: ConfigNamespaceDescriptor[] = [
   {
     namespace: 'o5-adapter',
+    label: '语音模型（MiniCPM-o 5.5）',
     version: 1,
     fields: [
+      field('backendWsUrl', '模型端点', 'common', { help: 'MiniCPM-o 5.5 backend WebSocket 地址' }),
       field('delegateTaskEnabled', 'delegate_task 开关', 'common', {}, true),
       field('standaloneEnabled', '独立文本通道（standalone）', 'common', { help: '允许 harness 经 input.standalone 注入文字' }, false),
       field('tlsInsecureSkipVerify', '跳过 TLS 证书校验', 'advanced', { help: TLS_HELP }, false),

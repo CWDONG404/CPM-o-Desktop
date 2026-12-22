@@ -221,6 +221,7 @@ describe('kernel duplex（ACP over WS → InteractionDuplex）', () => {
     expect(states(h).filter((s) => s.active === false).length).toBeGreaterThanOrEqual(1);
   });
 
+  it('边界：音频会话里 video.frame 丢弃不炸（MiniCPM-o 5.5 视频槽连接级）；非文本 content 的转写帧不产 transcript.delta', async () => {
     const stub = await startKernelServeStub();
     stubs.push(stub);
     const h = drive(`ws://127.0.0.1:${stub.port}`);

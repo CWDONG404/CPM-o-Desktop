@@ -4,6 +4,7 @@ import type { Shape } from '../zh-CN';
 
 export const setup: Shape<typeof zh> = {
   essentials: {
+    o5Adapter: { title: '음성 모델(MiniCPM-o 5.5)', why: '음성 세션의 대화 모델입니다. 이 모델이 없으면 대화를 시작할 수 없습니다' },
     brain: { title: '작업 모델', why: '"백그라운드에 맡기기"한 작업을 추론하고 도구를 호출해 결론을 냅니다' },
     asr: { title: '음성 인식(ASR)', why: '말한 내용을 텍스트로 바꿔 세션 기록을 검색하고 다시 볼 수 있게 합니다' },
     embedding: { title: 'Embedding(메모리 검색)', why: '장기 메모리를 의미 기반으로 회상합니다. 기기 내 모델은 한 번 눌러 내려받아야 하며, 없으면 키워드 전문 일치만 남습니다' },

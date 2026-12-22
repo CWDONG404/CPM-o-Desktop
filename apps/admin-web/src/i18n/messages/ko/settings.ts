@@ -223,6 +223,7 @@ export const settings: Shape<typeof zh> = {
     labels: {
       sqlite: 'SQLite 데이터베이스',
       'config-seed': '구성 센터 seed',
+      'o5-adapter': '음성 모델(MiniCPM-o 5.5)',
       'o5-standalone': '독립 텍스트 채널(standalone)',
       brain: '작업 모델(백그라운드 에이전트)',
       executor: '명령 실행 · 서브 에이전트',
@@ -350,7 +351,10 @@ export const settings: Shape<typeof zh> = {
         left_start_right_stop: '왼쪽 클릭으로 시작, 오른쪽 클릭으로 종료',
         left_toggle_right_menu: '왼쪽 클릭으로 시작/종료, 오른쪽 클릭으로 메뉴',
       },
+      mode: {
+        duplex: '음성 대화',
         cua: '명령 조작 (음성 없음)',
+      },
     },
     previewOpen: '열기',
     meta: { renderer: '렌더러', author: '작성자', license: '라이선스', version: '버전' },
@@ -412,6 +416,7 @@ export const settings: Shape<typeof zh> = {
     brainShared: '모든 언어 공용',
     segmentCondition: (condition: string, tool?: string): string => {
       const map: Record<string, string> = {
+        'o5-full': 'MiniCPM-o 5.5 일반 세션',
         always: '항상',
         full: '기본 프로파일',
         delegate: 'delegate_task 활성화 시',
@@ -552,6 +557,7 @@ export const settings: Shape<typeof zh> = {
       notConfigured: '미설정',
       empty: '저장된 모델이 아직 없습니다',
       emptyHint: {
+        voice: 'MiniCPM-o 5.5, GPT-Live 같은 실시간 음성 엔드포인트를 추가하세요. 이 컴퓨터에 저장되며 언제든 바꿀 수 있습니다',
         brain: 'OpenAI 호환 또는 Anthropic 엔드포인트를 추가하세요. 키만 넣으면 백그라운드 작업을 맡길 수 있습니다',
       },
       unsupported: '이 버전은 여러 설정을 저장할 수 없습니다. 아래 한 줄이 현재 실행 중인 설정입니다',
@@ -590,6 +596,9 @@ export const settings: Shape<typeof zh> = {
         tokenHelp: '백엔드 인증 토큰. 로컬 단일 DB에 평문 저장(내보내기 시 마스킹). 비워 두면 ‘사용’ 시 실행 키의 기존 Token을 바꾸지 않습니다',
         dialect: '프로토콜',
         dialectHelp: '게이트웨이 프로토콜: semantic-v3 / semantic-v4(로컬 WAV 또는 builtin:) / semantic-v5(기본; ref_audio_lang로 중국어 또는 영어를 선택하며 WAV를 업로드하지 않음) / realtime-plain. 배포 측과 일치해야 합니다',
+        refAudioLang: '참조 음성 언어',
+        refAudioLangHelp: 'semantic-v5는 URL 매개변수로 중국어 또는 영어 음색을 선택하며 로컬 참조 오디오를 업로드하지 않습니다.',
+        refAudioLangOptions: { zh: '중국어', en: '영어' },
         recipe: '레시피',
         recipeHelp: 'Checkpoint 프로필은 기본적으로 배포를 따릅니다. 세션 시작 시 프로필을 보내지 않고 배포가 기동할 때 등록한 프로필을 쓰므로, 엔드포인트를 바꿔도 직접 입력할 필요가 없습니다. 항목에 프로필이 고정된 경우(예전에 ‘현재 설정’에서 가져온 항목 등)에만 전송되며, 배포와 다르면 세션이 거부됩니다 — ‘배포 따르기’로 해제하세요. TTS Prompt 음성 / 시스템 참조 오디오 경로는 스냅샷입니다(의미는 프로토콜에 따라 다릅니다: v3는 모델 배포 서버의 경로, v4는 이 컴퓨터의 WAV 또는 builtin:). 셸 텍스트와 unit policy(v4는 디코딩 정책 포함)도 스냅샷입니다. 저장한 항목은 "사용" 시 다시 기록되고, 저장하지 않은 항목은 현재 값을 유지합니다. 항목이 사용 중일 때 "현재 레시피 기록"으로 실행 중인 값을 항목에 기록하고, "레시피 지우기"로 현재 값 유지로 돌아갈 수 있습니다',
         note: '메모',
@@ -652,6 +661,7 @@ export const settings: Shape<typeof zh> = {
     voice: {
       title: '음성 모델(전면)',
       description: '듣고 말하는 역할. 사용자 지정 음성 모델 엔드포인트는 이 컴퓨터에 저장되며, 클릭하면 사용합니다',
+      providers: { omni: 'MiniCPM-o(Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
       providerHelp: 'MiniCPM-o(Omni / MiniCPM-o 5.5): 전이중 실시간 음성 모델로 FC duplex 게이트웨이를 통해 연결하며, 배포가 노출한 WS 주소를 입력합니다. 프로토콜과 레시피는 이 제공자에만 적용됩니다. OpenAI GPT-Live(gpt-live-1): OpenAI의 실시간 음성 모델로 Bearer 인증을 쓰며 공식 엔드포인트나 호환 게이트웨이로 연결합니다. 세션은 분 단위로 과금되고 비디오는 지원하지 않으며, 자료 조회·작업 실행은 그대로 백그라운드에 맡깁니다',
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend WebSocket 주소이며 ws:// 또는 wss://로 시작해야 합니다. 배포 포트는 바뀔 수 있으니 연결이 안 되면 먼저 배포 생존을 확인한 뒤 포트를 확인하세요. MiniCPM-o 5.5 Realtime API v4 배포는 wss://<호스트>:<포트>/e/<엔드포인트>/v1/realtime 형식입니다(프로토콜은 semantic-v4 선택, 자체 서명 인증서라면 아래 "TLS 인증서 검증 건너뛰기"를 "건너뛰기"로 고르세요)',

@@ -26,6 +26,7 @@ export const replay: Shape<typeof zh> = {
     unpinDesc: 'Automatic cleanup applies again (recordings, communication records, task records)',
     pinnedToast: 'Kept: it will no longer be cleaned up automatically',
     unpinnedToast: 'No longer kept',
+    continueSession: 'Continue conversation',
     export: 'Export',
     archive: 'Archive',
     unarchive: 'Unarchive',

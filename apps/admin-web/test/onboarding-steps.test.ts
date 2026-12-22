@@ -126,6 +126,7 @@ describe('引导步骤定义', () => {
     expect(steps[stepIndexOf('welcome')]).toMatchObject({ title: '欢迎', brief: '大约 3 分钟', intro: '' });
     expect(steps[stepIndexOf('finish')]).toMatchObject({ title: '完成', brief: '看看现在的就绪情况', intro: '' });
     expect(steps[stepIndexOf('models')]).toMatchObject({ title: '接入模型', brief: '必需 · 登录或自己配置', optional: false });
+    expect(steps[stepIndexOf('voice')]).toMatchObject({ title: '语音模型（MiniCPM-o 5.5）', brief: '必需 · 语音会话的对话模型' });
     expect(steps[stepIndexOf('brain')]?.intro).toContain('OpenAI-compatible');
     // 外观步：标题 / 可选副标题；说明写明「随时可在设置 › 外观改」与「关闭液态玻璃更省资源」
     const appearance = steps[stepIndexOf('appearance')]!;
@@ -147,6 +148,7 @@ describe('引导步骤定义', () => {
     expect(steps.map((step) => step.key)).toEqual(ORDER);
     expect(steps[stepIndexOf('welcome')]).toMatchObject({ title: 'Welcome', intro: '' });
     expect(steps[stepIndexOf('models')]).toMatchObject({ title: 'Models', optional: false });
+    expect(steps[stepIndexOf('voice')]).toMatchObject({ title: 'Voice model (MiniCPM-o 5.5)', namespace: 'o5-adapter', optional: false });
     expect(steps[stepIndexOf('preferences')]?.title).toBe('Preferences');
     // 步骤栏标题列只有 ~113px：英 / 法 / 俄用短名（= 各自设置分组名），不被省略号截断
     expect(steps[stepIndexOf('appearance')]).toMatchObject({ title: 'Appearance', optional: true });

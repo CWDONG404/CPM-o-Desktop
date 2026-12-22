@@ -1,6 +1,7 @@
 /**
  * semantic-v4 init 音频：systemRefAudioPath / ttsPromptAudioPath 在 v4 下的语义 = 本机文件
  * （`builtin:<随包文件>` / 绝对路径 / `~/` 开头），读出 WAV、校验、按需转换后交给 buildInit 拼成
+ * `{source:'base64', format:'wav', data}`（MiniCPM-o 5.5 v4 规格 §4）。
  *
  * - 16 kHz 单声道 PCM16（格式码 1）且头自洽（data 块声明长度 = 实际字节数：非 0 / 非 0xFFFFFFFF、偶数、不超文件尾）
  *   → 原字节直接 base64（保 sha256：随包训练参考音频与训练用的是同一份字节）；

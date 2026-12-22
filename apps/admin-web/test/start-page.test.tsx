@@ -93,7 +93,9 @@ function session(sessionId: string, title: string): SessionListItem {
 const group = (id: string, name: string): SessionGroupItem => ({ id, name, sortOrder: 0, createdAt: 1, updatedAt: 1 });
 
 interface RenderOptions {
+  memory?: { l1: unknown[]; l2: unknown[] };
   precheck?: HealthPrecheckItem[];
+  /** o5-adapter.dialect（缺省不播种配置面 = 按 MiniCPM-o 5.5）。 */
   dialect?: string;
   system?: SystemAudioDevicesResult;
   sessions?: SessionListItem[];
@@ -102,6 +104,7 @@ interface RenderOptions {
   groups?: SessionGroupItem[];
 }
 
+function render({ precheck, dialect, system, sessions = [], tasks = [], groups, memory = { l1: [], l2: [] } }: RenderOptions = {}): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (dialect !== undefined) {
     client.setQueryData(['config', 'o5-adapter'], {
@@ -113,6 +116,7 @@ interface RenderOptions {
   }
   if (precheck !== undefined) client.setQueryData(PRECHECK_QUERY_KEY, { items: precheck });
   if (system !== undefined) client.setQueryData(SYSTEM_AUDIO_DEVICES_QUERY_KEY, system);
+  client.setQueryData(['memory'], memory);
   // 开始页已不列「最近」：仍预置旧口径的会话缓存，用来证明它们不会出现在首页
   client.setQueryData(['sessions', 10, 'exclude'], sessions);
   if (groups !== undefined) client.setQueryData(['session-groups'], groups);
@@ -292,6 +296,7 @@ describe('开始页：前台是 GPT-Live', () => {
     expect(html.match(/class="cpm-channel-toggle"/g)).toHaveLength(3);
     expect(text).not.toContain(zh.start.options.videoSource);
     expect(text).toContain('mode=audio · fc=on');
+    // 偏好本身不改：切回 MiniCPM-o 5.5 视频照旧
     expect(useSessionPrefs.getState().video).toBe(true);
     const back = textOf(render({ precheck: ALL_OK, dialect: 'semantic-v3' }));
     expect(back).toContain(zh.start.options.videoSource);
@@ -347,6 +352,15 @@ describe('开始页：下方只剩「后台还在跑」', () => {
     for (const title of ['订会议室', '查航班', '写周报']) expect(text).not.toContain(title);
     expect(text).toContain(zh.start.brief.firstMeeting);
     expect(text).toContain(zh.start.brief.seeMemory);
+  });
+
+  it('「上次聊到」取最近一次任务收尾提炼；没有提炼时才回落旧版会话摘要', () => {
+    const legacy = { kind: 'last_session_brief', key: 'brief', value: '旧的会话摘要', updatedAt: 1 };
+    const distilled = { id: 'l2_1', taskId: 't1', kind: 'distilled', title: '任务提炼：订会议室', preview: '用户要订周五下午的会议室，已订好三楼。', createdAt: 2 };
+    const fresh = textOf(render({ precheck: ALL_OK, memory: { l1: [legacy], l2: [{ ...distilled, kind: 'note', id: 'l2_0' }, distilled] } }));
+    expect(fresh).toContain(zh.start.brief.lastTime('用户要订周五下午的会议室，已订好三楼。'));
+    expect(fresh).not.toContain('旧的会话摘要');
+    expect(textOf(render({ precheck: ALL_OK, memory: { l1: [legacy], l2: [] } }))).toContain(zh.start.brief.lastTime('旧的会话摘要'));
   });
 
   it('有进行中的后台任务：出「后台还在跑」', () => {

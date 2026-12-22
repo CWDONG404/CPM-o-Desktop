@@ -11,6 +11,7 @@ function preset(id: string, name: string, info: VoicePresetInfo): VoiceInfo {
 }
 
 export const PRESET_VOICES: VoiceInfo[] = [
+  preset(DEFAULT_VOICE_ID, '默认 · 温柔女声', { key: 'o5-signature', gender: 'female', language: 'zh-CN', isDefault: true, source: 'MiniCPM-o 5.5 training reference audio', license: '' }),
   preset('builtin:zh-female-bright.wav', '清亮女声', { key: 'zh-female-bright', gender: 'female', language: 'zh-CN', isDefault: false, source: 'AISHELL-3 (OpenSLR 93), speaker SSB0057', license: 'Apache-2.0', sourceUrl: 'https://www.openslr.org/93/' }),
   preset('builtin:zh-female-calm.wav', '沉稳女声', { key: 'zh-female-calm', gender: 'female', language: 'zh-CN', isDefault: false, source: 'AISHELL-3 (OpenSLR 93), speaker SSB1135', license: 'Apache-2.0', sourceUrl: 'https://www.openslr.org/93/' }),
   preset('builtin:zh-male-young.wav', '青年男声', { key: 'zh-male-young', gender: 'male', language: 'zh-CN', isDefault: false, source: 'AISHELL-3 (OpenSLR 93), speaker SSB1630', license: 'Apache-2.0', sourceUrl: 'https://www.openslr.org/93/' }),

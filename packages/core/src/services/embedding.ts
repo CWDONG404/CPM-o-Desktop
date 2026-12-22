@@ -25,6 +25,7 @@ export interface EmbeddingSettings {
 
 export interface EmbeddingClient {
   /** 文本批量向量化（内部自动分片）。 */
+  embed(texts: string[], signal?: AbortSignal): Promise<Float32Array[]>;
 }
 
 interface EmbeddingsResponse {
@@ -39,13 +40,17 @@ export class OpenAiEmbeddingClient implements EmbeddingClient {
     private readonly apiKey: () => string,
   ) {}
 
+  async embed(texts: string[], signal?: AbortSignal): Promise<Float32Array[]> {
     if (texts.length === 0) return [];
     const out: Float32Array[] = [];
     for (let offset = 0; offset < texts.length; offset += EMBEDDING_BATCH_SIZE) {
+      signal?.throwIfAborted();
+      out.push(...(await this.embedBatch(texts.slice(offset, offset + EMBEDDING_BATCH_SIZE), signal)));
     }
     return out;
   }
 
+  private async embedBatch(texts: string[], signal?: AbortSignal): Promise<Float32Array[]> {
     const { endpoint, model, dim } = this.settings();
     const base = endpoint.replace(/\/$/, '');
     const response = await fetch(`${base}/embeddings`, {
@@ -55,6 +60,7 @@ export class OpenAiEmbeddingClient implements EmbeddingClient {
         Authorization: `Bearer ${this.apiKey()}`,
       },
       body: JSON.stringify({ input: texts, model }),
+      signal: AbortSignal.any([AbortSignal.timeout(EMBEDDING_TIMEOUT_MS), ...(signal ? [signal] : [])]),
     });
     const body = (await response.json().catch(() => null)) as EmbeddingsResponse | null;
     if (!response.ok || body === null || !Array.isArray(body.data)) {
@@ -64,6 +70,9 @@ export class OpenAiEmbeddingClient implements EmbeddingClient {
     }
     // 服务端保证 index 对齐，仍按 index 排序防御
     const sorted = [...body.data].sort((a, b) => a.index - b.index);
+    if (sorted.length !== texts.length || sorted.some((item, index) => item.index !== index)) {
+      throw new Error('embedding response indices do not match input');
+    }
     return sorted.map((item) => {
       if (item.embedding.length !== dim) {
         throw new Error(`embedding dim mismatch: got ${item.embedding.length}, want ${dim}（换模型需迁移向量表）`);

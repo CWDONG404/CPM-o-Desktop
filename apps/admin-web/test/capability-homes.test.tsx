@@ -1,5 +1,6 @@
 /**
  * 能力 / 设置去重（components/settings/capabilityHomes.ts + CapabilityNotice）：
+ * - 隐藏字段表里的每个键都真实存在于注册表（对照 docs/config-reference.md 的 namespace 表格）；o5-adapter 14 个、brain-tools 22 个、tools 2 个、mcp 2 个；
  *   reading-companion 不在表里（12-04 起浏览器伴读在设置自己的分组，插件总开关由伴读面板自绘）；伴读卡片在能力页的地址 readingCompanionCapabilityHref；
  * - 隐藏字段 → 能力页 tab（+ 工具行锚点）深链，前后台同名工具靠 ?tab 区分；非隐藏字段 → undefined；
  * - 提示条：CapabilityNotice 带「去能力页」深链；六语文案齐全。
@@ -60,12 +61,14 @@ beforeEach(() => {
 
 describe('CAPABILITY_MANAGED_FIELDS 纯数据', () => {
   const reference = referenceKeys();
+  it('隐藏字段都真实存在于注册表（docs/config-reference.md），且 o5-adapter 14 / brain-tools 22 / tools 2 / mcp 2；reading-companion 不归能力页', () => {
     for (const [namespace, fields] of Object.entries(CAPABILITY_MANAGED_FIELDS)) {
       const known = reference[namespace];
       expect(known, namespace).toBeDefined();
       for (const key of Object.keys(fields)) expect(known!.has(key), `${namespace}.${key}`).toBe(true);
     }
     expect(hiddenFieldsOf('o5-adapter')).toHaveLength(14);
+    expect(hiddenFieldsOf('brain-tools')).toHaveLength(22);
     // 浏览器伴读（12-04）：整面归设置 › 浏览器伴读（总开关由伴读面板自绘，分组 exclude 排掉），不在能力页隐藏表里
     expect(hiddenFieldsOf('reading-companion')).toEqual([]);
     expect(isCapabilityManaged('reading-companion', 'enabled')).toBe(false);
@@ -81,6 +84,7 @@ describe('CAPABILITY_MANAGED_FIELDS 纯数据', () => {
     expect(isCapabilityManaged('o5-adapter', 'backendWsUrl')).toBe(false);
   });
 
+  it('前台 12 个工具开关（含 map_search / retrieve_memory / open_url / take_photo / 浏览器伴读）+ 2 个关联开关 = 14；关联开关挂在 delegate_task / show_card 下；后台 22 个开关（含 map_search / find_tools / 伴读三个）各对应一个代表工具', () => {
     expect(Object.keys(FOREGROUND_SWITCH_TOOLS)).toHaveLength(12);
     expect(FOREGROUND_SWITCH_TOOLS.memoryRetrieveEnabled).toBe('retrieve_memory');
     expect(FOREGROUND_SWITCH_TOOLS.openUrlEnabled).toBe('open_url');
@@ -89,6 +93,8 @@ describe('CAPABILITY_MANAGED_FIELDS 纯数据', () => {
     expect(FOREGROUND_SWITCH_TOOLS.readingCompanionEnabled).toBe('page_read');
     expect(READING_COMPANION_TOOL).toBe('page_read');
     expect(FOREGROUND_EXTRA_SWITCHES).toEqual({ delegate_task: ['queryTaskProgressEnabled'], show_card: ['contentBlockEnabled'] });
+    expect(Object.keys(BRAIN_SWITCH_TOOLS)).toHaveLength(22);
+    expect(new Set(Object.values(BRAIN_SWITCH_TOOLS)).size).toBe(22);
     expect(BRAIN_SWITCH_TOOLS.mapSearchEnabled).toBe('map_search');
     expect(BRAIN_SWITCH_TOOLS.findToolsEnabled).toBe('find_tools');
     // 伴读后台工具：读长文 + 备剧本共用 pageReadEnabled、代操作 + 标签页共用 pageActEnabled，各取第一个工具作代表

@@ -6,11 +6,13 @@
  *   （components/start/StartPetToggle：同款圆形图标按钮，只在桌面客户端里出现，点一下开 / 关桌宠）；
  * - （装了账户提供方并登录后才有）开始按钮下方两个紧凑下拉：前台 / 后台模型（ext/account 的 StartPickers 挂点）；
  *   会话正在开时禁用。没装提供方 / 未登录时不出，开始页与之前一模一样；
+ * - 一行会话摘要「本次会话：文本 + 语音 · 工具调用 · 共同记忆 · 放手档[ · 指定的语种][ · 选的音色]」（语种跟随界面语言时不出；音色跟随模型设置 / 当前协议用不上时不出）+（用户建过分组时）「📁 分组 ▾」下拉 + 末尾「会话选项」——
  *   整行不折行：摘要文字放不下时省略号截断，悬停看全文；
  *   分组下拉（components/start/StartGroupSelect）读写 store/newSessionGroup，开始说话时随 session.start.groupId 带上；
  *   记的分组被删了就回默认分组。「会话选项」点开才出选项面板
  *   （components/start/StartOptionsPanel：通道 / 记忆空间 / 权限 / 视频来源 / 两个勾选 / mode=… 请求小字），展开态记在 store/startOptions；
  *   当前前台是 GPT-Live（o5-adapter.dialect=gpt-live）时摘要里语音写成「语音（GPT-Live）」，视频不支持：勾了也按纯语音开（不起采集、
+ *   connect 不带 video，偏好本身不改，切回 MiniCPM-o 5.5 照旧），选项面板里视频胶囊置灰 + 提示；
  * - 提示区（只在有事时出现）：必需项（语音模型 / 任务模型）没就绪一行 +「去设置」深链到对应字段（行尾还可能有账户提供方
  *   补的一段，见 ext/account 的 StartNotice 挂点）；语音链路出错（LinkStatusBar 紧凑形态）；
  *   外放回声不在这里单独占一行：「音频设备」按钮上的橙点与设备面板里的提示已经说了；
@@ -19,12 +21,14 @@
  * 完整就绪清单不在首页：在设置 › 模型组顶部（components/setup/SetupChecklist）。
  * .cpm-mic-row 包住开始按钮，摘要行 .cpm-mic-summary 在它后面（中间可能隔着模型下拉 .cpm-start-models；玻璃档「连接中藏摘要行」的
  * 选择器按通用兄弟 ~ 写，见 theme/glass-a2.css 第 10 节）。
+ * 会话已激活时直接跳转对话页（单 MiniCPM-o 5.5 通道：同一时刻只有一个语音会话）；
  * 首次启动（没完成过引导 + 体检已到 + 必需项缺失）自动进引导向导。
  */
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CloseCircleFilled, DownOutlined, ExclamationCircleFilled, UpOutlined } from '@ant-design/icons';
 import { Button, Tooltip, Typography, message } from 'antd';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchMemory } from '../api/admin';
 import { formatClock, formatDurationShort } from '../api/sessions';
 import { useInteractionSessionStore } from '../store/interactionSession';
@@ -88,8 +92,16 @@ function StartNotice({ tone, className, text, action, onAction, extra }: { tone:
   );
 }
 
+const BRIEF_MAX_CHARS = 80;
+function clipBrief(text: string | undefined): string | undefined {
+  const value = text?.replace(/\s+/g, ' ').trim();
+  if (value === undefined || value === '') return undefined;
+  return value.length > BRIEF_MAX_CHARS ? `${value.slice(0, BRIEF_MAX_CHARS)}…` : value;
+}
+
 export default function StartPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const m = useMessages();
   const tiers = usePermissionTiers();
   const status = useInteractionSessionStore((state) => state.status);
@@ -99,6 +111,7 @@ export default function StartPage() {
   const openScreenWithCamera = useInteractionSessionStore((state) => state.openScreenWithCamera);
   const videoSource = useInteractionSessionStore((state) => state.videoSource);
   const prefs = useSessionPrefs();
+  // 前台是 GPT-Live：不支持视频（勾了也按纯语音开；偏好不改，切回 MiniCPM-o 5.5 照旧）
   const gptLive = isGptLiveDialect(useVoiceDialect());
   const video = prefs.video && !gptLive;
   const permission = usePermissionTier();
@@ -118,6 +131,7 @@ export default function StartPage() {
   const optionsOpen = useStartOptions((state) => state.open);
   const setOptionsOpen = useStartOptions((state) => state.setOpen);
   const [starting, setStarting] = useState(false);
+  const continueSessionId = searchParams.get('continue')?.trim() || undefined;
   const glass = useGlass();
   // 账户提供方：登录了才在开始按钮下出前台 / 后台模型下拉（没装提供方 / 未登录时开始页不变）
   const account = useAccountSession();
@@ -133,6 +147,7 @@ export default function StartPage() {
   }, [nextGroupId, settledGroups, resetNextGroup]);
   const userGroups = groups.data ?? [];
 
+  // 已有会话在跑：开始页不重复建（单 MiniCPM-o 5.5 通道）
   useEffect(() => {
     if (status !== 'idle') navigate('/chat', { replace: true });
   }, [status, navigate]);
@@ -145,6 +160,11 @@ export default function StartPage() {
     }
   }, [status, onboardingDone, setup.loaded, setup.readyToStart, navigate]);
 
+  // 「上次聊到」：最近一次任务收尾提炼的预览（旧版 L1 会话摘要已不再更新，只在还没有提炼记录时兜底）
+  const brief = clipBrief(
+    memory.data?.l2.find((entry) => entry.kind === 'distilled')?.preview
+      ?? memory.data?.l1.find((entry) => entry.kind === 'last_session_brief')?.value,
+  );
   // 子任务（run_subtask 派出）不单列：它们是父任务内部的事
   const running = topLevelTasks(tasks.data ?? []).filter((task) => ACTIVE.includes(task.status));
   const tier = tiers.find((item) => item.value === permission.tier) ?? tiers[1]!;
@@ -160,6 +180,10 @@ export default function StartPage() {
       }
       // 分组取此刻 store 里的（开视频采集期间也可能被侧栏改过），并按落定的分组列表校正；
       // 视频意图用 GPT-Live 校正过的 video（GPT-Live 不支持视频：勾了也按纯语音开，偏好本身不改）
+      await connect({
+        ...startConnectOptions({ ...prefs, video }, effectiveStartGroupId(useNewSessionGroup.getState().groupId, settledGroups)),
+        ...(continueSessionId !== undefined ? { continueCall: { voiceSessionId: continueSessionId } } : {}),
+      });
       navigate('/chat');
     } catch (cause) {
       void message.error(cause instanceof Error ? cause.message : String(cause));
@@ -171,6 +195,7 @@ export default function StartPage() {
   const voiceChannel = gptLive ? m.start.channels.voiceWith(GPT_LIVE_LABEL) : m.start.channels.voice;
   const channels = [prefs.text ? m.start.channels.text : null, voiceChannel, video ? m.start.channels.video : null].filter(Boolean).join(' + ');
   const language = startLanguageSummary(prefs.promptLanguage, promptLanguages.languages, promptLanguages.known);
+  // 选了具体音色且当前协议用得上才进摘要；跟随模型设置不出
   const voiceName = startVoiceSummary({ setting: voiceSelection.setting, voices: voiceSelection.voices, unavailable: voiceSelection.unavailable }, m.voices);
   const summary = `${channels}${prefs.fc ? ` · ${m.start.channels.toolCalls}` : ''} · ${prefs.memoryNamespace === SHARED_MEMORY_NAMESPACE ? m.start.mic.sharedMemory : prefs.memoryNamespace} · ${m.common.permissionTiers.tierSuffix(tier.label)}${language !== undefined ? ` · ${language}` : ''}${voiceName !== undefined ? ` · ${voiceName}` : ''}`;
   const summaryText = m.start.summary.thisSession(summary);

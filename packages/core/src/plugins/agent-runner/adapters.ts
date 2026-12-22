@@ -198,6 +198,34 @@ export function adapterCacheStatus(driver: AcpAdapterDriver, env: NodeJS.Process
   return { cached: true, dir, entry, ...(typeof engines === 'string' ? { engines } : {}) };
 }
 
+/** 多久没人往安装目录里写才算「装到一半被丢下」（正在装的 npx 会不停往 node_modules 里落包）。 */
+export const ADAPTER_INSTALL_QUIET_MS = 120_000;
+
+function mtimeMs(file: string): number {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * 清掉装到一半的适配器目录：下载中途被杀（取消运行 / 超时 / 关机）会留下没有锁文件、缺 package.json 的 `_npx/<哈希>/`，
+ * npx 不会自己修，之后每次都报 ENOENT（`…/_npx/<哈希>/package.json`）。只删这个规格自己的目录；目录最近
+ * `quietMs` 内还有写入（可能另一次运行正在下载）就不动。返回是否删了。
+ */
+export function clearIncompleteAdapterCache(status: AdapterCacheStatus, now: number = Date.now(), quietMs: number = ADAPTER_INSTALL_QUIET_MS): boolean {
+  if (status.cached || status.problem === undefined || !fs.existsSync(status.dir)) return false;
+  const lastWrite = Math.max(mtimeMs(status.dir), mtimeMs(path.join(status.dir, 'node_modules')), mtimeMs(path.join(status.dir, 'node_modules', '.package-lock.json')));
+  if (now - lastWrite < quietMs) return false;
+  try {
+    fs.rmSync(status.dir, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 宿主 node 是否满足 engines（只认常见的 `>=N[.x]` 写法；认不出时按满足）。 */
 export function nodeSatisfies(engines: string | undefined, nodeVersion: string = process.versions.node): boolean {
   const match = engines !== undefined ? /^\s*>=\s*v?(\d+)(?:\.(\d+))?/.exec(engines) : null;
@@ -507,6 +535,7 @@ export async function warmAdapter(driver: AcpAdapterDriver, opts: AdapterWarmupO
   const finish = (result: Omit<AdapterWarmupResult, 'durationMs' | 'status'>): AdapterWarmupResult => ({ ...result, durationMs: Date.now() - started, status: adapterCacheStatus(driver, env) });
   try {
     progress({ phase: 'checking' });
+    clearIncompleteAdapterCache(adapterCacheStatus(driver, env));
     const before = resolveAdapterLaunch(driver, { env });
     if (before.cached) {
       progress({ phase: 'verifying' });

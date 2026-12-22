@@ -99,6 +99,7 @@ export const activity = {
     },
     /** 相邻的同类动作合并：`×3`。 */
     repeat: (n: number): string => `×${n}`,
+    /** 工具调用来源标注（前台 = MiniCPM-o 5.5 发起；后台 = brain ReAct 自己发起）。 */
     originFrontend: '前台调用',
     originBackground: '后台调用',
     /** 芯片的可访问名。 */

@@ -6,8 +6,10 @@
  * 不再给每个历史会话画一个点（点阵没有信息量）。
  */
 import { forwardRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { AudioOutlined, CodeOutlined, CommentOutlined, MenuUnfoldOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Popover, Tooltip } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { openCodingFront, useCodingFrontAvailable } from '../../codingFront';
 import { useMessages } from '../../i18n/messages';
 import { useNewSessionGroup } from '../../store/newSessionGroup';
 import { ON_ACCENT, STATUS_CRITICAL_FILL } from '../../theme/tokens';
@@ -42,6 +44,7 @@ export function SidebarRail({ onExpand }: { onExpand: () => void }) {
   const words = m.shell.sidebar;
   const navigate = useNavigate();
   const location = useLocation();
+  const codingFront = useCodingFrontAvailable();
   const live = useSidebarLive();
   const [listOpen, setListOpen] = useState(false);
   const startNew = (): void => {
@@ -60,6 +63,11 @@ export function SidebarRail({ onExpand }: { onExpand: () => void }) {
       <Tooltip title={words.searchSessionsAndArtifacts} placement="right">
         <RailButton label={words.searchSessionsAndArtifacts} icon={<SearchOutlined />} onClick={() => void navigate('/artifacts')} />
       </Tooltip>
+      {codingFront && (
+        <Tooltip title={words.openCodingHint} placement="right">
+          <RailButton label={words.openCoding} icon={<CodeOutlined />} onClick={openCodingFront} />
+        </Tooltip>
+      )}
       <Tooltip title={listOpen ? null : words.rail.sessions} placement="right">
         <Popover
           open={listOpen}

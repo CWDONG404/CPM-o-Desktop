@@ -322,6 +322,28 @@ export class SearchCenter extends ConfigurablePlugin<typeof searchConfigSpec.sch
     return this.embedder !== null;
   }
 
+  /**
+   * 当前生效向量模型的标识与维度（本机模型 / 远端端点 / 注入的测试 embedder）；向量路不可用时 undefined。
+   * 别的记忆索引（前台对话事件、长期记忆事件）把 key 和向量一起存，key 变了就视为旧向量失效、重新向量化。
+   */
+  embeddingIdentity(): { key: string; dim?: number } | undefined {
+    if (this.embedder === null) return undefined;
+    if (this.injectedEmbedder !== undefined) return { key: 'injected' };
+    if (this.config.embeddingProvider === 'local') {
+      const spec = EMBEDDING_LOCAL_MODELS[this.config.localModel];
+      return { key: `local:${this.config.localModel}`, ...(spec !== undefined ? { dim: spec.dim } : {}) };
+    }
+    const { embeddingEndpoint, embeddingModel, embeddingDim } = this.config;
+    return { key: `remote:${embeddingEndpoint}|${embeddingModel}|${embeddingDim}`, dim: embeddingDim };
+  }
+
+  /** 用当前生效向量模型把文本向量化（向量路不可用时抛 embedding_unavailable）。 */
+  async embedTexts(texts: string[], signal?: AbortSignal): Promise<Float32Array[]> {
+    const embedder = this.embedder;
+    if (embedder === null) throw new Error('embedding_unavailable');
+    return embedder.embed(texts, signal);
+  }
+
   /** SearchEmbeddingGateway 实现（admin-server 挂路由用）。 */
   get embeddingGateway(): import('@cpmo/protocol').SearchEmbeddingGateway {
     const self = this;

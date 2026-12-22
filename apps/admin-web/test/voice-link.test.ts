@@ -28,6 +28,14 @@ function input(partial: Partial<VoiceLinkInput>): VoiceLinkInput {
 }
 
 describe('deriveVoiceLink', () => {
+  it('暂停输入期间显示上下文已满和处理中，错误优先于切换状态', () => {
+    const link = deriveVoiceLink(input({ status: 'connected', session: { active: true, backendPhase: 'ready', switching: true } }));
+    expect(link).toMatchObject({ state: 'connecting', switching: true });
+    expect(voiceLinkLabel(link)).toBe('上下文长度已满，正在处理，输入已暂停…');
+    expect(voiceLinkTag(link.state, link).text).toBe('处理中');
+    expect(deriveVoiceLink(input({ status: 'connected', session: { active: false, switching: true, error: '超时', errorKind: 'closed' } })).state).toBe('failed');
+  });
+
   it('无会话：配置没读到 → loading；端点留空 → unconfigured；已填 → ready（带端点与协议）', () => {
     expect(deriveVoiceLink(input({ configLoaded: false })).state).toBe('loading');
     expect(deriveVoiceLink(input({ backendWsUrl: '   ' }))).toMatchObject({ state: 'unconfigured', endpointConfigured: false, target: '' });

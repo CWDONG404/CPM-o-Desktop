@@ -125,6 +125,23 @@ interface Row {
 const rowsOf = (ctx: Context, sessionId: string): Row[] =>
   ctx.sqlite.db.prepare('SELECT * FROM utterances WHERE session_id = ? ORDER BY started_at ASC, id ASC').all(sessionId) as Row[];
 const assistantRows = (ctx: Context, sessionId: string) => rowsOf(ctx, sessionId).filter((row) => row.role === 'assistant');
+/** WAV 的 RIFF 块表（id → 负载字节数）：助手 WAV 在 data 之后还带 aigl 来源标识块，文件体积不再等于 44 + PCM。 */
+function wavChunks(root: string, row: Row): Map<string, number> {
+  const bytes = fs.readFileSync(path.join(root, row.audio_path));
+  const chunks = new Map<string, number>();
+  for (let offset = 12; offset + 8 <= bytes.length;) {
+    const size = bytes.readUInt32LE(offset + 4);
+    chunks.set(bytes.toString('ascii', offset, offset + 4), size);
+    offset += 8 + size + (size % 2);
+  }
+  return chunks;
+}
+/** 助手段 PCM 字节数（data 块），顺带断言 AI 语音已内嵌来源标识。 */
+function wavBytes(root: string, row: Row): number {
+  const chunks = wavChunks(root, row);
+  expect(chunks.has('aigl')).toBe(true);
+  return chunks.get('data') ?? 0;
+}
 
 describe('录音：助手口播按 spoken turn 一回合一行', () => {
   it('slot_eos 不收、turn_eos 收：文字拼接、音频累加（含回合末只有音频的一拍）、unit 区间覆盖整段、turn 列 = 回合号', async () => {
@@ -142,6 +159,7 @@ describe('录音：助手口播按 spoken turn 一回合一行', () => {
     const rows = rowsOf(ctx, sessionId);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ role: 'assistant', text: '地球到月球的平均距离约三十八万公里。', text_source: 'model', duration_ms: 3_500, unit_from: 1, unit_to: 4, turn: 1 });
+    expect(wavBytes(root, rows[0]!)).toBe(UNIT_AUDIO_BYTES * 3.5);
     // gateway 查询面带上回合号
     expect(ctx.recording.listUtterances(sessionId)[0]).toMatchObject({ turn: 1, durationMs: 3_500, hasAudio: true });
   });
@@ -210,6 +228,7 @@ describe('录音：助手口播按 spoken turn 一回合一行', () => {
     const rows = assistantRows(ctx, sessionId);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: first!.id, text: '好，我拿画布给你演示一下。', duration_ms: 1_250, unit_from: 1, unit_to: 2, turn: 1 });
+    expect(wavBytes(root, rows[0]!)).toBe(UNIT_AUDIO_BYTES * 1.25);
     expect(fs.readdirSync(path.join(root, sessionId)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 

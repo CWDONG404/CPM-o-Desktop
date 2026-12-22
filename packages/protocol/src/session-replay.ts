@@ -22,6 +22,11 @@ export const SESSION_REPLAY_DEFAULT_LIMIT = 500;
 /** 转写行角色：user=用户 / assistant=语音模型口播 / think=语音模型思考轨 / system=系统提示（报错、授权请求等）。 */
 export type SessionTranscriptRole = 'user' | 'assistant' | 'think' | 'system';
 
+/**
+ * 转写行来源：typed=键入文字 / asr=语音识别 / model=模型口播 / think=模型思考 / notice=系统提示 /
+ * vision=照片内容描述（任务模型看图生成，role=system，meta.photoId 指向照片库）。
+ */
+export type SessionTranscriptSource = 'typed' | 'asr' | 'model' | 'think' | 'notice' | 'vision';
 
 /** 一行会话转写（一回合 / 一段思考 / 一条提示）。 */
 export interface SessionTranscriptItem {
@@ -40,6 +45,8 @@ export interface SessionTranscriptItem {
   turnId?: string;
   /**
    * 附加信息（有才带）：endTs=该段最后一个增量时刻；interrupted=口播被用户打断；
+   * segments=合并的语音识别分段数；truncated=单段超长被分行；utteranceIds=语音识别行对应的录音段 id；
+   * photoId / captionError=照片描述行对应的照片与描述失败原因。
    */
   meta?: Record<string, unknown>;
 }

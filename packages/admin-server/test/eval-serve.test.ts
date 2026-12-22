@@ -159,6 +159,7 @@ describe('评测前门 /eval/<profile>/…（evalServe 开启）', () => {
     await o5?.close();
   }, 30_000);
 
+  it('GET /eval/<profile>/status：Bearer 探活（MiniCPM-o 5.5 网关 /status 同形 + harness 自述）；无 / 错 token 401；未知或非法档位 404', async () => {
     expect((await getJson(port, '/eval/full/status')).status).toBe(401);
     expect((await getJson(port, '/eval/full/status', 'wrong')).status).toBe(401);
     const ok = await getJson(port, '/eval/full/status', TOKEN);
@@ -174,6 +175,7 @@ describe('评测前门 /eval/<profile>/…（evalServe 开启）', () => {
     expect(root.body).toMatchObject({ busy_workers: 0, harness: { profile: 'full' } });
   });
 
+  it('MiniCPM-o 5.5 v3 口：queue_done → init → created → unit 即时 committed → 第二连接 worker_busy(1013) → close → closed → 服务端 2 s 后关', async () => {
     const client = connect('/eval/full/v1/realtime?mode=audio');
     await client.expectFrame('session.queue_done');
     client.send({ type: 'session.init', payload: { protocol_version: '3', mode: 'full_duplex', fc_duplex: true, generate_audio: true, system: { segments: [{ kind: 'text', text: '只用一句话回答。' }], tools: [] } } });

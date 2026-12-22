@@ -10,6 +10,7 @@ export const memory: Shape<typeof zh> = {
     fact: '사실',
     run: '명령 출력',
   },
+  description: '무엇을 기억하고 있는지: 장기 기억(선호, 사실, 약속, 할 일)과 검색 가능한 L2 자료. 세션 압축 상태는 맨 아래에 있어요',
   loadErrorTitle: '메모리 데이터',
   hintAria: (title: string): string => `${title}이란`,
   namespace: {
@@ -24,14 +25,26 @@ export const memory: Shape<typeof zh> = {
   },
   search: {
     placeholder: '메모리 검색: 키워드 또는 의미 설명 (FTS5 + 벡터 하이브리드 검색)',
+    idleHint: 'L2 는 서버의 하이브리드 검색(BM25 + 벡터 + RRF), 장기 기억은 로컬에서 걸러요',
     hits: (n: number): string => `서버에서 L2 ${n}건`,
     unavailableTitle: '하이브리드 검색을 쓸 수 없어요',
     unavailableDetail: '검색은 /api/v1/memory/search 로 가요 — core 의 memory/search 게이트웨이를 연결하면 쓸 수 있고, 목록 데이터에는 영향이 없어요.',
     degraded: (notice: string): string => `검색이 축소됐어요: ${notice}`,
   },
   l1: {
+    title: '장기 기억',
+    extra: '세션을 넘어 기억하는 선호, 사실, 약속, 할 일, 경험 (음성 대화에서 요약한 것 포함)',
+    empty: '아직 장기 기억이 없어요 — 음성 대화가 요약되거나, 작업을 마칠 때 남길 내용이 있거나, 백그라운드 모델이 기록하면 여기에 보여요',
+    /** 由语音对话压缩出的事件旁的标签；悬停显示会话 id。 */
+    fromConversation: '대화',
+    conversationHint: (sessionId: string) => `음성 세션 ${sessionId}에서`,
+    /** 不注入语音模型的条目（已完成待办 / 经历 / 被取代）在 ~tokens 列的说明。 */
+    notInjected: '주입 안 함',
     columns: {
       kind: '종류',
+      content: '내용',
+      status: '상태',
+      /** 估算 token 数列（符号不译）。 */
       tokens: '~tokens',
     },
   },
@@ -57,6 +70,7 @@ export const memory: Shape<typeof zh> = {
     usageUnknown: (used: number, reason: string): string => `~${used} tokens · ${reason}`,
     unavailable: '예산을 읽을 수 없어요(설정 API 응답 없음)',
     loading: '예산을 읽는 중…',
+    meterAria: '장기 기억 주입 token 예산 사용량',
   },
   foreground: {
     title: '전면 세션 기억(압축 상태)',
@@ -128,6 +142,7 @@ export const memory: Shape<typeof zh> = {
     unknown: '압축에 실패했어요',
   },
   terms: {
+    l1: '장기 기억: 작업을 마칠 때 추려지거나 백그라운드 모델이 memory_l1_update 로 기록한 선호, 사실, 약속, 할 일. 제목으로 합쳐지고 상태를 바꿀 수 있어요. 음성 세션과 백그라운드 작업이 시작될 때마다 주입되므로(선호·사실·약속과 끝나지 않은 할 일만) 건수와 token 예산의 제약을 받아요. search_memory 로도 찾을 수 있어요.',
     l2: 'L2 요약 층: 백그라운드 작업이 끝날 때마다 뽑아 둔 상세 기록과 자료. 음성 모델에 바로 주입되지 않고, 백그라운드 모델과 검색만 찾을 수 있어요.',
     fts: 'FTS: SQLite FTS5 전문 인덱스. 키워드로 찾아요(BM25 정렬). 숫자는 인덱싱된 건수 / L2 전체 건수예요.',
     vector: '벡터: embedding 의미 인덱스. 뜻이 가까운 것을 찾고(KNN) FTS 결과와 RRF 로 합쳐 정렬해요. embedding 이 없으면 FTS 만 써요.',

@@ -22,6 +22,7 @@ import type { App, AppOptions, EvalServeGateway } from '@cpmo/core';
 import {
   INTERACTION_WS_PATH,
   PERCEPTION_WS_PATH,
+  CUA_WS_PATH,
   CUA_OVERLAY_WS_PATH,
   WS_MSG_DELEGATION_EVENT,
   WS_MSG_INTERACTION_FRAME,
@@ -29,6 +30,7 @@ import {
   fail,
   type AgentRunnerGateway,
   type AsrGateway,
+  type CuaGateway,
   type BrainToolAvailability,
   type BrainToolInfo,
   type InteractionDuplex,
@@ -46,6 +48,7 @@ import {
   type SessionRotationGateway,
   type TopologyGateway,
   type WireLedgerGateway,
+  CODING_EVENT_FRAME,
 } from '@cpmo/protocol';
 import {
   API_PREFIX,
@@ -66,6 +69,7 @@ import { UpdateService } from './app-update';
 import { createHostGuard, ENV_ALLOWED_HOSTS, parseAllowedHosts, type HostGuardConfig } from './host-guard';
 import { createEvalServeMount, EVAL_PATH_PREFIX, type EvalServeMount } from './eval-serve';
 import { createApiRouter, type ApiRouterOptions } from './routes';
+import type { CodingGateway } from './routes-coding';
 import { createAppRouter, type AppRoutesOptions } from './routes-app';
 import { runPrecheck } from './routes-health';
 import { createSessionBridge, type SessionBridgeOptions } from './session-bridge';
@@ -77,6 +81,11 @@ export interface AdminServerOptions extends ApiRouterOptions, SessionBridgeOptio
   host?: string;
   /** admin-web 产物目录（给了才托管静态文件 + SPA 回退）。 */
   webDist?: string;
+  /**
+   * Coding 前台（apps/coding-web）产物目录，挂在 /coding-front/ 下。缺省：CPM_CODING_WEB_DIST，
+   * 否则 webDist 的兄弟目录 <…>/apps/coding-web/dist（桌面包与源码树的布局都是这样）。只在给了 webDist 时挂。
+   */
+  codingWebDist?: string;
   /** Host/Origin 守卫（给了才启用；端口按实际监听端口取）。 */
   guard?: HostGuardConfig;
   /** 端口被占（EADDRINUSE）时回退随机端口。 */
@@ -151,12 +160,47 @@ function mountWebDist(app: Express, webDist: string): void {
   });
 }
 
+/** Coding 前台的路径前缀（apps/coding-web 生产构建的 base 与之对应）。 */
+export const CODING_FRONT_PATH = '/coding-front';
+
+/** Coding 前台产物目录的缺省值：CPM_CODING_WEB_DIST，否则 admin-web dist 的兄弟目录 apps/coding-web/dist。 */
+export function defaultCodingWebDist(webDist: string, env: NodeJS.ProcessEnv = process.env): string {
+  const fromEnv = env.CPM_CODING_WEB_DIST?.trim();
+  if (fromEnv !== undefined && fromEnv !== '') return fromEnv;
+  return path.join(path.dirname(path.dirname(path.resolve(webDist))), 'coding-web', 'dist');
+}
+
+/**
+ * Coding 前台托管（/coding-front/…，要挂在主界面的静态托管与 SPA 回退之前）：/coding-front → 补斜杠；
+ * assets 长缓存；其余文件 no-cache；Accept 含 text/html 的 GET 回 index.html（深链刷新）。产物不在时回 404 JSON，不落到主界面。
+ */
+function mountCodingWebDist(app: Express, codingDist: string): void {
+  const root = path.resolve(codingDist);
+  const indexFile = path.join(root, 'index.html');
   app.get(CODING_FRONT_PATH, (req, res, next) => {
     // Express 默认不区分末尾斜杠：这条也会接住 /coding-front/，那时不跳（否则拼出 /coding-front//），交给下面的托管
     if (req.path !== CODING_FRONT_PATH) {
       next();
       return;
     }
+    const query = req.originalUrl.slice(CODING_FRONT_PATH.length);
+    res.redirect(302, `${CODING_FRONT_PATH}/${query}`);
+  });
+  app.use(`${CODING_FRONT_PATH}/assets`, express.static(path.join(root, 'assets'), { index: false, immutable: true, maxAge: '365d' }));
+  app.use(CODING_FRONT_PATH, express.static(root, { index: false, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
+  app.get(`${CODING_FRONT_PATH}/*`, (req, res) => {
+    const accept = req.headers.accept ?? '';
+    if (req.path.startsWith(`${CODING_FRONT_PATH}/assets/`) || !accept.includes('text/html')) {
+      res.status(404).json(fail('not found', 404));
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(indexFile, (error) => {
+      if (error && !res.headersSent) res.status(404).json(fail(`coding web dist not found: ${indexFile}`, 404));
+    });
+  });
+}
+
 function listenOnce(server: http.Server, port: number, host: string | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
     const onError = (error: Error): void => {
@@ -226,6 +270,8 @@ export async function createAdminServer(port: number = DEFAULT_PORT, options: Ad
     interactionLive: () => bridge.liveState(),
     perceptionFeedArmed: () => perceptionFeed.armedCount() > 0,
   };
+  // 桌宠「只操作电脑」asr 路线：麦克风 PCM → 本机 VAD + ASR → 后台模型规划 → 原生辅助进程执行（o5 路线走 /ws/interaction surface=cua）
+  const cuaFeed = createCuaFeed(options.cua);
   // 指令操作覆盖层：透明覆盖层窗口（/overlay）收光标 / 圈选 / 提示 / 墨迹事件
   const cuaOverlayFeed = createCuaOverlayFeed(options.cua);
 
@@ -248,6 +294,10 @@ export async function createAdminServer(port: number = DEFAULT_PORT, options: Ad
   if (evalMount !== undefined) {
     app.use(EVAL_PATH_PREFIX, evalMount.router);
     app.use(evalMount.rootRouter);
+  }
+  if (options.webDist !== undefined) {
+    mountCodingWebDist(app, options.codingWebDist ?? defaultCodingWebDist(options.webDist));
+    mountWebDist(app, options.webDist);
   }
   app.use((_req, res) => {
     res.status(404).json(fail('not found', 404));
@@ -272,6 +322,8 @@ export async function createAdminServer(port: number = DEFAULT_PORT, options: Ad
       bridge.handleUpgrade(request, socket, head);
     } else if (pathname === PERCEPTION_WS_PATH) {
       perceptionFeed.handleUpgrade(request, socket, head);
+    } else if (pathname === CUA_WS_PATH) {
+      cuaFeed.handleUpgrade(request, socket, head);
     } else if (pathname === CUA_OVERLAY_WS_PATH) {
       cuaOverlayFeed.handleUpgrade(request, socket, head);
     } else if (evalMount !== undefined && evalMount.handleUpgrade(request, socket, head)) {
@@ -336,6 +388,17 @@ export async function createAdminServer(port: number = DEFAULT_PORT, options: Ad
       }
     });
   }
+  // Coding 前台推送（agent 会话状态 / 轮次 / 工作区变更）：对话页左栏会话列表与会话抽屉据此实时刷新
+  let unsubscribeCoding: (() => void) | undefined;
+  if (options.coding !== undefined) {
+    unsubscribeCoding = options.coding.subscribe((event) => {
+      if (wss.clients.size === 0) return;
+      const frame = JSON.stringify({ type: CODING_EVENT_FRAME, data: event });
+      for (const client of wss.clients) {
+        if (client.readyState === client.OPEN) client.send(frame);
+      }
+    });
+  }
   // 链路拓扑推送：状态变化才推（core 聚合器已做 status|mode 变化判定），全量快照
   let unsubscribeTopology: (() => void) | undefined;
   if (options.topology) {
@@ -353,6 +416,7 @@ export async function createAdminServer(port: number = DEFAULT_PORT, options: Ad
     unsubscribeCanvas?.();
     unsubscribeTasks?.();
     unsubscribeAgentRuns?.();
+    unsubscribeCoding?.();
     unsubscribeTopology?.();
   };
 
@@ -366,6 +430,7 @@ export async function createAdminServer(port: number = DEFAULT_PORT, options: Ad
     } else {
       unsubscribeAll();
       perceptionFeed.close();
+      cuaFeed.close();
       cuaOverlayFeed.close();
       bridge.close();
       throw error;
@@ -385,6 +450,7 @@ export async function createAdminServer(port: number = DEFAULT_PORT, options: Ad
         for (const client of wss.clients) client.terminate();
         wss.close();
         perceptionFeed.close();
+        cuaFeed.close();
         cuaOverlayFeed.close();
         bridge.close();
         evalMount?.close();
@@ -537,6 +603,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     createMetricsGateway,
     createO5RecipeGateway,
     createPerceptionGateway,
+    createCuaGateway,
     createRecordingGateway,
     createRuleGateway,
     createSessionExportGateway,
@@ -572,6 +639,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   const wireGateway: WireLedgerGateway = createWireLedgerGateway(app.ctx.wireLedger);
   const interactionGateway: InteractionBridgeGateway = createInteractionBridgeGateway(app.ctx.interactionBridge);
   const perceptionGateway: PerceptionGateway | undefined = createPerceptionGateway(app.ctx.perception);
+  // 桌宠「只操作电脑」（插件未装载时网关缺席 → /ws/cua 回 error 帧后关闭、/cua/status 回 503）
+  const cuaGateway: CuaGateway | undefined = (app.ctx as { cua?: unknown }).cua !== undefined ? createCuaGateway(app.ctx.cua) : undefined;
   const asrGateway: AsrGateway | undefined = createAsrGateway(app.ctx.asr);
   const searchEmbeddingGateway: SearchEmbeddingGateway | undefined = createSearchEmbeddingGateway(app.ctx.search);
   // 声纹锁（插件未装载时网关缺席 → /speaker-lock 回 503、体检不出声纹锁项）
@@ -669,6 +738,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       executor: executorGateway,
       // 子智能体 CLI 检测（GET /agents + 就绪清单 executor 项逐个列出六个 CLI）
       agents: agentsGateway,
+      // Coding 前台（/coding/* + WS coding.event）：插件没装载时缺席
+      ...((app.ctx as { codingAgent?: CodingGateway }).codingAgent !== undefined ? { coding: (app.ctx as unknown as { codingAgent: CodingGateway }).codingAgent } : {}),
       wire: wireGateway,
       interaction: interactionGateway,
       // 对话录音（GET /sessions/:id/utterances + GET /recordings/:uttId.wav）
@@ -679,6 +750,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       ...(sessionPushGateway !== undefined ? { sessionPush: sessionPushGateway } : {}),
       // 会话回放（GET /sessions/:id/transcript 与 /task-events：直接读落库数据，重启 / 对话结束后可回放）
       replay: createSessionReplayGateway(app.ctx),
+      ...(cuaGateway !== undefined ? { cua: cuaGateway } : {}),
       ...(perceptionGateway !== undefined ? { perception: perceptionGateway } : {}),
       // 语音转写（GET /asr/status + 本机模型下载 / 删除：设置页本机模型卡片、就绪清单一键启用）
       ...(asrGateway !== undefined ? { asr: asrGateway } : {}),

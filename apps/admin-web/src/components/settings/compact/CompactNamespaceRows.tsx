@@ -51,6 +51,9 @@ export const COMPACT_THEME_STYLE = {
 
 export function CompactNamespaceRows({ namespace, tier = 'common', only, exclude, enumLabels, focusField, filter, showLocked, dense, hideEmpty = false }: CompactNamespaceRowsProps) {
   const m = useMessages();
+  const effectiveEnumLabels = namespace === 'o5-adapter'
+    ? { ...(enumLabels ?? {}), refAudioLang: m.settings.modelsPanel.editor.fields.refAudioLangOptions }
+    : enumLabels;
   const { data, isLoading, error } = useConfig(namespace);
   const rows = useMemo(
     () =>
@@ -67,6 +70,7 @@ export function CompactNamespaceRows({ namespace, tier = 'common', only, exclude
 
   const rootRef = useRef<HTMLDivElement>(null);
   const flashKey = useFocusFlash(rootRef, focusField, data !== undefined);
+  // 协议联动的输入提示（o5-adapter 音频键在 semantic-v4 下读本机 WAV / builtin:）：协议取配置面现值，改协议保存后随缓存重拉自动换
   const dialect = fieldText(data, 'dialect');
   const hintText = m.settings.configForm.o5LocalAudio;
 
@@ -92,6 +96,7 @@ export function CompactNamespaceRows({ namespace, tier = 'common', only, exclude
             key={row.field.key}
             namespace={namespace}
             row={row}
+            enumLabels={effectiveEnumLabels}
             dense={dense}
             focused={flashKey === row.field.key}
             inputHint={localAudioHintOf(namespace, row.field.key, dialect, hintText)}

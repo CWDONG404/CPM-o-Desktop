@@ -16,6 +16,7 @@ export const pageSettings: Shape<typeof zh> = {
   pages: {
     memory: {
       title: 'Paramètres de la mémoire',
+      description: 'Le centre de mémoire (espace de noms, nombre d’entrées de mémoire à long terme injectées et budget de tokens, distillation L2) et la compression de la mémoire des sessions de premier plan. Enregistré aussitôt, appliqué à chaud.',
     },
     automation: {
       title: 'Paramètres de l’automatisation',

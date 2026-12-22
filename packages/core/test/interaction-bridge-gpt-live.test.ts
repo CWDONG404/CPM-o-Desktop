@@ -51,6 +51,7 @@ async function createHarness(options: { video?: boolean } = {}) {
   ctx.configCenter.set('o5-adapter', 'dialect', 'gpt-live');
   ctx.configCenter.set('o5-adapter', 'standaloneEnabled', true); // 文本通道用例：总开关打开（默认关）
   // 切到 gpt-live 之前用过 O5 留下的配方：不得混进 init
+  ctx.configCenter.set('o5-adapter', 'systemSegments', ['<MiniCPM-o 5.5 训练壳>']);
   ctx.configCenter.set('o5-adapter', 'systemRefAudioPath', '/srv/ref06.wav');
   ctx.configCenter.set('o5-adapter', 'ttsPromptAudioPath', '/srv/ref06.wav');
   ctx.configCenter.set('interaction', 'speakNudgeMaxAttempts', 2);
@@ -81,12 +82,14 @@ const states = (messages: InteractionServerMessage[]) =>
   messages.filter((m): m is Extract<InteractionServerMessage, { type: 'session.state' }> => m.type === 'session.state');
 
 describe('interaction-bridge × gpt-live', () => {
+  it('init：无工具面、任务段不拼工具提示 / 固定委派协议，MiniCPM-o 5.5 配方不混入；预览与 init 同口径；文本通道可用', async () => {
     const { ctx, messages, outbound } = await createHarness();
     const init = outbound.find((event): event is SessionInitEvent => event.type === 'session.init');
     expect(init).toBeDefined();
     expect(init!.system.tools).toEqual([]);
     expect(init!.system.segments.every((segment) => segment.kind === 'text')).toBe(true);
     const text = init!.system.segments.map((segment) => (segment.kind === 'text' ? segment.text : '')).join('');
+    expect(text).not.toContain('MiniCPM-o 5.5 训练壳');
     expect(text).not.toContain('[委派协议');
     expect(text).not.toContain('当前启用工具路由');
     expect(init!.tts_prompt_audio).toBeUndefined();

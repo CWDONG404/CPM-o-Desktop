@@ -7,6 +7,7 @@ import type { ModelRole } from './savedModels';
 
 /** 服务商 → 缩写（前台 voiceProviders 与后台 brainProviders 的 id 不重名）。没有的走通用图标。 */
 const MONOGRAM: Readonly<Record<string, string>> = {
+  omni: 'MiniCPM-o 5.5',
   'gpt-live': 'G',
   'moss-live': 'M',
   anthropic: 'A',
@@ -23,6 +24,7 @@ export function providerMonogram(provider: string): string | undefined {
   return MONOGRAM[provider];
 }
 
+/** 服务商显示名的短形态（行内标签用）：去掉括号里的补充说明，如「MiniCPM-o（Omni / MiniCPM-o 5.5）」→「MiniCPM-o」。 */
 export function providerShortName(name: string): string {
   const cut = name.split(/\s*[（(]/)[0]?.trim() ?? '';
   return cut !== '' ? cut : name;

@@ -15,6 +15,11 @@ export type AgentPermissionPolicy =
   | 'ask-all'
   /** 标准：工作区内读写自动放行，执行命令 / 联网 / 越出工作区转给用户确认。 */
   | 'workspace-auto'
+  /**
+   * 自动（coding 前台默认，参照 Orca 的 auto 档）：日常操作（工作区内读写、普通命令、联网查资料）自动放行，
+   * 只有高风险的才问——删除 / push / 改写历史 / 提权 / 越出工作区 / 改写配置 / CLI 自己要求人工确认（判定同 approvalVoiceRisk 的 high）。
+   */
+  | 'smart-auto'
   /** 放手：全部自动放行（不打扰用户）。 */
   | 'auto-all';
 

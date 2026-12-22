@@ -17,6 +17,7 @@
 import type { ToolDefinition } from '@cpmo/protocol';
 import type { LlmChatResponse, LlmClient, LlmMessage, LlmToolCall } from './index';
 import { boundReasoning } from './task-events';
+import { anthropicMediaBlocks, retainRecentMedia } from './llm-media';
 
 const ANTHROPIC_VERSION = '2023-06-01';
 const ANTHROPIC_DEFAULT_MAX_TOKENS = 4096;
@@ -144,6 +145,8 @@ export function buildPayload(
     if (last !== undefined && last.role === role) last.content.push(...blocks);
     else converted.push({ role, content: blocks });
   };
+  for (const message of retainRecentMedia(messages)) {
+    const media = anthropicMediaBlocks(message);
     switch (message.role) {
       case 'system':
         system.push(textBlock(message.content, useCache));
@@ -158,8 +161,14 @@ export function buildPayload(
         break;
       }
       case 'tool':
+        append('user', [{
+          type: 'tool_result',
+          tool_use_id: message.tool_call_id ?? '',
+          content: media.length > 0 ? [{ type: 'text', text: message.content }, ...media] : message.content,
+        }]);
         break;
       default:
+        append('user', [textBlock(message.content, false), ...media]);
     }
   }
   const payload: Record<string, unknown> = {

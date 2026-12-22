@@ -5,6 +5,8 @@ import type { Shape } from '../zh-CN';
 export const shell: Shape<typeof zh> = {
   sidebar: {
     newSession: 'Nouvelle session',
+    openCoding: 'Accueil coding',
+    openCodingHint: 'Ouvrir l\'accueil coding : les tâches vocales vont aux agents de code locaux',
     searchSessionsAndArtifacts: 'Rechercher des sessions et des résultats',
     collapse: 'Replier la barre latérale',
     expand: 'Déplier la barre latérale',
@@ -147,6 +149,7 @@ export const shell: Shape<typeof zh> = {
         const parts = [where, wait].filter((part): part is string => part !== undefined);
         return parts.length > 0 ? `En file d’attente (${parts.join(', ')})` : 'En file d’attente…';
       },
+      switching: 'Limite de contexte atteinte. Traitement en cours, saisie suspendue…',
       preparing: 'Préparation du modèle…',
       preparingCatchUp: ({ units, seconds }: { units: number; seconds?: number }): string =>
         seconds !== undefined ? `Préparation du modèle… (encore environ ${seconds} s)` : `Préparation du modèle… (${units} s d’audio encore en attente)`,
@@ -165,6 +168,7 @@ export const shell: Shape<typeof zh> = {
       failed: 'Échec de connexion',
       connecting: 'Connexion',
       queued: (position?: number): string => (position !== undefined ? `En attente · n° ${position}` : 'En attente'),
+      switching: 'Traitement',
       preparing: 'Préparation',
     },
     queue: {
@@ -179,6 +183,7 @@ export const shell: Shape<typeof zh> = {
     toolCalls: 'Appels d’outils',
   },
   linkStatus: {
+    unconfiguredHint: 'Renseignez le point de terminaison du modèle (URL WebSocket du backend MiniCPM-o 5.5) dans « Réglages › Modèles et points de terminaison › Modèle vocal (premier plan) », puis démarrez une session vocale.',
     misconfiguredHint: 'Cliquez sur « Ouvrir les réglages », corrigez l’élément signalé, puis redémarrez la session.',
     modelEndpoint: 'Point de terminaison du modèle : ',
     queueHint: 'La connexion au modèle vocal se fera automatiquement dès que ce sera votre tour, sans avoir à recommencer.',

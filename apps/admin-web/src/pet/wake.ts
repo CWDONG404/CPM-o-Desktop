@@ -2,8 +2,10 @@
  * 桌宠「喊名字开始对话」（配置 pet.wakeToTalk，唯一契约 docs/desktop-pet.md §11）：待机时的唤醒监听。
  *
  * - 武装条件（shouldArmWake，纯函数）：开关开着 + 桌宠显示着（enabled 且没有暂时隐藏）+ 本页没有会话（store status=idle）
+ *   + 别处也没有语音会话（会话归属 live.active=false）——同一时刻只有一路声音（单 MiniCPM-o 5.5 通道 / 单感知流红线）；
  * - 武装后（WakeListener）：先连会话外感知通道 /ws/perception，服务端回 perception.ready{armed:true} 才开麦克风——
  *   引擎没在跑 / 被占用 / 正有会话时不白占麦克风（系统指示灯不亮）；麦克风是裸采集（关回声消除 / 降噪 / 自动增益，
+ *   utils/audio MicCaptureOptions.raw），每块 16kHz PCM16 原字节作二进制帧上行，只喂唤醒词引擎，不建 MiniCPM-o 5.5 连接；
  * - 收到 perception.wake：先同步放掉麦克风与通道（会话自己的上行马上要开同一个麦克风），再回调 onWake（页面播唤醒动作 + 开会话）；
  *   同一次唤醒之后 WAKE_COOLDOWN_MS 内不认第二次（KWS 对一句话可能连报几次）；还想武装（会话没开起来）就冷却后再连；
  * - 会话开始（store status 离开 idle）即解除武装：bindWakeArming 用 store 的同步订阅，在会话 connect 去拿麦克风之前的同一拍放掉；

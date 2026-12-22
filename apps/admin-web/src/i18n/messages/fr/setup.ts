@@ -4,6 +4,7 @@ import type { Shape } from '../zh-CN';
 
 export const setup: Shape<typeof zh> = {
   essentials: {
+    o5Adapter: { title: 'Modèle vocal (MiniCPM-o 5.5)', why: 'Le modèle de conversation des sessions vocales ; sans lui, impossible de commencer à parler' },
     brain: { title: 'Modèle de tâches', why: 'Raisonne sur les tâches confiées à l’arrière-plan, appelle les outils et rend ses conclusions' },
     asr: { title: 'Transcription vocale (ASR)', why: 'Transforme vos paroles en texte pour que les journaux de session puissent être recherchés et relus' },
     embedding: { title: 'Embedding (recherche en mémoire)', why: 'Rappelle la mémoire à long terme par le sens ; le modèle local se télécharge d\'un clic, sans lui seule la recherche plein texte par mots-clés subsiste' },

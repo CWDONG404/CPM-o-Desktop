@@ -19,6 +19,7 @@ export const voices: Shape<typeof zh> = {
   section: {
     title: '음색',
     intro: '음성 모델이 말할 때 쓰는 목소리입니다. 오디오를 가져오거나 바로 녹음해 나만의 음색을 만들 수 있습니다. 세션이 시작될 때 정해지므로, 바꾸면 다음 세션부터 적용됩니다.',
+    paneHelp: '음색은 음성 모델이 말하는 목소리로, 세션이 시작될 때 모델에 보내는 짧은 참조 오디오로 정해집니다. MiniCPM-o 5.5 semantic-v4 음성 모델에만 적용되며, semantic-v3·realtime-plain·GPT-Live는 여기의 음색을 쓰지 않습니다. 음색은 세션이 시작될 때 정해지므로 바꾸면 다음 세션부터 적용됩니다. 기본 제공 음색을 고르거나, 오디오를 가져오거나 바로 녹음해 나만의 음색을 만들 수 있습니다.',
     importAction: '오디오 가져오기',
     recordAction: '녹음하기',
     presetsTitle: '기본 제공 음색',

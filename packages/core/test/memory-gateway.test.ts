@@ -29,10 +29,15 @@ async function buildCtx(): Promise<Context> {
 }
 
 describe('记忆网关（createMemoryGateway）', () => {
+  it('overview：长期记忆事件 + L2 预览截断（不下发全文），新→旧', async () => {
     const ctx = await buildCtx();
+    ctx.memory.applyEvents([{ id: null, kind: 'fact', title: '称呼', summary: '水苏', status: 'unknown', time: null }], { type: 'tool' });
     ctx.memory.l2Append({ taskId: 'task_1', kind: 'distilled', title: '任务提炼', body: '正文'.repeat(200) });
     const gateway = createMemoryGateway(ctx);
     const overview = gateway.overview();
+    expect(overview.l1).toHaveLength(0); // 旧 L1 只读保留，不再写入
+    expect(overview.events).toHaveLength(1);
+    expect(overview.events[0]).toMatchObject({ kind: 'fact', title: '称呼', summary: '水苏', sources: [{ type: 'tool' }] });
     expect(overview.l2).toHaveLength(1);
     expect(overview.l2[0]).toMatchObject({ taskId: 'task_1', kind: 'distilled', title: '任务提炼' });
     expect(overview.l2[0]!.preview.length).toBeLessThanOrEqual(160);

@@ -44,6 +44,9 @@ describe('jieba 预分词 FTS 路', () => {
     expect(segmenterActive()).toBe(true); // 本仓开发环境原生绑定应可用
     expect(segmentText('今天的会议整理了纪要')).toBe('今天 的 会议 整理 了 纪要');
     expect(buildFtsMatchQuery('会议纪要')).toBe('("会议" "纪要" OR "会议纪要")');
+    expect(buildFtsMatchQuery('北京 天气')).toBe('"北京" AND "天气"');
+    // 括号组与相邻词之间必须显式 AND，否则 FTS5 语法错误、整路 BM25 静默为空
+    expect(buildFtsMatchQuery('火车票照片')).toBe('("火车" "车票" OR "火车票") AND "照片"');
     expect(buildFtsMatchQuery('，。！')).toBe(''); // 纯标点无有效检索词
   });
 

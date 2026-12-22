@@ -52,6 +52,13 @@ if [ -n "${pid}" ]; then
   fi
 fi
 
+# 端口都确认空出来之后才清目录：栈还在跑时 RESET 会把它正开着的库删掉（进程照写已删除的文件，重启即丢）
+if [ "${CPMH_ISOLATED_RESET:-0}" = "1" ] && [ -d "${TMP}" ]; then
+  say "清空临时目录 ${TMP}（回到全新安装态）"
+  rm -rf "${TMP}"
+fi
+mkdir -p "${TMP}/data" "${TMP}/home" "${TMP}/logs" || die "建不了 ${TMP}"
+
 # ─── 后端（独立临时库；首次运行自动建库） ────────────────────────────────────
 : >"${API_LOG}"
 (

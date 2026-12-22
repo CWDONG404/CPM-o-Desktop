@@ -211,6 +211,7 @@ describe('fetchNativeRecipe：v4 部署读 /v1/info', () => {
     expect(result.v4Info?.profileId).toBe(PROFILE);
   });
 
+  // MiniCPM-o 5.5 网关的渠道池按渠道回答 /v1/info（判据与建连一致）：不带 Key = 通用渠道、探渠道池一律 404，
   // 所以配了 Token 就必须带上，否则选了渠道池之后「拉取原生配方」必然拿到 404
   it('/v1/info 带上 Authorization: Bearer（配了 Token）；没 Token 时不带这个头', async () => {
     const seen: Array<string | undefined> = [];

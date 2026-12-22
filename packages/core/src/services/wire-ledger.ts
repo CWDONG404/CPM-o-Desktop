@@ -373,9 +373,12 @@ export class WireLedgerService extends ConfigurablePlugin<typeof wireLedgerConfi
 
   // ─── 查询 ────────────────────────────────────────────────
 
+  listSessions(limit: number = WIRE_SESSIONS_DEFAULT_LIMIT, surface?: 'coding'): WireSessionSummary[] {
+    // 发起界面：coding 前台的 session.state 帧带 "surface":"coding"（交互桥写入；老台账 / 原管理界面没有）
     const rows = this.ctx.sqlite.db
       .prepare(
         `SELECT session_id,
+                MAX(CASE WHEN event_type = 'session.state' AND event_json LIKE '%"surface":"coding"%' THEN 1 ELSE 0 END) AS coding,
                 MAX(generation) AS generations,
                 COUNT(*) AS event_count,
                 SUM(CASE WHEN direction = 'up' THEN 1 ELSE 0 END) AS up_count,
@@ -383,9 +386,11 @@ export class WireLedgerService extends ConfigurablePlugin<typeof wireLedgerConfi
                 SUM(size_bytes) AS total_bytes,
                 MIN(created_at) AS first_at,
                 MAX(created_at) AS last_at
+         FROM wire_events GROUP BY session_id ${surface === 'coding' ? 'HAVING coding = 1' : ''} ORDER BY last_at DESC LIMIT ?`,
       )
       .all(limit) as Array<{
       session_id: string;
+      coding: number;
       generations: number;
       event_count: number;
       up_count: number;
@@ -403,6 +408,7 @@ export class WireLedgerService extends ConfigurablePlugin<typeof wireLedgerConfi
       totalBytes: row.total_bytes,
       firstAt: row.first_at,
       lastAt: row.last_at,
+      ...(row.coding === 1 ? { surface: 'coding' as const } : {}),
     }));
   }
 
@@ -759,6 +765,7 @@ export function createWireLedgerGateway(service: WireLedgerService): WireLedgerG
   return {
     // 落下的行透传给 admin-server：ordinal 即帧序号（session bridge 据此给旁观广播编 seq）
     record: (input) => service.record(input),
+    listSessions: (limit, surface) => service.listSessions(limit, surface),
     findSessionByCoreId: (coreSessionId) => service.findSessionByCoreId(coreSessionId),
     listEvents: (filter) => service.listEvents(filter),
     stats: (sessionIdValue) => service.stats(sessionIdValue),

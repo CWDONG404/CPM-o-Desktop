@@ -3,6 +3,7 @@
  *
  * 参考：Go 版 internal/o5runtime/adapter.go（v3 prepare shape）
  *      docs/cpm模型定义文档（duplex tool-calling / special token 结构）
+ *      MiniCPM-o 5.5 v4 规格（v4：protocol_version '4' + base64 WAV 音频，wire 差异见 core SemanticV4Codec）。
  */
 import { z } from 'zod';
 import { SP_TOKEN_VALUES } from './sp-tokens';
@@ -26,7 +27,10 @@ export const audioBase64WavRefSchema = z.object({
   source: z.literal('base64'),
   format: z.literal('wav'),
   data: z.string().min(1),
+});
 export type AudioBase64WavRef = z.infer<typeof audioBase64WavRefSchema>;
+/** Compatibility name used by the initial memory prewarming implementation. */
+export const audioBase64RefSchema = audioBase64WavRefSchema;
 
 /** init 里的音频引用：semantic-v3 = 部署服务器路径（path）；semantic-v4 = 本机读出的 base64 WAV。 */
 export const audioRefSchema = z.discriminatedUnion('source', [audioPathRefSchema, audioBase64WavRefSchema]);
@@ -128,6 +132,7 @@ export const inputStandaloneEventSchema = z.object({
   type: z.literal('input.standalone'),
   text: z.string().min(1),
   origin: z.enum(STANDALONE_ORIGINS).optional(),
+  event_id: z.string().min(1).optional(),
 });
 export type InputStandaloneEvent = z.infer<typeof inputStandaloneEventSchema>;
 
@@ -335,7 +340,9 @@ export const responseUnitStartedEventSchema = z.object({
   ),
   /**
    * semantic-v4：本 unit prefill 消化掉的 input.standalone_event 回执（`[{event_id}]`，实测在发出后的下一 unit 出现）。
+   * 预热交接用 event_id 关联消费确认，再等待同 unit committed；v3 下行没有这个字段。
    */
+  standalone_events: z.array(z.object({ event_id: z.string() })).optional(),
 });
 export type ResponseUnitStartedEvent = z.infer<typeof responseUnitStartedEventSchema>;
 
@@ -348,7 +355,15 @@ export const responseNonSpokenEndEventSchema = z.object({
 export type ResponseNonSpokenEndEvent = z.infer<typeof responseNonSpokenEndEventSchema>;
 
 // Occupancy normalized by CPM-o Desktop from plain output frames; this event is NOT an ACK.
+export const responseContextUsageEventSchema = z.object({
+  type: z.literal('response.context.usage'),
+  input_id: z.string().optional(),
+  metrics: z.record(z.unknown()),
+  boundary: z.boolean(),
+});
+
 export const o5ServerEventSchema = z.discriminatedUnion('type', [
+  responseContextUsageEventSchema,
   responseSpokenDeltaEventSchema,
   responseSpokenEndEventSchema,
   responseToolCallBeginEventSchema,

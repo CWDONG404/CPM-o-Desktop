@@ -217,3 +217,34 @@ describe('interaction-bridge × semantic-v4：后台提问口播 / 主动进度�
     );
   });
 });
+
+describe('interaction-bridge：after_spoken 后台注入排队', () => {
+  it('后台提问 standalone 在口播期间排队，turn_eos 后发送', async () => {
+    const h = await createDelegationHarness({
+      router: 'fallback',
+      userPrompt: true,
+      interaction: { backendInjectionTiming: 'after_spoken' },
+      beforeSession: useV4,
+    });
+    h.ctx.o5.handleServerEvent({ type: 'response.spoken.delta', text: '我正在处理。' });
+    void h.ctx.userPrompt.ask({ taskId: 'task', sessionId: h.sessionId, question: '需要哪个城市？', options: [], multiple: false, allowFreeText: true });
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'prompt.request')).toBe(true));
+    expect(h.outbound.some((event) => event.type === 'input.standalone' && event.origin === 'prompt')).toBe(false);
+    h.ctx.o5.handleServerEvent({ type: 'response.spoken.end', reason: 'turn_eos' });
+    await vi.waitFor(() => expect(h.outbound.some((event) => event.type === 'input.standalone' && event.origin === 'prompt')).toBe(true));
+  });
+
+  it('tool_result 在口播期间排队，spoken.end 后发送', async () => {
+    const h = await createDelegationHarness({
+      router: 'fallback',
+      interaction: { backendInjectionTiming: 'after_spoken' },
+      beforeSession: useV4,
+    });
+    h.ctx.o5.handleServerEvent({ type: 'response.spoken.delta', text: '请稍等。' });
+    h.call('get_current_time', 'deferred_tool', {});
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(h.results().some((event) => event.tool_call_id === 'deferred_tool')).toBe(false);
+    h.ctx.o5.handleServerEvent({ type: 'response.spoken.end', reason: 'turn_eos' });
+    await vi.waitFor(() => expect(h.results().some((event) => event.tool_call_id === 'deferred_tool')).toBe(true));
+  });
+});

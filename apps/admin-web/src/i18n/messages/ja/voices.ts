@@ -19,6 +19,7 @@ export const voices: Shape<typeof zh> = {
   section: {
     title: 'ボイス',
     intro: '音声モデルが話すときの声です。音声を読み込むか、その場で録音して自分のボイスを作れます。セッション開始時に決まるので、変更は次のセッションから反映されます。',
+    paneHelp: '音色は音声モデルが話すときの声で、セッション開始時にモデルへ送る短い参照音声で決まります。効くのは MiniCPM-o 5.5 semantic-v4 の音声モデルだけで、semantic-v3・realtime-plain・GPT-Live ではここの音色は使われません。音色はセッション開始時に決まるので、変更は次のセッションから反映されます。プリセットから選ぶことも、音声を読み込んだりその場で録音したりして自分の音色を作ることもできます。',
     importAction: '音声を読み込む',
     recordAction: '録音する',
     presetsTitle: 'プリセットボイス',

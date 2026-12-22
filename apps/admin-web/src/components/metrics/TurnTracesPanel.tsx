@@ -110,6 +110,7 @@ function SpanTree({ turn }: { turn: TurnTrace }) {
       {turn.spans.map((span: TurnSpan, index: number) => row(span.name, span.startMs, span.durMs, 1, `${span.name}-${index}`))}
       {turn.traceparent !== undefined && (
         <Typography.Text type="secondary" style={{ fontSize: 11, fontFamily: FONT_UTILITY }}>
+          MiniCPM-o 5.5 握手 traceparent：{turn.traceparent}（网关透传时 Tempo 可串起模型侧）
         </Typography.Text>
       )}
     </div>

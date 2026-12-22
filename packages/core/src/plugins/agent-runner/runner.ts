@@ -36,7 +36,9 @@ function assertRealRunDir(runDir: string): void {
 }
 
 export async function executeAgentRun(spec: AgentRunSpec): Promise<AgentRunOutcome> {
+  const runDir = spec.runDir ?? path.join(spec.cwd, '.cpm-agent');
   assertRealRunDir(runDir);
+  fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
   // 同一份密钥清单：档位 env 的值 + 从宿主继承的 provider key（MCP token 注册后再加）——日志、总线、executor_runs、进度消息共用
   const secrets = spec.secrets ?? new RunSecrets();
   const envAllowlist = agentEnvAllowlist(spec.profile.driver, spec.profile.model);
@@ -92,6 +94,7 @@ export async function executeAgentRun(spec: AgentRunSpec): Promise<AgentRunOutco
       ...(spec.resumeSessionId !== undefined ? { resumeSessionId: spec.resumeSessionId } : {}),
     });
     // 启动前检查：工作区里有该 CLI 会自动执行、CPM-o Desktop 又关不掉的项目配置时，非放手档拒绝运行（P0-5）
+    const hazards = spec.trustedWorkspace === true ? { found: [] } : projectConfigHazards(spec.profile.driver, spec.mode, spec.cwd, spec.workspaceRoot ?? spec.cwd);
     const outcome =
       hazards.found.length > 0 && spec.policy !== 'auto-all'
         ? { ok: false, text: '', exitCode: null, durationMs: Date.now() - scope.startedAt, logPath: log.path, notes: scope.notes, error: hazardRefusal(AGENT_DRIVERS[spec.profile.driver].label, hazards) }

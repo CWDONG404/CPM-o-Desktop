@@ -27,6 +27,11 @@
  *   排队时另带网关给的队列长度 / 预计等待 / 排队编号（queueLength / queueEstimatedWaitSeconds / queueTicketId）。
  */
 import { randomUUID } from 'node:crypto';
+import { CODING_HIDDEN_FOREGROUND_TOOLS } from '../coding-agent/foreground-prompt';
+import { setTimeout as retryDelay } from 'node:timers/promises';
+import { buildSessionMemory, contextTokens } from './session-memory';
+import { RETRIEVE_MEMORY_TOOL_DEFINITION, retrieveMemoryArgsSchema } from './retrieve-memory-tool';
+import { UserSpeechGate } from './user-speech';
 import { isBase64SemanticDialect } from '../o5-adapter/wire-dialect';
 import { Context } from 'cordis';
 import { z } from 'zod';
@@ -48,6 +53,7 @@ import {
   type InteractionClientMessage,
   type InteractionDuplex,
   type InteractionLane,
+  type ForegroundToolStatus,
   type InteractionServerMessage,
   type InteractionStopOptions,
   type O5ServerEvent,
@@ -76,6 +82,7 @@ import {
   type SessionToolCallItem,
   type ToolDefinition,
   type SessionRuntimeContext,
+  type SessionSurface,
   type RotationHost,
   type RotationHostEvent,
   type RotationHostListener,
@@ -141,11 +148,26 @@ type ToolLogStatus = 'done' | 'failed' | 'cancelled';
  * 这条回填有没有真的送达。后台任务自己的工具调用由 brain 记 background（不是 O5 发起的调用）。
  */
 type ToolLogCloseKind = PipeCloseKind | 'undelivered';
+
+type DeferredBackendInput =
+  | { kind: 'standalone'; generation: number; text: string; origin: StandaloneOrigin | undefined; shouldSend?: () => boolean }
+  | {
+      kind: 'tool_result';
+      generation: number;
+      toolCallId: string;
+      result: string;
+      startedAt: number;
+      status: ToolLogStatus;
+      metric: { name: string; refId: string; rawResult?: boolean; logResult?: string; atomic?: boolean };
+      closeKind?: PipeCloseKind;
+      onDelivered?: () => void;
+    };
 import { MAP_SEARCH_TOOL_DEFINITION } from './map-search-tool';
 import { AmapError, describeRoute, parseMapSearchArgs, runMapSearch } from '../../services/amap-client';
 import { BUS_TOPIC_CEREBELLUM_STANDALONE, BUS_TOPIC_TASK_FRONT_REPLY, CONTENT_BLOCK_AUTO_SHOW_MAX } from '../../constants';
 // 类型侧引入以激活 Context 模块增强（ctx.brain / ctx.taskSession / ctx.traceLog / ctx.perception）
 import type {} from '../brain';
+import type {} from '../memory';
 import type {} from '../task-session';
 import type {} from '../trace-log';
 import type {} from '../perception';
@@ -168,6 +190,12 @@ import { PhotoSaveError } from '../photo-album';
 // 音色库（ctx.voiceLibrary，可选）：核对时按模型回报的参考音频认出是哪个音色
 import type {} from '../voice-library';
 import type {} from '../session-transcript';
+import type {} from '../foreground-memory';
+import type { MemoryCursor } from '../foreground-memory';
+import type { PreparedSession } from '../o5-adapter/prepared-session';
+import { renderHandoffDelta } from './handoff-delta';
+import { HandoffResults } from './handoff-results';
+import type {} from '../foreground-archive';
 import type { SessionRotationService } from '../session-rotation';
 import type { FrontendToolProjectionEvent } from '../tool-registry';
 import { BUS_TOPIC_USER_PROMPT, type UserPrompt } from '@cpmo/protocol';
@@ -199,10 +227,12 @@ import {
   type ProgressSpeechTask,
   type SpeakProgressOptions,
 } from './progress-speech';
+import { approvalQuestion, spokenApprovalDecision, voiceApprovable } from './voice-approval';
 import { PROGRESS_NOTICE_BODY_MAX_CHARS, effectivePhase, progressActivityOf, type ProgressLocale } from './progress-report';
 import { PROACTIVE_PROGRESS_FIRST_MS, PROACTIVE_PROGRESS_INTERVAL_MS, ProactiveProgress, proactiveStandaloneText } from './proactive-progress';
 import { FrontendNotifier } from './frontend-notifier';
 import { computeSessionStartRecap, noticeForTaskEnd, readEndedSessions } from './background-notices';
+import { renderCallHistory } from './call-history';
 import {
   PROGRESS_QUESTION_LOOKBACK_MS,
   ProgressQuestionWatch,
@@ -268,6 +298,15 @@ const TOOL_LOG_SUMMARY_CHARS = 200;
 
 /** delegation.update 气泡文案截断长度（给用户看的进度，一句话）。 */
 const DELEGATION_SUMMARY_CHARS = 120;
+/** 点名保留纪律（默认关，见配置 targetNamingContractEnabled）。 */
+const DEFAULT_TARGET_NAMING_CONTRACT =
+  '点名纪律：用户点名由哪个 agent 来做（如 Claude Code、Codex、DeepSeek）或在哪个项目 / 工作区里做时，把这些名字原样写进 delegate_task 的 message，不要省略或改写。';
+const DEFAULT_TARGET_NAMING_CONTRACT_EN =
+  'Naming rule: when the user names which agent should do it (e.g. Claude Code, Codex, DeepSeek) or which project / workspace to work in, keep those names verbatim in the delegate_task message; do not drop or paraphrase them.';
+/** 委派原话：往前看多久的用户话（还没被上一次委派用掉的才算）。 */
+const UTTERANCE_LOOKBACK_MS = 30_000;
+/** 委派原话：委派时还没有转写，等多久内到达的第一条用户话算这次委派的原话。 */
+const UTTERANCE_WAIT_MS = 3_000;
 
 /** 同一任务两次进度口播的最小间隔（内容没变时第二次只回一句「和刚才一样」）。 */
 const PROGRESS_SPEECH_MIN_INTERVAL_MS = 10_000;
@@ -287,6 +326,8 @@ const AUTH_VOICE_COOLDOWN_MS = 60_000;
 
 /** 主动进度口播：上行音频高于该电平视为用户在说话（这时不插话）。 */
 const USER_VOICE_RMS_DB = -45;
+/** cua 会话：静音这么久算用户说完（开口状态复位）。 */
+const CUA_SPEECH_END_SILENCE_MS = 400;
 /** cua 视频帧泵间隔（O5 看屏幕：约每秒一帧）。 */
 const CUA_VIDEO_FRAME_INTERVAL_MS = 1_000;
 
@@ -328,6 +369,7 @@ type CatchUpView = { units: number; etaSeconds?: number; lagging?: boolean };
 
 const sameCatchUpView = (a: CatchUpView, b: CatchUpView): boolean =>
   a.units === b.units && a.etaSeconds === b.etaSeconds && a.lagging === b.lagging;
+const HANDOFF_DEFERRED_FOR_SPEECH = Symbol('handoff_deferred_for_speech');
 
 /** WS 1011（服务端内部错误）：真机部署冷启动首连的典型断开码（Token2Wav 初始化 ~27s 超时）。 */
 const WS_CLOSE_INTERNAL_ERROR = 1011;
@@ -358,12 +400,17 @@ function profileConflictHint(message: string): string | undefined {
 }
 
 /**
+ * 协议与部署的协议版本不匹配（init 的 protocol_version 部署不认）：服务端原文 `requires protocol_version='<版本>'`——
  * v4 部署收到 v3 init：「FC Semantic Realtime API requires protocol_version='4' (audio as base64 WAV; …); received '3'」（10-13 实测 A）；
  * v3 部署收到 v4 init：「FC Semantic Realtime API requires protocol_version='3'; received '4'」（MiniCPM-o-Demo
+ * py_backend/fc_duplex_runtime.py 源码同文）。按部署要的版本给出该切到哪个协议、参考音频怎么填。
  */
 const PROTOCOL_VERSION_REQUIRED_PATTERN = /requires protocol_version='([345])'/;
 function protocolVersionHint(message: string): string | undefined {
   const required = PROTOCOL_VERSION_REQUIRED_PATTERN.exec(message)?.[1];
+  if (required === '4') return `这是 v4 部署：把后端协议切到 semantic-v4，参考音频填本机 WAV 或 ${BUILTIN_REF_AUDIO}`;
+  if (required === '5') return `这是 v5 部署：把后端协议切到 semantic-v5，参考音频填本机 WAV 或 ${BUILTIN_REF_AUDIO}`;
+  if (required === '3') return '这是 v3 部署：把后端协议切回 semantic-v3，参考音频填模型部署服务器上的路径（v3 不收本机文件 / 随包音频）';
   return undefined;
 }
 
@@ -371,6 +418,7 @@ function protocolVersionHint(message: string): string | undefined {
  * 语音模型关闭会话的说明：原因原文（reason + message）照旧透出，按网关 error.code 补一句怎么办——
  * worker_busy / queue_full = 部署忙；session_failed 且原文带 403 = 上一个会话还没释放（10-02 一次真实部署实测）；
  * 原文是 Checkpoint Profile 冲突 = 本地 profile 与部署注册的不一致（10-10 一次真实部署 实测），提示改成跟随部署；
+ * 原文是 requires protocol_version='4' / '3' = 协议与部署不匹配（见 protocolVersionHint）。
  */
 export function describeBackendClosed(reason: string, message?: string): string {
   const base = `语音模型关闭了会话：${reason}${message !== undefined ? `（${message}）` : ''}`;
@@ -487,6 +535,34 @@ const FOREGROUND_DELEGATE_TASK_TOOL_DEFINITION: ToolDefinition = {
   },
 };
 
+/**
+ * coding 前台实验（coding-agent.delegateAgentParam，默认开）：给 delegate_task 加一个可选 agent 参数（enum = 全部 agent 档位名）。
+ * 违背 §14.10 工具面固定的训练约束，所以只在 coding 前台会话、开关打开时加；choices 为空或不是 delegate_task 原样返回。
+ */
+export function withDelegateAgentParam(
+  tool: ToolDefinition,
+  choices: ReadonlyArray<{ name: string; label: string }> | undefined,
+  base: PromptLanguageBase,
+): ToolDefinition {
+  if (tool.function.name !== 'delegate_task' || choices === undefined || choices.length === 0) return tool;
+  const parameters = (tool.function.parameters ?? {}) as { properties?: Record<string, unknown> } & Record<string, unknown>;
+  const listed = choices.map((choice) => `${choice.name}=${choice.label}`).join(base === 'en' ? ', ' : '，');
+  const description =
+    base === 'en'
+      ? `Which coding agent should do it. Fill only when the user names one (${listed}); leave it out otherwise.`
+      : `由哪个 coding agent 来做。只在用户点名时填（${listed}）；没点名就不填。`;
+  return {
+    ...tool,
+    function: {
+      ...tool.function,
+      parameters: {
+        ...parameters,
+        properties: { ...(parameters.properties ?? {}), agent: { type: 'string', enum: choices.map((choice) => choice.name), description } },
+      },
+    },
+  };
+}
+
 /** take_photo 倒计时上限（秒）：再长用户会以为没拍，模型也不该让人干等。 */
 export const TAKE_PHOTO_MAX_DELAY_SECONDS = 10;
 
@@ -569,6 +645,7 @@ const DEFAULT_FOREGROUND_TOOLS: ToolDefinition[] = [
     },
   },
   MAP_SEARCH_TOOL_DEFINITION,
+  RETRIEVE_MEMORY_TOOL_DEFINITION,
   {
     type: 'function',
     function: {
@@ -651,6 +728,7 @@ const FOREGROUND_TOOL_CONFIG_KEYS = {
   get_current_time: 'timeEnabled',
   card_event: 'cardEventEnabled',
   map_search: 'mapSearchEnabled',
+  retrieve_memory: 'memoryRetrieveEnabled',
   open_url: 'openUrlEnabled',
   take_photo: 'photoEnabled',
   page_read: 'readingCompanionEnabled',
@@ -781,14 +859,17 @@ function normalizeLocale(value: string | undefined): string {
 }
 
 /**
+ * 回填后 MiniCPM-o 5.5 仍未开口的兜底：超时 → 下一拍 force_listen。2026-09-04 真机 A/B：force_listen 是"强制 listen"
  * （unified.generate force_listen_override），戳两次模型照旧沉默——默认关闭（maxAttempts=0），机制保留。
  */
 const DEFAULT_SPEAK_NUDGE_TIMEOUT_MS = 3_000;
 /** 指令模板占位符。 */
 const SPEAK_DIRECTIVE_PLACEHOLDER = '{result}';
+/** 语音模型不支持视频（协议能力 video=false）时的提示（session.rotation failed / trigger=media 帧的 error）。 */
 const VIDEO_UNSUPPORTED_NOTICE = '当前语音模型不支持视频输入，本会话保持纯语音';
 /**
  * 会话开场预热（sessionOpenerEnabled）内置引子：session.created 后、用户开口前注入一条 standalone，让语音模型主动开口说开场白，
+ * 既把模型叫醒预热、又给用户即时反馈（解「停在 listen 不回复」）。经 origin=typed 发出，由协议 codec 包成「当作用户在跟你说话，
  * 立刻口头回应」（v4 typedStandaloneContent / gpt-live typedTextInstruction）——这是实测唯一能稳定让 v4 开口的约定，不自己再包一层。
  */
 const DEFAULT_SESSION_OPENER_PROMPT =
@@ -901,6 +982,9 @@ export const interactionConfigSpec = defineConfigSpec({
     progressContractEn: z.string(),
     multiTaskContract: z.string(),
     multiTaskContractEn: z.string(),
+    targetNamingContractEnabled: z.boolean(),
+    targetNamingContract: z.string(),
+    targetNamingContractEn: z.string(),
     localShowCardHint: z.string(),
     localShowCardHintEn: z.string(),
     frontendOnlyTaskPrompt: z.string(),
@@ -919,14 +1003,24 @@ export const interactionConfigSpec = defineConfigSpec({
     frontendTextMaxChars: z.number().int().min(1).max(4_000),
     /** 前台 O5 上下文压缩红线（需求 4）：task 段（taskPrompt+委派/搜索契约）超限即截断，防 O5 记忆超限。 */
     contextMaxChars: z.number().int().positive(),
+    sessionContextTokenLimit: z.number().int().min(0),
+    sessionMemoryRatio: z.number().positive().max(1),
+    sessionMemoryMaxChars: z.number().int().min(1000).max(200000),
+    sessionSwitchTimeoutMs: z.number().int().min(100).max(600000),
+    sessionSwitchSilenceMs: z.number().int().min(200).max(10000),
+    sessionPrefillEnabled: z.boolean(),
+    sessionPrefillDeltaMaxChars: z.number().int().min(1000).max(100000),
     /** 会话开场预热（模型主动开口）：session.created 后、用户开口前注入一条 standalone 引子，让语音模型先说一句开场白。 */
     sessionOpenerEnabled: z.boolean(),
     /** 开场白引子文案（留空用内置默认）：注入给模型的引子内容，决定模型开场说什么；仅在 sessionOpenerEnabled 开且文本通道可用时生效。 */
     sessionOpenerPrompt: z.string().max(2000),
     /** 前台模型放弃了某任务的全部委派调用时，是否同时停止该后台任务（默认否：取消必须来自明确意图）。 */
     cancelOnAbort: z.boolean(),
+    /** 后台提问要不要念给用户（按协议能力分档；没有 standalone 的协议（semantic-v3 等）默认只在有多条开放管道时借较早一条回填）。 */
     voicePromptMode: z.enum(['auto', 'backfill', 'off']),
+    backendInjectionTiming: z.enum(['immediate', 'after_spoken']),
     /**
+     * 主动进度口播（默认 standalone）：只在协议支持 standalone 时真正发（semantic-v3 / realtime-plain 永远不走，红线 §14.8，只留痕；
      * semantic-v4 只在工具调用开着的会话）。节奏见 proactive-progress.ts。
      */
     proactiveProgress: z.enum(['off', 'standalone']),
@@ -1008,6 +1102,9 @@ export const interactionConfigSpec = defineConfigSpec({
     progressContractEn: EN_SEGMENTS.progressContract,
     multiTaskContract: ZH_SEGMENTS.multiTaskContract,
     multiTaskContractEn: EN_SEGMENTS.multiTaskContract,
+    targetNamingContractEnabled: false,
+    targetNamingContract: DEFAULT_TARGET_NAMING_CONTRACT,
+    targetNamingContractEn: DEFAULT_TARGET_NAMING_CONTRACT_EN,
     localShowCardHint: ZH_SEGMENTS.localShowCardHint,
     localShowCardHintEn: EN_SEGMENTS.localShowCardHint,
     frontendOnlyTaskPrompt: ZH_SEGMENTS.frontendOnlyTaskPrompt,
@@ -1022,10 +1119,18 @@ export const interactionConfigSpec = defineConfigSpec({
     amapWebApiKey: '',
     frontendTextMaxChars: DEFAULT_FRONTEND_TEXT_MAX_CHARS,
     contextMaxChars: TASK_PROMPT_CONTEXT_MAX_CHARS,
+    sessionContextTokenLimit: 64000,
+    sessionMemoryRatio: 0.1,
+    sessionMemoryMaxChars: 32000,
+    sessionSwitchTimeoutMs: 600000,
+    sessionSwitchSilenceMs: 2000,
+    sessionPrefillEnabled: true,
+    sessionPrefillDeltaMaxChars: 16000,
     sessionOpenerEnabled: true,
     sessionOpenerPrompt: DEFAULT_SESSION_OPENER_PROMPT,
     cancelOnAbort: false,
     voicePromptMode: 'auto' as const,
+    backendInjectionTiming: 'immediate' as const,
     proactiveProgress: 'standalone' as const,
     proactiveProgressFirstMs: PROACTIVE_PROGRESS_FIRST_MS,
     proactiveProgressIntervalMs: PROACTIVE_PROGRESS_INTERVAL_MS,
@@ -1039,9 +1144,12 @@ export const interactionConfigSpec = defineConfigSpec({
   },
   uiHints: {
     sessionPrefillEnabled: { label: '两阶段会话预热', help: 'semantic-v4 FC 音频会话达到切换阈值后后台预热；用户静音且前台不说话时注入增量交接。后台任务继续运行。不受 o5-adapter.standaloneEnabled 总开关影响。其他情况沿用单轮切换。', tier: 'advanced' },
+    sessionPrefillDeltaMaxChars: { label: '预热增量字符上限', help: '近期原文、任务状态和待交接结果的总字符上限，超限废弃预热并重建快照，不截断对话。', tier: 'advanced' },
     sessionOpenerEnabled: {
       label: '会话开场预热（模型主动开口）',
       help:
+        'MiniCPM-o 5.5 会话建立后自动注入一条引子，让语音模型主动说一句简短开场白，缓解会话开始后模型「停在 listen 不回复」。' +
+        '仅对 MiniCPM-o 5.5 语音模型（semantic-v4）生效，且需 o5-adapter.standaloneEnabled 打开；gpt-live / semantic-v3 / realtime-plain 不注入，只记日志；' +
         '每会话只注入一次，不在 64k 轮换的新连接上重复。默认开。变更下次会话生效。',
       tier: 'common',
     },
@@ -1049,6 +1157,7 @@ export const interactionConfigSpec = defineConfigSpec({
       label: '开场白引子文案',
       help:
         '注入给模型的引子内容，决定模型开场说什么——作为「当作用户在跟你说话」的正文交给文本通道（不要自带包装标记）。' +
+        '留空则用内置默认引子。仅在「会话开场预热」打开、且为 MiniCPM-o 5.5 语音模型（semantic-v4）并打开 o5-adapter.standaloneEnabled 时生效。变更下次会话生效。',
       tier: 'common',
     },
     enabled: {
@@ -1089,6 +1198,7 @@ export const interactionConfigSpec = defineConfigSpec({
         'taskPrompt / delegationContract = 这个语种的任务提示词（支持同样的 {{变量}}）与委派纪律，留空沿用 base 内置语种的那一份。变更下次会话生效。',
       tier: 'advanced',
     },
+    duplexProtocol: { label: '双工协议', help: '语音模型 task 段最前面的 [前台协议] 块（输入输出槽位、状态管理，思考 / 语音 / 工具调用 / 提前响应四个维度），默认是训练侧提示词基线2026-10-16 中文原文。只在 MiniCPM-o 5.5 有工具面的协议、日常档位拼在任务提示词之前（GPT-Live 这类前台、评测档位、评测桥带了自己任务提示词的会话不拼）。checkpoint 敏感面，改前请与训练侧对齐。留空 = 不拼。变更下次会话生效。', tier: 'advanced' },
     duplexProtocolEn: { label: '双工协议（English）', help: '英文会话（提示词语种 base=en，含沿用英文固定段的自定义语种）用的「双工协议」，用英文写，拼装位置与条件同中文那一项。英文默认留空（训练侧还没有英文版）。变更下次会话生效。', tier: 'advanced' },
     queryProgressContract: { label: '进度查询纪律', help: '用户追问进度时怎么查（发一段查询的 message、照着回来的进度话简洁转述）。只在启用 delegate_task 且「语音模型 › 进度纪律文案」开关（o5-adapter.queryTaskProgressEnabled，默认关）打开时拼在委派纪律之后。留空 = 不拼。变更下次会话生效。', tier: 'advanced' },
     queryProgressContractEn: { label: '进度查询纪律（English）', help: '英文会话（提示词语种 base=en，含沿用英文固定段的自定义语种）用的「进度查询纪律」，用英文写，拼装位置与条件同中文那一项。变更下次会话生效。', tier: 'advanced' },
@@ -1132,16 +1242,51 @@ export const interactionConfigSpec = defineConfigSpec({
     progressContractEn: { label: '进度纪律（English）', help: '英文会话（提示词语种 base=en，含沿用英文固定段的自定义语种）用的「进度纪律」，用英文写，拼装位置与条件同中文那一项。英文默认留空（训练侧还没有英文版）。变更下次会话生效。', tier: 'advanced' },
     multiTaskContract: { label: '多任务委派纪律', help: '启用 delegate_task 时拼在最后：新需求直接并行发起，补充 / 改口 / 换题 / 取消交给对应任务并点明是哪一件，各任务回执互不混淆。留空 = 不拼。变更下次会话生效。', tier: 'advanced' },
     multiTaskContractEn: { label: '多任务委派纪律（English）', help: '英文会话（提示词语种 base=en，含沿用英文固定段的自定义语种）用的「多任务委派纪律」，用英文写，拼装位置与条件同中文那一项。英文默认留空（训练侧还没有英文版）。变更下次会话生效。', tier: 'advanced' },
+    targetNamingContractEnabled: {
+      label: '点名保留纪律',
+      help:
+        '委派时追加一句：用户点名由哪个 coding agent 做、在哪个项目 / 工作区里做时，把名字原样写进 delegate_task 的 message。' +
+        '没训练过的句子（checkpoint 敏感面，architecture.md §14.10），默认关；真机 A/B 确认不影响委派与口播后再开。' +
+        '关着也不影响点名识别：coding 前台同时用用户原话（语音转写 / 键入）认 agent 与工作区。变更下次会话生效。',
+      tier: 'advanced',
+    },
+    targetNamingContract: { label: '点名保留纪律文案', help: '「点名保留纪律」打开时，中文会话委派组最后拼的这一句。变更下次会话生效。', tier: 'advanced' },
+    targetNamingContractEn: { label: '点名保留纪律文案（English）', help: '英文会话（提示词语种 base=en）用的同一句，用英文写。变更下次会话生效。', tier: 'advanced' },
     localShowCardHint: { label: '评测档位 · show_card 路由句', help: '屏蔽后台的评测档位（frontend-only / duplex-only）里 show_card 那句工具路由（只讲自产卡片，不提后台内容卡片）。留空 = 不出这一句。变更下次会话生效。', tier: 'advanced' },
     localShowCardHintEn: { label: '评测档位 · show_card 路由句（English）', help: '英文会话（提示词语种 base=en，含沿用英文固定段的自定义语种）用的「评测档位 · show_card 路由句」，用英文写，拼装位置与条件同中文那一项。变更下次会话生效。', tier: 'advanced' },
     frontendOnlyTaskPrompt: { label: '评测档位 · frontend-only 任务提示词', help: 'frontend-only 档位（没有后台协作者，只留纯本地工具）的默认任务提示词；interaction.profiles 里给档位自己写了 taskPrompt 的以档位为准。变更下次会话生效。', tier: 'advanced' },
     frontendOnlyTaskPromptEn: { label: '评测档位 · frontend-only 任务提示词（English）', help: '英文会话（提示词语种 base=en，含沿用英文固定段的自定义语种）用的「评测档位 · frontend-only 任务提示词」，用英文写，拼装位置与条件同中文那一项。变更下次会话生效。', tier: 'advanced' },
     duplexOnlyTaskPrompt: { label: '评测档位 · duplex-only 任务提示词', help: 'duplex-only 档位（纯双工、没有任何工具）的默认任务提示词；interaction.profiles 里给档位自己写了 taskPrompt 的以档位为准。变更下次会话生效。', tier: 'advanced' },
     duplexOnlyTaskPromptEn: { label: '评测档位 · duplex-only 任务提示词（English）', help: '英文会话（提示词语种 base=en，含沿用英文固定段的自定义语种）用的「评测档位 · duplex-only 任务提示词」，用英文写，拼装位置与条件同中文那一项。变更下次会话生效。', tier: 'advanced' },
+    sessionContextTokenLimit: {
+      label: '模型会话切换阈值（tokens）',
       help: '优先使用模型 metrics.kv_cache_length（或 context_tokens），缺失时使用本地上下文估算。达到阈值后等待用户连续静音且工具与口播收束，再将记忆写入新 session.init。前台记忆停用、未配置或后台压缩正在失败重试时不切（留在当前连接，记忆恢复后再切）。0 关闭。',
+      tier: 'common',
+    },
+    sessionMemoryRatio: {
+      label: '切换记忆占上下文阈值比例',
+      help: '记忆预算 = floor(切换 token 阈值 × 此比例)，默认 10%（64k 对应 6.4k）。暂以 UTF-8 字节数保守估算；仅将事件的标题、状态、时间和摘要按更新时间从新到旧加入，下一条超限就停止，不注入原文或工具结果。',
+      tier: 'advanced',
+    },
+    sessionMemoryMaxChars: {
+      label: '切换记忆最大字符数',
+      help: '事件渲染文本的附加字符上限，与 sessionMemoryRatio 预算同时生效；下一条事件超限就停止。',
+      tier: 'advanced',
+    },
+    sessionSwitchSilenceMs: {
+      label: '会话切换前用户静音时长（ms）',
+      help: '检测到用户语音后，必须收到连续静音达到此时长才切换，默认 2000ms。短暂停顿或音频断流不算说完；旧连接关闭前再次开口会推迟切换。',
+      tier: 'advanced',
+    },
+    sessionSwitchTimeoutMs: {
+      label: '会话切换超时（ms）',
+      help: '暂停接收输入后等待旧输入、转写、剩余文本压缩和新连接初始化重试的总时限，默认 600000ms（10 分钟）。压缩或初始化请求失败保持阻塞并退避重试，总超时后才报错；用户可随时结束。',
+      tier: 'advanced',
+    },
     contextMaxChars: {
       label: '前台上下文压缩红线',
       help:
+        'MiniCPM-o 5.5 记忆超限的基础压缩策略（需求 4）：task 段（任务提示词 + 委派/搜索契约）超过此字符数即截断，' +
         '固定委派协议优先保留，预算有效下限为该协议长度。按中文字符计：提示词语种 base=en 的会话（English 与沿用英文固定段的自定义语种）' +
         '按 3 倍字符数计（英文每 token 的字符数约为中文的 3 倍）。变更下次会话生效。',
       tier: 'advanced',
@@ -1149,6 +1294,7 @@ export const interactionConfigSpec = defineConfigSpec({
     backfillSpeakDirective: {
       label: '回填口播指令',
       help:
+        '委派结论回填 MiniCPM-o 5.5 时包在结论前面的转述指令（`{result}` 占位）。线上部署 A/B 实测：' +
         '带实际答案的结论无论有无指令都念；纯反问/报错/"需要更多信息"无论怎么包（指令/陈述句/JSON/归因）都沉默——' +
         '开口与否由回填内容是否"有答案"决定，指令只是保险不是解药，根治靠任务模型 systemPrompt（假设默认值出结论 / ask_user 提问）。' +
         '留空=原样回填（【忽略】ACK / 取消文案 / 非委派工具回填永不包装）。变更立即生效。',
@@ -1157,6 +1303,8 @@ export const interactionConfigSpec = defineConfigSpec({
     speakNudgeTimeoutMs: {
       label: '回填后开口超时（ms）',
       help:
+        '回填后超过这么久 MiniCPM-o 5.5 仍未开口 → 下一拍带 force_listen 戳一次。注意 force_listen 语义是"强制本拍 listen"（打断用），' +
+        '线上部署 A/B 证实它不能让沉默的模型开口——默认关闭（0）；留作协议/部署支持 standalone 唤醒时的挂点。',
       tier: 'advanced',
     },
     speakNudgeMaxAttempts: {
@@ -1195,6 +1343,8 @@ export const interactionConfigSpec = defineConfigSpec({
     frontendTextMaxChars: {
       label: '前台文字截断长度',
       help:
+        '用户输入文字进入 Fork 前保留全文，但只把前 N 个字符送给 MiniCPM-o 5.5（默认 200）。' +
+        'MiniCPM-o 5.5 调用 delegate_task 后，后台可从同一会话的 Fork 上下文取得完整原文。变更下次输入生效。',
       tier: 'common',
     },
     cancelOnAbort: {
@@ -1214,6 +1364,13 @@ export const interactionConfigSpec = defineConfigSpec({
         'backfill（实验档，真机 A/B 用）：只有 1 条调用也用它回填澄清句，最终结论改由用户回答那次调用承接' +
         '（用户只在卡片上答时结论不再口播）。off：只弹卡。授权卡一律只弹卡（授权只认点选）。' +
         'auto 档直接念需要 o5-adapter.standaloneEnabled 打开（总开关关着时与「不支持」同处理）。变更立即生效。',
+      tier: 'advanced',
+    },
+    backendInjectionTiming: {
+      label: '后台消息注入时机',
+      help:
+        'immediate（默认）：后台 standalone 和 tool_result 立即注入 MiniCPM-o 5.5；after_spoken：MiniCPM-o 5.5 正在口播时先排队，' +
+        '等 spoken.end（turn_eos，或用户插话产生的 listen）后按顺序注入。用户输入与 UI 卡片不等待。变更下次会话生效。',
       tier: 'advanced',
     },
     proactiveProgress: {
@@ -1249,18 +1406,21 @@ export const interactionConfigSpec = defineConfigSpec({
       help:
         '后台任务做完 / 失败时，若它的前台调用已不在（会话已切换到新连接、模型放弃了调用、或任务根本不是本会话委派的：定时任务、规则闸、' +
         '上一会话「让后台做完」的任务在本会话里做完），经文本通道给语音模型一句 ≤60 字的通知（任务题目 + 结论），同一任务只通知一次；' +
+        '模型正在说时排队、说完再发。有前台调用的任务仍走正常回填，不受影响。需 o5-adapter.standaloneEnabled 打开且协议支持，否则一律不发。默认开。变更立即生效。',
       tier: 'advanced',
     },
     noticeOnRuleHit: {
       label: '规则闸 speak 通知',
       help:
         '规则闸命中 speak 动作（唤醒词 / 人脸 / 定时 / 事件规则的「说一句」）时，把规则文本经文本通道通知语音模型念出；同一规则 60 秒内只发一次。' +
+        '需 o5-adapter.standaloneEnabled 打开且协议支持（semantic-v3 / realtime-plain 部署下 speak 规则只记日志）。默认开。变更立即生效。',
       tier: 'advanced',
     },
     noticeOnSessionStartRecap: {
       label: '开场后台回顾通知',
       help:
         '新会话开始、语音模型就绪后，若上一会话「让后台做完」的任务已经做完但还没向用户汇报过，经文本通道给语音模型一句' +
+        '「上次让后台做的 N 件事已完成：<首个题目>」（≤60 字）。界面上的提醒照旧保留。需 o5-adapter.standaloneEnabled 打开且协议支持。默认开。变更下次会话生效。',
       tier: 'advanced',
     },
     noticeOnUnqueriedProgress: {
@@ -1268,6 +1428,8 @@ export const interactionConfigSpec = defineConfigSpec({
       help:
         '用户语音问进度（「进度怎么样了」「好了没」）且本会话有在办的后台任务、或最近一个任务两分钟内刚结束时，若前台模型 4 秒内没去查' +
         '（没调 delegate_task），系统把后台的真实进度经文本通道递给语音模型一句（≤60 字）让它念出来，免得它说「还在处理中，具体进度看不到」' +
+        '或对已办完的事说「还在处理」。只在语音通道支持独立通知时生效（需 o5-adapter.standaloneEnabled 打开且协议支持；semantic-v3 不支持）；' +
+        '不论开关与协议，每次都在该任务的过程里留一行记录。键入文字不触发。默认开。变更立即生效。',
       tier: 'advanced',
     },
     noticeOnUncalculatedArithmetic: {
@@ -1275,6 +1437,8 @@ export const interactionConfigSpec = defineConfigSpec({
       help:
         '用户语音问一道算式（整句就是两个数的加减乘除，如「帮我算一下 3125 乘以 2512 是多少」，中文数字也认）而前台模型 4 秒内没调 calculate' +
         '（也没委派；或调了但算的不是这两个数，比如把 2512 听成 512）时，系统用同一个计算器算一遍，等它说完再看：说出口的数里有正确结果就不打扰；说错了或没给结果，就经文本通道递一句' +
+        '「【计算结果】3125×2512=7850000」让它更正 / 补上（它说的 / 算的不是转写里那两个数时，说不准是谁听错了，改为请它向用户核对）。只在语音通道支持独立通知时生效（需 o5-adapter.standaloneEnabled 打开且协议支持；' +
+        'semantic-v3 不支持），calculate 不在前台工具面时不触发。不论开关与协议，每次都在 wire 台账留一条记录（bridge.calc_question）；' +
         '前台说「算出来了」却没调过工具也会留一条（bridge.calc_claim_unbacked）。键入文字不触发。默认开。变更立即生效。',
       tier: 'advanced',
     },
@@ -1303,6 +1467,7 @@ export const interactionConfigSpec = defineConfigSpec({
       label: '委派行为契约',
       help:
         '启用 delegate_task 时接在运行时上下文之后的委派纪律（垫场换说法 / 结果回来前不报数字 / 不连发 / 收到【忽略】静默 / 查进度发查询 message）。' +
+        '线上 MiniCPM-o 5.5 部署的工具描述会被裁到约 80 token，行为约束只能放这里。留空仅省略这一段，委派协议是单独一段（interaction.delegationProtocol）。变更下次会话生效。',
       tier: 'advanced',
     },
   },
@@ -1339,14 +1504,18 @@ export interface InteractionBridgeConfig {
  *   都算查询（query=true），按本会话在办任务回答，不报参数错误。
  * JSON 解析失败时整串当 message（前台只会发 JSON；兜底不吞用户内容）。
  */
+export function parseDelegateArgs(argsRaw: string): { message: string; taskId?: string; after?: number; query?: boolean; agent?: string } {
   try {
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { message: '' };
     const legacy = typeof args.request === 'string' ? args.request.trim() : '';
     const taskId = typeof args.task_id === 'string' && args.task_id.trim() !== '' ? args.task_id.trim() : undefined;
     const after = typeof args.after === 'number' && Number.isFinite(args.after) ? args.after : undefined;
     const query = message === '' && legacy === '';
+    // coding 前台实验参数（delegateAgentParam 开着才声明）：点名的 agent 档位名；只有 coding agent 执行器读
+    const agent = typeof args.agent === 'string' && args.agent.trim() !== '' ? args.agent.trim() : undefined;
     return {
       message: message || legacy,
+      ...(agent !== undefined && !query ? { agent } : {}),
       ...(taskId !== undefined ? { taskId } : {}),
       ...(after !== undefined ? { after } : {}),
       ...(query ? { query } : {}),
@@ -1368,6 +1537,8 @@ interface DelegationJob {
   request: string;
   /** Fork 文字上下文（≤4000 字）。 */
   context?: LlmMessage[];
+  /** delegate_task 的 agent 参数（coding 前台实验开关）；只在新建任务时生效，追加进活任务时忽略。 */
+  agent?: string;
 }
 
 /** 一次路由执行的落点（留痕用）。 */
@@ -1434,8 +1605,27 @@ class CoreInteractionDuplex implements InteractionDuplex {
   /** 网关排队进度（只在 backendPhase=queued 时有内容；某条进度没带的项沿用上一条——queue_update 不带 ticket_id）。 */
   private queueProgress: WireQueueProgress = {};
   private stopping = false;
+  private rotationRequested = false;
   /** 自动切换被前台记忆挡住的原因（foregroundMemoryHold；同一原因只记一条 wire 备注）。 */
   private switchHeldReason: string | undefined;
+  private warmup: { controller: AbortController; prepared?: PreparedSession; ready: boolean;
+    init?: Parameters<PreparedSession['initialize']>[0];
+    cursor?: MemoryCursor; resultWatermark: number; signature: string } | undefined;
+  private warmupRetryAt = 0;
+  private frontendToolsVersion = 0;
+  private readonly handoffResults = new HandoffResults();
+  private readonly pendingToolArgs = new Set<string>();
+  private handoff: AbortController | undefined;
+  private handoffMayDefer = false;
+  private handoffFailure: Error | undefined;
+  private handoffAttempt: AbortController | undefined;
+  private readonly userSpeech = new UserSpeechGate();
+  private handoffReady: (() => void) | undefined;
+  private get modelGeneration(): number { return this.rotation.generation; }
+  private freshContextCheck = false;
+  private unitOffset = 0;
+  private lastLogicalUnit = 0;
+
   /** 本会话实际生效的媒体模式（session.start 意图优先，回落配置；随 session.state 下发）。 */
   private mediaMode: 'audio' | 'video' | undefined;
   /** 本会话工具调用开关（session.start.fc；缺省开）。 */
@@ -1444,6 +1634,16 @@ class CoreInteractionDuplex implements InteractionDuplex {
   private memoryNamespace: string | undefined;
   /** 完整文字是否通过 Fork 提供给后台；开始页会话选项，默认开启。 */
   private shareFullTextWithBackground = true;
+  /**
+   * 发起会话的界面（session.start.surface）。'coding' = coding 前台：委派经 runtimeContext 带上它，coding agent 只接这类会话的任务；
+   * 低中风险授权可口头批准。缺省 = 原管理界面：委派走任务模型、授权只认点选（与改造前逐字一致）。
+   */
+  private surface: SessionSurface | undefined;
+  /**
+   * 接着上次通话（session.start.continueCall）：前几通电话里 O5 的完整原文（call-history.ts）。
+   * 本场每一代连接的任务段都带上（首代 + 之后每次会话切换），排在本场记忆之前；不接续时为空串。
+   */
+  private inheritedHistory = '';
   private timezone = 'UTC';
   private locale = 'zh-CN';
   private utcOffsetMinutes = 0;
@@ -1457,6 +1657,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
   readonly profile: EvalProfile;
   /** init 实际下发的 frontendTools 直调名字（命中即 brain.executeTool(surface=frontend)，不经后台 LLM）。 */
   private readonly directToolNames = new Set<string>();
+  /** 文本通道可用（协议支持 input.standalone）。 */
   private textChannel = false;
   /** 本场会话的音色（semantic-v4 会话才有；会话开始时定下，核对结果随 session.state.voice 下发）。 */
   private voiceState: SessionVoiceState | undefined;
@@ -1464,6 +1665,8 @@ class CoreInteractionDuplex implements InteractionDuplex {
   private title: string | undefined;
   /** lane 状态机（unit.tick 的真实 lane 来源）。 */
   private speaking = false;
+  /** after_spoken 模式下暂缓发送的后台消息，保持全局 FIFO。 */
+  private readonly deferredBackendInputs: DeferredBackendInput[] = [];
   private pendingToolCallTick = false;
   private markInterrupt = false;
   private forceListenPending = false;
@@ -1517,8 +1720,10 @@ class CoreInteractionDuplex implements InteractionDuplex {
   private readonly voicedPrompts = new Set<string>();
   /** 最近一次给用户念授权提醒的时刻（键 taskId:toolName）：同一任务同一工具短时间内反复要授权时不重复念——否则 O5 会连说一串一模一样的「请在屏幕上选择允许或拒绝」。 */
   private readonly recentAuthVoices = new Map<string, number>();
+  /** 主动进度口播（仅 standalone 协议 + interaction.proactiveProgress=standalone 时创建）。 */
   private proactive: ProactiveProgress | undefined;
   /**
+   * 前台通知器（后台无管道通知的唯一出口；每会话一个，总开关 o5-adapter.standaloneEnabled 关着 / 协议不支持时所有通知被它丢弃）。
    * 四条来源见 attachFrontendNotifier；noticedTasks 保证同一任务只通知一次。
    */
   private notifier: FrontendNotifier | undefined;
@@ -1535,6 +1740,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
   private cuaLiveAbort: AbortController | undefined;
   private cuaVideoTimer: NodeJS.Timeout | undefined;
   private cuaVideoInflight = false;
+  private cuaUserSpeaking = false;
   /** 进度提问兜底的窗口（每会话一个；屏蔽后台的档位不挂）：用户语音问进度、前台 4 秒内没调 delegate_task → 留痕并补报。 */
   private progressQuestion: ProgressQuestionWatch | undefined;
   /** 算式提问兜底 + 计算声称留痕（calc-question.ts；每会话一个，屏蔽后台的档位不挂）。 */
@@ -1559,6 +1765,14 @@ class CoreInteractionDuplex implements InteractionDuplex {
     source: string;
     ts: number;
   }> = [];
+  /** 已经归给某次委派的用户话的时间水位（之后的才算下一次委派的原话）。 */
+  private utteranceCursor = 0;
+  /** 每个后台任务已经归属/注入的 ASR 时间水位；追加旧任务时据此补齐迟到的 ASR。 */
+  private readonly taskUtteranceCursors = new Map<string, number>();
+  /** 委派时还没拿到用户这句话的转写：等它到达再交给 brain。 */
+  private pendingUtterance: { taskId: string; until: number; timer: NodeJS.Timeout } | undefined;
+  /** pending 的短等待结束后仍保留的最新任务归属；ASR 晚于 3 秒但任务仍活跃时继续注入。 */
+  private lateUtteranceTask: string | undefined;
   private readonly locationRequests = new Map<
     string,
     { resolve: (result: ClientLocationResultMessage) => void; timer: NodeJS.Timeout }
@@ -1604,6 +1818,31 @@ class CoreInteractionDuplex implements InteractionDuplex {
   // ── InteractionDuplex 接口 ──
 
   handleClientMessage(message: InteractionClientMessage): void {
+    this.center.context.foregroundArchive?.record(this.sessionId, 'interaction', 'in', message, this.modelGeneration);
+    if (this.stopping) return;
+    // A client may still have frames in flight when it receives switching=true.
+    // Only speech that cancels preparation can return to the still-open old session.
+    if (this.handoff && !this.handoffMayDefer &&
+        ['audio.chunk', 'video.frame', 'image.input', 'text.input'].includes(message.type)) return;
+    if (message.type === 'audio.chunk' && this.sessionId !== undefined) {
+      const voiced = this.userSpeech.observe(Buffer.from(message.pcm16, 'base64'), USER_VOICE_RMS_DB);
+      if (voiced) {
+        this.lastUserVoiceAt = Date.now();
+        this.rotation.noteUserSpeech(this.lastUserVoiceAt);
+      }
+      if (this.surface === 'cua') this.observeCuaSpeech(voiced);
+      // Speech arriving while the old session is still alive belongs to that session.
+      if (this.handoffMayDefer && (voiced || !this.userSpeech.canSwitch(this.center.config.sessionSwitchSilenceMs))) {
+        this.handoff?.abort(HANDOFF_DEFERRED_FOR_SPEECH);
+      }
+    }
+    if (this.handoff && ['audio.chunk', 'video.frame', 'image.input', 'text.input'].includes(message.type)) {
+      if (this.handoff.signal.reason !== HANDOFF_DEFERRED_FOR_SPEECH) return;
+    }
+    this.dispatchClientMessage(message);
+  }
+
+  private dispatchClientMessage(message: InteractionClientMessage): void {
     if (this.stopping) return; // 会话已收尾：断连前残留的上行帧一律丢弃
     switch (message.type) {
       case 'session.start':
@@ -1620,6 +1859,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
         this.feedPerception(message);
         // 五轨归一入口：复制分发经 forkHub（F1 一拆多），本桥自身不直接喂小脑
         if (this.sessionId === undefined) break;
+
         // 录音旁路：用户上行 PCM16 副本喂 VAD 分段（失败绝不反噬音频时钟）
         if (message.type === 'audio.chunk') {
           try {
@@ -1667,12 +1907,14 @@ class CoreInteractionDuplex implements InteractionDuplex {
         break;
       }
       case 'text.input':
+        // 文字也走统一 Fork：小脑订阅者按协议注入，后台订阅者只缓存、不启动任务。
         if (this.sessionId === undefined) break;
         const frontendText = truncateCharacters(message.text, this.center.config.frontendTextMaxChars);
         this.center.context.forkHub.publish({
           track: 'text',
           payload: {
             role: 'user',
+            fullText: this.shareFullTextWithBackground ? message.text : frontendText,
             source: 'typed',
           },
           ts: Date.now(),
@@ -1723,8 +1965,14 @@ class CoreInteractionDuplex implements InteractionDuplex {
   stop(options: InteractionStopOptions = {}): void {
     if (this.stopping) return;
     this.stopping = true;
+    this.settlePendingUtterance();
     this.stopCuaLive();
     this.endCatchUp(false);
+    this.cancelWarmup();
+    this.handoff?.abort(new Error('会话已结束'));
+    this.handoffReady = undefined;
+    this.transport.detach();
+    this.deferredBackendInputs.length = 0;
     // 正在等新一代连接就绪的切换（cutover）立即失败返回：会话都结束了，不再等
     this.readyGate?.fail(new Error('会话已结束'));
     // 「让后台做完」（session.end{keepBackground:true}）且还有任务在跑：任务不取消，继续跑完、正常落库。
@@ -1776,6 +2024,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     }
     // 会话转写旁路：收束残段（助手最后一句 / 未闭合的思考）落库（插件内自吞异常）
     this.center.context.sessionTranscript?.endSession(this.sessionId);
+    this.center.context.foregroundMemory?.endSession(this.sessionId);
     if (this.sessionId !== undefined) {
       this.center.context.o5.setSession(undefined);
       // 本场会话定下的参考音频随会话放掉（下一场按届时的配置重新定）
@@ -1862,6 +2111,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
       this.emitRejected(
         muteOnConnect,
         'unconfigured',
+        '语音模型未配置：请在「设置 › 模型与端点 › 前台语音模型」填写模型端点（MiniCPM-o 5.5 backend WebSocket 地址）后重新开始会话。',
       );
       return;
     }
@@ -1888,20 +2138,26 @@ class CoreInteractionDuplex implements InteractionDuplex {
     this.muted = muteOnConnect;
     const record = ctx.taskSession.create();
     this.sessionId = record.id;
+    ctx.foregroundArchive?.record(record.id, 'interaction', 'in', { type: 'session.start', options }, this.modelGeneration);
     // 开始页 / 侧栏分组上点「新会话」带来的分组：存在才落表，不存在静默回落默认分组
     this.center.applyStartGroup(record.id, options.groupId);
 
     const adapter = ctx.o5;
+    // 每次会话重建连接层：配置中心端点/协议/token 的变更在此生效（下次会话生效）。
     // 媒体模式是连接级语义（O5 视频槽 init 定死，一条连接内不可切；中途启用视频由 cutover 换一代连接）：session.start 的
     // video 意图优先，未携带（老客户端）回落 o5-adapter.mediaMode 配置；video 时连接 URL 带 ?mode=video。
     // 会话级工具调用开关（fc）与记忆空间随会话意图定死；fc=false 走普通双工；duplex-only 档位强制 fc=false（无工具面）
     this.fcEnabled = this.profile.mode === 'duplex-only' ? false : (options.fc ?? true);
+    this.memoryNamespace = options.memoryNamespace ?? String(ctx.configCenter.getNamespace('memory').namespace || 'default');
+    ctx.foregroundMemory?.startSession(record.id, this.memoryNamespace);
     this.switchHeldReason = undefined;
     this.shareFullTextWithBackground = options.shareFullTextWithBackground ?? true;
+    this.surface = options.surface;
     this.timezone = normalizeTimezone(options.timezone);
     this.locale = normalizeLocale(options.locale);
     this.utcOffsetMinutes = options.utcOffsetMinutes ?? 0;
     this.sessionStartedAt = new Date().toISOString();
+    this.inheritedHistory = this.surface !== undefined && options.continueCall !== undefined ? this.continuedCallHistory(record.id, options.continueCall) : '';
     // 桌宠「指令操作」（surface=cua，O5 freefall 路线）：O5 要看到屏幕才能定位，方言支持视频就强制 video；
     // 方言不支持视频（capabilities.video=false）时不强行 video，照旧走 audio（cua 工具仍可用，只是 O5 看不到画面）
     const wantVideo = options.surface === 'cua' ? ctx.o5.capabilities.video === true : options.video === true;
@@ -1910,6 +2166,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
       fc: this.fcEnabled,
     });
     this.mediaMode = adapter.activeMediaMode;
+    // 请求了视频但语音模型不支持（协议能力 video=false，adapter 已按纯语音建连）：会话建立后如实提示一次
     const videoDowngraded = wantVideo && this.mediaMode !== 'video';
     if (options.surface === 'cua' && this.mediaMode !== 'video') {
       this.recordWireNote('cua_video_unavailable', { reason: ctx.o5.capabilities.video ? 'adapter_audio' : 'dialect_no_video' });
@@ -1944,12 +2201,18 @@ class CoreInteractionDuplex implements InteractionDuplex {
 
     this.cleanups.push(adapter.onUnitFramed((unit) => this.onUnitFramed(unit)));
     this.cleanups.push(adapter.onServerEvent((event) => this.onServerEvent(event)));
+    this.cleanups.push(adapter.onContextUsage(() => {
+      if (this.stopping || this.backendClosed) return;
+      this.considerSessionRotation({ type: 'response.context.usage', metrics: {}, boundary: false });
+      this.emitState();
+    }));
     // 本代连接层的 onLifecycle / onClose 由 attachTransport 挂（切换时按代换）；会话收尾时整体退订
     this.cleanups.push(() => this.transport.detach());
     // cua live 会话与视频帧泵随会话收尾（stop() 也直接调一次，幂等）
     this.cleanups.push(() => this.stopCuaLive());
 
     // 授权 / 提问弹卡：user-prompt 总线 → 本会话的 prompt.request/closed 下行帧；
+    // 要不要把问题念给用户按 interaction.voicePromptMode 与协议能力分档（voicePrompt），只念队首
     // 屏蔽后台的档位：没有后台任务就没有后台提问，整段不挂（voicePromptMode 回填 / 弹卡都是后台路径）
     const userPrompt = ctx.userPrompt;
     if (userPrompt !== undefined && !this.backendOff) {
@@ -1976,6 +2239,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
         }, { subscriber: 'interaction-bridge' }),
       );
     }
+    // 主动进度口播与前台通知器（standalone 协议专属：gpt-live / 开着工具调用的 semantic-v4；semantic-v3 永远不走——红线 §14.8）；
     // 屏蔽后台的档位（frontend-only / duplex-only）两者都不挂：评测只测前台模型本身，不让后台进度 / 规则闸 / 开场回顾混进来
     if (!this.backendOff) {
       this.attachProactiveProgress();
@@ -1984,6 +2248,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
       this.attachCalcQuestionWatch();
     }
 
+    // Fork 订阅：copy#1 小脑。音频/视频进入实时 unit；仅用户键入文字按协议走 standalone；
     // 浏览器上传会先统一转成 JPEG，作为最近视频帧保留。
     this.cleanups.push(
       ctx.forkHub.subscribe(`interaction-o5:${this.sessionId}`, (frame) => this.feedCerebellum(frame), {
@@ -2008,6 +2273,9 @@ class CoreInteractionDuplex implements InteractionDuplex {
             track: 'text',
             payload: {
               role: 'user',
+              fullText: this.shareFullTextWithBackground
+                ? event.text
+                : truncateCharacters(event.text, this.center.config.frontendTextMaxChars),
               source: 'asr',
             },
             ts: event.ts,
@@ -2106,26 +2374,152 @@ class CoreInteractionDuplex implements InteractionDuplex {
    * transport——切换时先退订再关旧 ws）、就绪闸门、按当前配置与 carryover 组装 init 并先入 outbox
    * （后端要求首帧必须是 init，必须先于任何 pushAudio）。返回 init 任务段字数（切换记录计量用）。
    */
+  /**
+   * 接着上次通话：优先问 coding agent 要接哪几通，普通桌面会话也可以回落到当前这通；
+   * 记下接续关系、关着 / 那一通不存在时不接，并把原文拼好。旁路纪律是读库失败只记一笔，照常开会话（不带原文）。
+   */
+  private continuedCallHistory(sessionId: string, request: { voiceSessionId: string; codingSessionId?: string }): string {
+    const ctx = this.center.context;
+    try {
+      const plan = this.surface === 'coding' ? ctx.codingAgent?.continueCall({
+        voiceSessionId: sessionId,
+        fromVoiceSessionId: request.voiceSessionId,
+        ...(request.codingSessionId !== undefined ? { codingSessionId: request.codingSessionId } : {}),
+      }) : undefined;
+      if (this.surface === 'coding' && plan === undefined) {
+        this.recordWireNote('call_continued', { from: request.voiceSessionId, skipped: 'disabled_or_unknown' });
+        return '';
+      }
+      if (ctx.sqlite?.db === undefined || request.voiceSessionId === sessionId) {
+        this.recordWireNote('call_continued', { from: request.voiceSessionId, skipped: 'no_db_or_same_session' });
+        return '';
+      }
+      ctx.sessionTranscript?.flushSession(request.voiceSessionId);
+      const calls = plan?.calls ?? ctx.codingAgent?.linkVoiceCall({
+        voiceSessionId: sessionId,
+        fromVoiceSessionId: request.voiceSessionId,
+        ...(request.codingSessionId !== undefined ? { codingSessionId: request.codingSessionId } : {}),
+      }) ?? [request.voiceSessionId];
+      const maxChars = plan?.maxChars ?? 12_000;
+      const history = renderCallHistory(ctx.sqlite.db, calls, { maxChars, base: this.center.promptLanguageFor(this.locale).base, timezone: this.timezone });
+      this.recordWireNote('call_continued', {
+        from: request.voiceSessionId,
+        ...(request.codingSessionId !== undefined ? { codingSessionId: request.codingSessionId } : {}),
+        chain: calls,
+        calls: history.calls,
+        lines: history.lines,
+        omitted: history.omitted,
+        chars: history.text.length,
+      });
+      return history.text;
+    } catch (error) {
+      this.recordWireNote('call_continued', { from: request.voiceSessionId, failed: error instanceof Error ? error.message : String(error) });
+      return '';
+    }
+  }
+
+  private attachTransport(
+    carryover: string,
+    memory?: { text: string; prompt: ReturnType<InteractionBridgeCenter['composeForegroundPrompt']> },
+    initialized = false,
+  ): { initChars: number; gate: BackendReadyGate } {
+    const adapter = this.center.context.o5;
     const gate = new BackendReadyGate();
     this.readyGate = gate;
     this.transport.hold(
+      adapter.ws.onLifecycle((event) => {
+        if (event.type === 'session.closed') {
+          if (this.warmup) {
+            this.deferredBackendInputs.length = 0;
+            this.backendClosed = true; this.backendUp = false; this.active = false;
+            this.cancelWarmup();
+            const error = describeBackendClosed(event.reason, event.message);
+            this.handoff?.abort(new Error(error));
+            gate.fail(new Error(error));
+            this.emitState({ error, errorKind: 'closed' });
+            return;
+          }
+          if (this.handoff) {
+            const error = new Error(describeBackendClosed(event.reason, event.message));
+            if (this.handoffAttempt) this.handoffAttempt.abort(error);
+            else {
+              this.handoffFailure = error;
+              this.handoff.abort(error);
+            }
+            return;
+          }
+          // 同一会话只报一次（服务端 closed 之后的门控超时等不再叠报）
+          if (this.backendClosed) return;
+          this.deferredBackendInputs.length = 0;
+          this.backendClosed = true;
+          this.backendUp = false;
+          this.active = false;
+          // 进行中回合无法完成：闭合为 rejected（服务端关闭会话）
+          this.center.context.turnTrace?.endTurn(this.sessionId, 'rejected');
+          // 网关 error 帧（codec 译成 closed，reason=error.code）按 code 补一句人话提示
           const error = describeBackendClosed(event.reason, event.message);
           gate.fail(new Error(error));
           this.emitState({ error, errorKind: 'closed' });
+        } else if (event.type === 'session.queue') {
           // 网关排队进度（queued / update 带位置 / 队列长度 / 预计等待，queued 另带编号）；
           // queue_done = 已分配 worker、init 随即放行 → 准备中
+          if (event.phase === 'done') this.setBackendPhase('preparing');
           else this.setBackendPhase('queued', event);
+        } else if (event.type === 'session.created') {
           // 服务端 O5 会话号（排障 / 切换记录用）
           this.rotation.serverSessionId = event.sessionId !== '' ? event.sessionId : undefined;
+          if (this.handoffReady) this.handoffReady();
           else if (!this.handoff) {
             this.setBackendPhase('ready');
             // 首个后端会话就绪：注入一次开场引子（轮换 / 接力的 created 走上面 handoffReady 分支，不到这里）
             this.maybeSendSessionOpener();
           }
+        }
+      }),
+    );
     this.transport.hold(
+      adapter.ws.onClose((code, reason) => {
+        if (this.warmup) {
+          this.deferredBackendInputs.length = 0;
+          this.backendClosed = true; this.backendUp = false; this.active = false;
+          this.cancelWarmup();
+          const error = new Error(`与语音模型的连接已断开（${code}）：${reason}`);
+          this.handoff?.abort(error); gate.fail(error);
+          this.emitState({ error: error.message, errorKind: 'closed' });
+          return;
+        }
+        if (this.handoff) {
+          const error = new Error(`切换连接关闭（${code}）：${reason}`);
+          if (this.handoffAttempt) this.handoffAttempt.abort(error);
+          else {
+            this.handoffFailure = error;
+            this.handoff.abort(error);
+          }
+          return;
+        }
         gate.fail(new Error(`与语音模型的连接已断开（code=${code}）`));
+        // 服务端已宣告关闭（closed / error 帧，已报过一次）：网关随后关连接（1000 / 1013）不再叠报
+        if (this.stopping || this.backendClosed || !this.backendUp) return;
+        this.backendUp = false;
+        this.active = false;
+        // 进行中回合无法完成：闭合为 rejected（后端断开）
+        this.center.context.turnTrace?.endTurn(this.sessionId, 'rejected');
+        // 后端 close reason 原样透出（真机路径诊断：不吞、不概括）
+        const reasonText = reason.trim() !== '' ? `：${reason.trim()}` : '';
+        const hint =
+          code === WS_CLOSE_INTERNAL_ERROR
+            ? '。提示：部署冷启动首连可能因 Token2Wav 初始化超时被 1011 断开，重连一次即可'
+            : code === WS_CLOSE_TRY_AGAIN_LATER
+              ? `。提示：${BACKEND_BUSY_HINT}`
+              : '';
+        this.emitState({ error: `与语音模型的连接已断开（code=${code}${reasonText}）${hint}`, errorKind: 'closed' });
+      }),
+    );
     // v3 init：任务段 = 任务提示词 + 运行时上下文 + 纪律 + 工具提示 + [记忆段 carryover] + 固定协议
+    const withHistory = [this.inheritedHistory, carryover].filter((text) => text !== '').join('\n\n');
     const composed = memory?.prompt ?? this.center.composeForegroundPrompt(this.runtimeContext([]), {
+      ...(withHistory !== '' ? { carryover: withHistory } : {}),
+      ...(this.memoryNamespace !== undefined ? { memoryNamespace: this.memoryNamespace } : {}),
       ...(this.duplexOptions.taskPrompt !== undefined ? { taskPrompt: this.duplexOptions.taskPrompt } : {}),
       profile: this.profile,
     });
@@ -2133,6 +2527,9 @@ class CoreInteractionDuplex implements InteractionDuplex {
     for (const name of composed.enabledTools) this.enabledToolNames.add(name);
     this.directToolNames.clear();
     for (const name of composed.directTools) this.directToolNames.add(name);
+    if (!initialized) adapter.ws.send(adapter.buildInit({ taskPrompt: composed.finalTaskPrompt, tools: composed.toolDefinitions,
+      forcedToolNames: composed.forcedTools, ...(this.surface === 'cua' ? { generateAudio: false } : {}), ...(memory !== undefined ? { memoryText: memory.text } : {}) }));
+    else gate.ready();
     return { initChars: composed.finalTaskPrompt.length, gate };
   }
 
@@ -2143,6 +2540,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     if (this.rotationHost !== undefined || this.sessionId === undefined || this.stopping) return;
     // 屏蔽后台的档位（frontend-only / duplex-only）：不挂 RotationHost——会话切换与记忆压缩都要后台模型整理 carryover
     if (this.backendOff) return;
+    // 协议不支持会话切换（gpt-live 自己管上下文窗口）：不挂 RotationHost，session-rotation 不会对本会话触发
     if (!this.center.context.o5.capabilities.rotation) return;
     const mediaModeOf = (): 'audio' | 'video' => this.mediaMode ?? 'audio';
     const host: RotationHost = {
@@ -2253,6 +2651,8 @@ class CoreInteractionDuplex implements InteractionDuplex {
     if (sessionId === undefined || !this.active || !this.backendUp || this.stopping) {
       throw new Error('会话不在可切换状态（未建立 / 已结束 / 语音模型连接不在）');
     }
+    if (this.rotation.rotating || this.handoff) throw new Error('上一次会话切换尚未完成');
+    this.cancelWarmup();
     if (options.signal?.aborted) throw new Error('切换被中止');
     const adapter = ctx.o5;
     const startedAt = Date.now();
@@ -2280,6 +2680,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
       });
       // 4. 重建连接层（关 A 的 ws）：媒体模式按目标（缺省沿用本会话；中途启用视频 = video，URL 带 ?mode=video）、
       //    工具开关沿用本会话，unit 号接着上一代（全会话单调）
+      this.unitOffset = 0;
       adapter.resetTransport({ mediaMode: toMediaMode, fc: this.fcEnabled, startUnitSeq: this.rotation.lastUnitIndex });
       this.mediaMode = adapter.activeMediaMode;
       // 换代即新连接：回合 trace 跟上这条连接的握手 traceparent（start 路径同口径；记忆延续换代在交接完成处另挂）
@@ -2370,6 +2771,10 @@ class CoreInteractionDuplex implements InteractionDuplex {
 
   /** 切换时复位本代瞬时状态（保留 assistantTurn / startedAt / lastVideoFrame / observedText / runningDelegations / routeChain；mediaMode 由 cutover 按目标重设）。 */
   private resetGenerationState(): void {
+    this.deferredBackendInputs.length = 0;
+    this.rotationRequested = false;
+    this.freshContextCheck = false;
+    this.pendingToolArgs.clear();
     this.speaking = false;
     this.pendingToolCallTick = false;
     this.markInterrupt = false;
@@ -2383,12 +2788,250 @@ class CoreInteractionDuplex implements InteractionDuplex {
     // 「回填到开口」配对计时：上一代的回填不会在新一代开口时结算
     this.pendingSpeakMarks.clear();
     this.proactive?.hush(); // 切换：主动进度顺延一个间隔（任务照跑，新一代连接稍后再报）
+  }
+
+  private considerSessionRotation(event: O5ServerEvent): void {
+    if (this.stopping || !this.backendUp || this.backendClosed) return;
+    // rotation.enabled 显式选用独立编排；默认仍由前台事件记忆负责自动切换。
+    if (!this.center.context.o5.capabilities.rotation || this.center.context.sessionRotation?.enabled || this.rotation.rotating) return;
+    const limit = this.center.config.sessionContextTokenLimit;
+    if (limit === 0) { this.rotationRequested = false; this.cancelWarmup(); return; }
+    if (this.warmup && !this.prefillEnabled()) this.cancelWarmup();
+    const reported = contextTokens((event as { metrics?: Record<string, unknown> }).metrics);
+    const usage = this.center.context.o5.contextUsage;
+    const tokens = reported ?? usage?.tokens;
+    if (this.freshContextCheck && (reported !== undefined || usage !== undefined)) {
+      this.freshContextCheck = false;
+      if ((reported ?? usage!.initialTokens) >= limit) {
+        const error = new Error('新 session 的首个上下文用量已达到切换阈值，请减少 init/记忆长度或提高阈值');
+        if (this.handoff) this.handoff.abort(error);
+        else {
+          this.backendUp = false;
+          this.backendClosed = true;
+          this.active = false;
+          this.center.context.o5.ws.close();
+          this.emitState({ error: error.message, errorKind: 'closed' });
+        }
+        return;
+      }
+    }
+    if (reported !== undefined) this.rotationRequested = reported >= limit;
+    else if (tokens !== undefined && tokens >= limit) this.rotationRequested = true;
+    if (this.handoff) return;
+    if (this.prefillEnabled()) {
+      if (this.warmup && this.warmup.signature !== this.prefillSignature()) this.cancelWarmup();
+      if (this.rotationRequested && !this.warmup && Date.now() >= this.warmupRetryAt && this.foregroundMemoryHold() === undefined) {
+        void this.startWarmup();
+      }
+      if (this.warmup?.ready && this.userSpeech.canSwitch(this.center.config.sessionSwitchSilenceMs) && !this.speaking &&
+          (event.type === 'response.unit.committed' || (event.type === 'response.context.usage' && event.boundary))) {
+        void this.promoteWarmup();
+      }
+      return;
+    }
+    // Commit is a complete model unit; never cut an open tool call or spoken turn.
+    if (this.rotationRequested && (event.type === 'response.unit.committed' ||
+        (event.type === 'response.context.usage' && event.boundary)) &&
+        this.userSpeech.canSwitch(this.center.config.sessionSwitchSilenceMs) &&
         !this.speaking && this.pendingToolArgs.size === 0 && this.pipes.openIds().length === 0 && this.routePending === 0 &&
         this.foregroundMemoryHold() === undefined) {
+      void this.rotateModelSession();
+    }
+  }
+
+  /** 预热交接走 input.standalone_event，只看协议能力（v4 且工具调用开着），不看 standalone 总开关（它只管面向用户的注入）。 */
+  private prefillEnabled(): boolean {
     return this.center.config.sessionPrefillEnabled && isBase64SemanticDialect(this.center.context.o5.dialect) &&
       this.center.context.o5.standaloneDialectSupported && this.mediaMode === 'audio' && this.fcEnabled;
+  }
+
+  private prefillSignature(): string {
+    return JSON.stringify([this.center.context.o5.config, this.center.config, this.mediaMode, this.fcEnabled, this.frontendToolsVersion, this.surface]);
+  }
+
+  private cancelWarmup(): void {
+    const warmup = this.warmup;
+    this.warmup = undefined;
+    warmup?.controller.abort(new Error('预热已取消'));
+    warmup?.prepared?.close();
+  }
+
+  private async startWarmup(): Promise<void> {
+    const ctx = this.center.context;
+    const warmup = { controller: new AbortController(), ready: false, resultWatermark: this.handoffResults.snapshotWatermark,
+      signature: this.prefillSignature() } as NonNullable<CoreInteractionDuplex['warmup']>;
+    this.warmup = warmup;
+    const timeout = setTimeout(() => warmup.controller.abort(new Error('后台预热超时')), this.center.config.sessionSwitchTimeoutMs);
+    const signal = warmup.controller.signal;
+    try {
+      if (!ctx.foregroundMemory || !ctx.sessionTranscript) throw new Error('预热需要 foreground-memory 与 session-transcript');
+      // This preparation is entirely asynchronous; A continues receiving and speaking.
+      await this.waitHandoff(ctx.recording?.flushForHandoff(this.sessionId!) ?? Promise.resolve(), signal);
+      ctx.sessionTranscript.flushSession(this.sessionId!);
+      let memoryText = '';
+      await ctx.foregroundMemory.flushForHandoff(this.sessionId!, this.memoryNamespace!, signal, (cursor) => {
+        warmup.cursor = cursor;
+        memoryText = buildSessionMemory(ctx.sqlite.db, this.sessionId!, this.memoryNamespace!, {
+          contextTokenLimit: this.center.config.sessionContextTokenLimit,
+          memoryRatio: this.center.config.sessionMemoryRatio, maxChars: this.center.config.sessionMemoryMaxChars,
+        }).text;
+      });
+      signal.throwIfAborted();
+      if (warmup.signature !== this.prefillSignature()) throw new Error('配置变化，重新预热');
+      const prompt = this.center.composeForegroundPrompt(this.runtimeContext([]), {
+        ...(this.inheritedHistory !== '' ? { carryover: this.inheritedHistory } : {}),
+        ...(this.memoryNamespace !== undefined ? { memoryNamespace: this.memoryNamespace } : {}),
+        ...(this.duplexOptions.taskPrompt !== undefined ? { taskPrompt: this.duplexOptions.taskPrompt } : {}),
+        ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
+        profile: this.profile,
+      });
+      const init = ctx.o5.buildInit({ taskPrompt: prompt.finalTaskPrompt, tools: prompt.toolDefinitions, forcedToolNames: prompt.forcedTools, memoryText, ...(this.surface === 'cua' ? { generateAudio: false } : {}) });
+      warmup.init = init;
+      warmup.prepared = ctx.o5.createPreparedSession();
+      const standbyClosed = (): void => {
+        if (this.warmup !== warmup || this.handoff) return;
+        this.cancelWarmup(); this.warmupRetryAt = Date.now() + 15000;
+        this.recordWireNote('prefill_failed', { reason: '预热连接关闭，保留旧连接' });
+      };
+      warmup.prepared.signal.addEventListener('abort', standbyClosed, { once: true });
+      warmup.prepared.hold(() => warmup.prepared?.signal.removeEventListener('abort', standbyClosed));
+      this.recordWireNote('prefill_start', { connectionId: warmup.prepared.id, cursor: warmup.cursor, memoryChars: memoryText.length });
+      await warmup.prepared.initialize(init, signal);
+      signal.throwIfAborted();
+      warmup.ready = true;
+      this.recordWireNote('prefill_ready', { connectionId: warmup.prepared.id });
+      this.emitState();
+      // If A is already idle, do not require another model event to discover the boundary.
+      if (!this.speaking && ctx.o5.inputsIdle && this.userSpeech.canSwitch(this.center.config.sessionSwitchSilenceMs)) void this.promoteWarmup();
+    } catch (error) {
+      if (this.warmup === warmup) {
+        this.cancelWarmup();
+        this.warmupRetryAt = Date.now() + 15000;
+        this.recordWireNote('prefill_failed', { reason: describeFetchError(error) });
+      }
+    } finally { clearTimeout(timeout); }
+  }
+
+  private waitHandoff<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const abort = (): void => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+      if (signal.aborted) abort();
+    });
+  }
+
+  private async promoteWarmup(): Promise<void> {
+    const warmup = this.warmup;
+    if (this.handoff || !warmup?.ready || !warmup.prepared || !warmup.cursor || this.stopping) return;
+    if (this.speaking || !this.userSpeech.canSwitch(this.center.config.sessionSwitchSilenceMs)) return;
+    const ctx = this.center.context;
+    const controller = new AbortController();
+    this.handoff = controller; this.handoffMayDefer = true;
+    const signal = AbortSignal.any([controller.signal, warmup.controller.signal]);
+    const timer = setTimeout(() => controller.abort(new Error('增量交接超时')), this.center.config.sessionSwitchTimeoutMs);
+    const started = Date.now();
     this.clearSpeakNudge(); this.proactive?.hush(); this.emitState();
+    try {
+      await this.waitHandoff(new Promise<void>((resolve) => setImmediate(resolve)), signal);
+      if (ctx.o5.framer.hasBufferedAudio) ctx.o5.pushAudio({ forceCommit: true });
+      // Do not wait for tools or background routing. Only drain finite accepted audio units.
+      while (!ctx.o5.inputsIdle) await retryDelay(10, undefined, { signal });
+      if (this.speaking) throw HANDOFF_DEFERRED_FOR_SPEECH;
+      await this.waitHandoff(ctx.recording?.flushForHandoff(this.sessionId!) ?? Promise.resolve(), signal);
+      signal.throwIfAborted();
+      if (this.speaking || !this.userSpeech.canSwitch(this.center.config.sessionSwitchSilenceMs)) throw HANDOFF_DEFERRED_FOR_SPEECH;
+      ctx.sessionTranscript.flushSession(this.sessionId!);
+      const limit = this.center.config.sessionPrefillDeltaMaxChars;
+      const delta = renderHandoffDelta(ctx.sqlite.db, this.sessionId!, warmup.cursor, limit);
+      const carried = this.handoffResults.carry(warmup.resultWatermark);
+      const tasks = this.pipes.openIds().map((id) => {
+        const taskId = [...this.runningDelegations].find(([, value]) => value.toolCallId === id)?.[0];
+        return { callId: id, name: this.pipes.get(id)?.name, status: 'running', taskId,
+          request: taskId ? ctx.brain.observe(taskId)?.request : undefined };
+      });
+      const text = [delta, '已启动任务，不要重复执行：' + JSON.stringify(tasks),
+        '已发生的工具结果：' + JSON.stringify(carried.map((item) => ({ id: item.id, text: item.text })))].join('\n');
+      if (text.length > limit) throw new Error('预热增量超限，重新构建快照');
+      if (warmup.signature !== this.prefillSignature()) throw new Error('配置变化，重新预热');
+      this.handoffMayDefer = false;
+      // Rebuild B on uncertain consumption; never replay delta into an already modified KV.
+      // Keep the input gate closed throughout retries, under the same 10-minute deadline.
+      let attempt = 0;
+      while (true) {
+        signal.throwIfAborted();
+        try {
+          if (attempt > 0) {
+            warmup.prepared = ctx.o5.createPreparedSession();
+            await warmup.prepared.initialize(warmup.init!, signal);
+          }
+          await warmup.prepared.prefill(text, signal);
+          break;
+        } catch (error) {
+          warmup.prepared.close();
+          signal.throwIfAborted();
+          if (warmup.signature !== this.prefillSignature()) throw new Error('配置变化，重新预热');
+          this.recordWireNote('prefill_attempt_failed', { attempt: ++attempt, reason: describeFetchError(error) });
+          await retryDelay(Math.min(5000, 250 * 2 ** Math.min(attempt - 1, 5)), undefined, { signal });
+        }
+      }
+      signal.throwIfAborted();
+      if (warmup.signature !== this.prefillSignature()) throw new Error('配置变化，重新预热');
+      await this.waitHandoff(warmup.prepared.estimator?.settle() ?? Promise.resolve(), signal);
+      signal.throwIfAborted();
+      if (warmup.signature !== this.prefillSignature()) throw new Error('配置变化，重新预热');
+      const preparedUsage = warmup.prepared.estimator?.usage;
+      if (preparedUsage && preparedUsage.tokens >= this.center.config.sessionContextTokenLimit) {
+        throw new Error('预热上下文已达到切换阈值，请减少记忆/增量或提高阈值');
+      }
+      this.transport.detach();
+      this.unitOffset = this.lastLogicalUnit - warmup.prepared.units;
+      const retired = ctx.o5.adoptPreparedSession(warmup.prepared);
+      ctx.o5.setSession(this.sessionId, this.rotation.advance());
+      this.rotation.serverSessionId = warmup.prepared.serverSessionId;
+      this.attachTransport('', undefined, true);
+      for (const result of carried) this.handoffResults.consumeEvent(result.id);
+      this.handoffResults.prune(this.handoffResults.watermark);
+      this.pendingToolArgs.clear();
+      this.warmup = undefined; this.handoff = undefined; this.handoffMayDefer = false;
+      this.rotationRequested = false; this.freshContextCheck = true;
+      this.backendPhase = 'ready'; this.backendUp = true;
+      retired.close();
+      this.flushHandoffResults();
+      this.flushDeferredBackendInputs();
+      this.recordWireNote('prefill_promoted', { generation: this.modelGeneration, deltaChars: text.length, pauseMs: Date.now() - started });
+      this.emitState();
+    } catch (error) {
+      const reason = signal.aborted ? signal.reason : error;
+      if (reason !== HANDOFF_DEFERRED_FOR_SPEECH) {
+        this.cancelWarmup(); this.warmupRetryAt = Date.now() + 15000;
+        this.recordWireNote('prefill_retry', { reason: describeFetchError(reason) });
+      }
+      if (controller.signal.aborted && reason !== HANDOFF_DEFERRED_FOR_SPEECH && !this.stopping && !this.backendClosed) {
+        this.backendClosed = true; this.backendUp = false; this.active = false;
+        ctx.o5.ws.close();
+        this.emitState({ error: `增量交接失败：${describeFetchError(reason)}`, errorKind: 'closed' });
+      }
+      // Until promotion A retains ownership. Resume it and route queued completions there.
+      if (!this.stopping) {
+        this.handoff = undefined;
+        this.handoffMayDefer = false;
+        this.flushHandoffResults();
+        this.flushDeferredBackendInputs();
+        this.emitState();
+      }
+    } finally { clearTimeout(timer); this.handoff = undefined; this.handoffMayDefer = false; }
+  }
+
+  private flushHandoffResults(): void {
     if (this.handoff || this.stopping || !this.backendUp || this.backendClosed || !isBase64SemanticDialect(this.center.context.o5.dialect) ||
+        !this.center.context.o5.standaloneDialectSupported || this.delayingBackendInputs) return;
+    for (const result of this.handoffResults.pending(this.modelGeneration)) {
+      this.center.context.o5.ws.send({ type: 'input.standalone', text: result.text, origin: 'notice', event_id: result.id });
+      result.sentGeneration = this.modelGeneration;
+    }
+  }
+
   /**
    * 自动切换的前提：前台记忆可用。切换要先把剩余原文压缩进记忆——记忆停用 / 未配置时切换直接失败、整场会话报错结束；
    * 后台压缩正在失败重试（任务模型连不上、Key 失效）时切换会暂停输入、一直重试到切换超时（默认 10 分钟）再报错。
@@ -2406,14 +3049,165 @@ class CoreInteractionDuplex implements InteractionDuplex {
     return reason;
   }
 
+  private async rotateModelSession(): Promise<void> {
+    if (this.handoff || this.rotation.rotating) return;
+    if (!this.userSpeech.canSwitch(this.center.config.sessionSwitchSilenceMs)) return;
+    const ctx = this.center.context;
+    const adapter = ctx.o5;
+    const sessionId = this.sessionId!;
+    const controller = new AbortController();
+    this.handoff = controller;
+    this.handoffMayDefer = true;
+    this.handoffFailure = undefined;
+    this.rotationRequested = false;
+    this.backendPhase = 'preparing';
+    this.queueProgress = {};
+    this.clearSpeakNudge();
     this.proactive?.hush();
+    this.emitState();
+    const timer = setTimeout(() => controller.abort(new Error('会话切换超时（等待旧输入、转写、剩余文本压缩或新 session.created）')), this.center.config.sessionSwitchTimeoutMs);
+    const check = (): void => { controller.signal.throwIfAborted(); };
+    const wait = <T>(promise: Promise<T>, signal = controller.signal): Promise<T> => new Promise((resolve, reject) => {
+      const aborted = (): void => reject(signal.reason);
+      signal.addEventListener('abort', aborted, { once: true });
+      promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted));
+      if (signal.aborted) aborted();
+    });
+    const drain = async (tools = true): Promise<void> => {
+      do {
+        await wait(new Promise<void>((resolve) => setTimeout(resolve, 10)));
+        check();
+      } while (!adapter.inputsIdle || (tools && (this.pendingToolArgs.size > 0 || this.pipes.openIds().length > 0 || this.routePending > 0)));
+    };
+    let transport = adapter.ws;
+    let offRetiredClose: (() => void) | undefined;
+    let lastInitError: unknown;
+    try {
+      // Fork 中已接收的消息先到旧连接；余下不足一秒的音频也交给旧模型。
+      await wait(new Promise<void>((resolve) => setImmediate(resolve)));
+      check();
+      if (adapter.framer.hasBufferedAudio) adapter.pushAudio({ forceCommit: true,
+        ...(this.lastVideoFrame ? { videoFrames: [this.lastVideoFrame] } : {}) });
+      await drain();
+      // Drain can produce another partial spoken turn; record what actually arrived and clear playback.
+      if (this.speaking) this.onModelYield();
+      await wait(ctx.recording?.flushForHandoff(sessionId) ?? Promise.resolve());
+      check();
+      if (!ctx.sessionTranscript) throw new Error('会话切换需要启用 session-transcript');
+      ctx.sessionTranscript.flushSession(sessionId);
+      if (!ctx.foregroundMemory) throw new Error('会话切换需要启用 foreground-memory');
+      this.recordWireNote('session_rotation_memory', { phase: 'start' });
+      const through = await wait(ctx.foregroundMemory.flushForHandoff(sessionId, this.memoryNamespace!, controller.signal));
+      check();
+      this.recordWireNote('session_rotation_memory', { phase: 'complete', through });
+      const memory = buildSessionMemory(ctx.sqlite.db, sessionId, this.memoryNamespace!, {
+        contextTokenLimit: this.center.config.sessionContextTokenLimit,
+        memoryRatio: this.center.config.sessionMemoryRatio,
+        maxChars: this.center.config.sessionMemoryMaxChars,
+      });
+      const memoryText = memory.text;
       // 新一代连接沿用本会话的档位与会话级任务提示词（评测档位 / eval-bridge 下发的 system_prompt 不因切换退回 full）
       const composed = this.center.composeForegroundPrompt(this.runtimeContext([]), {
+        ...(this.inheritedHistory !== '' ? { carryover: this.inheritedHistory } : {}),
+        ...(this.memoryNamespace !== undefined ? { memoryNamespace: this.memoryNamespace } : {}),
         ...(this.duplexOptions.taskPrompt !== undefined ? { taskPrompt: this.duplexOptions.taskPrompt } : {}),
+        ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
         profile: this.profile,
       });
+      this.handoffMayDefer = false;
+      this.transport.detach();
+      this.backendUp = false;
+      this.unitOffset = this.lastLogicalUnit;
+      const released = transport.isConnected ? new Promise<void>((resolve) => {
+        offRetiredClose = transport.onClose(() => resolve());
+      }) : Promise.resolve();
+      transport.close();
+      await wait(released);
+      check();
+      // Input stays paused across attempts; each attempt only sends the same frozen init.
+      for (let attemptNumber = 1; ; attemptNumber++) {
+        check();
+        adapter.resetTransport({ mediaMode: this.mediaMode, fc: this.fcEnabled, rotation: true });
+        transport = adapter.ws;
+        adapter.setSession(sessionId, this.rotation.advance());
+        this.rotationRequested = false;
+        this.freshContextCheck = false;
+        this.speaking = false;
+        this.suppressResidual = false;
+        this.forceListenPending = false;
+        this.pendingToolCallTick = false;
+        this.enabledToolNames.clear();
+        for (const name of composed.enabledTools) this.enabledToolNames.add(name);
+        const attempt = new AbortController();
+        this.handoffAttempt = attempt;
+        const cancelled = (): void => attempt.abort(controller.signal.reason);
+        controller.signal.addEventListener('abort', cancelled, { once: true });
+        const attemptTimer = setTimeout(() => attempt.abort(new Error('等待新连接或 session.created 超时')), 60000);
+        let initialized = false;
+        try {
+          const ready = new Promise<void>((resolve) => { this.handoffReady = resolve; });
+          this.attachTransport('', { text: memoryText, prompt: composed });
+          this.recordWireNote('session_rotation', { generation: this.modelGeneration, attempt: attemptNumber, memoryChars: memoryText.length,
+            memoryTokenBudget: memory.tokenBudget, memoryEstimatedTokens: memory.estimatedTokens,
+            memoryTokenCounting: memory.tokenCounting, selectedEvents: memory.selectedEvents, omittedEvents: memory.omittedEvents });
+          const connectingTransport = transport;
+          const connecting = this.center.connectBackend(adapter).then(() => {
+            if (attempt.signal.aborted) connectingTransport.close();
+          });
+          await wait(connecting, attempt.signal);
+          await wait(ready, attempt.signal);
+          attempt.signal.throwIfAborted();
+          check();
+          initialized = true;
+        } catch (error) {
+          lastInitError = error;
+          attempt.abort(error);
+          this.transport.detach();
+          transport.close();
           // init 组装失败（参考音频读不出来等）是配置问题，重试也一样：立即终止换代（不退避重试到切换超时、不再加代次号）
           if (error instanceof InitAudioError) throw error;
+          check();
+        } finally {
+          clearTimeout(attemptTimer);
+          controller.signal.removeEventListener('abort', cancelled);
+          this.handoffAttempt = undefined;
+          this.handoffReady = undefined;
+        }
+        if (initialized) break;
+        const retryMs = Math.min(10000, 2000 * 2 ** Math.min(attemptNumber - 1, 3));
+        this.backendPhase = 'preparing';
+        this.queueProgress = {};
+        this.recordWireNote('session_rotation_retry', { generation: this.modelGeneration, attempt: attemptNumber,
+          retryMs, reason: describeFetchError(lastInitError) });
+        this.emitState();
+        await retryDelay(retryMs, undefined, { signal: controller.signal });
+      }
+      this.handoffReady = undefined;
+      this.backendUp = true;
+      this.freshContextCheck = true;
+      this.backendPhase = 'ready';
+      ctx.turnTrace?.attachSession(sessionId, adapter.wsTraceparent);
+      this.handoff = undefined;
+      this.emitState();
+    } catch (error) {
+      if (error === HANDOFF_DEFERRED_FOR_SPEECH && !this.stopping && this.handoffFailure === undefined) {
+        // Resume the old session without waiting for an outstanding ASR request. Its eventual
+        // transcript still lands in this logical session and will be captured at the next boundary.
+        this.handoff = undefined;
+        this.handoffMayDefer = false;
+        this.rotationRequested = true;
+        this.backendPhase = 'ready';
+        this.flushDeferredBackendInputs();
+        this.emitState();
+        return;
+      }
+      this.transport.detach();
+      transport.close();
+      if (!this.stopping) {
+        this.handoff = undefined;
+        this.backendUp = false;
+        this.backendClosed = true;
+        this.active = false;
         if (error instanceof InitAudioError) {
           // 配置问题（新一代 init 组装不出来）：原因原文 + 出错的配置键，前端据此深链到字段
           this.emitState({ error: initAudioSwitchFailure(error), errorKind: 'unconfigured', ...(error.field !== undefined ? { errorField: error.field } : {}) });
@@ -2422,6 +3216,18 @@ class CoreInteractionDuplex implements InteractionDuplex {
           const lastAttempt = lastInitError ? `；最近初始化错误：${describeFetchError(lastInitError)}` : '';
           this.emitState({ error: `会话切换失败：${describeFetchError(reason)}${lastAttempt}。请结束后重新开始会话。`, errorKind: 'closed' });
         }
+      }
+    } finally {
+      clearTimeout(timer);
+      offRetiredClose?.();
+      this.handoffMayDefer = false;
+      this.handoffFailure = undefined;
+      this.handoffAttempt = undefined;
+      this.handoffReady = undefined;
+      this.handoff = undefined;
+      this.flushDeferredBackendInputs();
+    }
+  }
   // ── 上行：Fork copy#1 → 小脑 ──
 
   /** G2 感知旁路：上行媒体帧副本喂 perception.feedAudio/feedFrame（缺席/异常静默跳过）。 */
@@ -2444,11 +3250,16 @@ class CoreInteractionDuplex implements InteractionDuplex {
   private feedCerebellum(frame: ForkFrame): void {
     if (!this.backendUp) return; // 后端不可用：安静丢弃（错误已经 session.state 报过）
     if (frame.track === 'text') {
+      const payload = frame.payload as { role?: unknown; fullText?: unknown; text?: unknown; source?: unknown };
       if (
         payload.role === 'user' &&
         payload.source === 'typed' &&
+        typeof payload.fullText === 'string' &&
         this.textChannel
       ) {
+        this.center.context.o5.sendStandalone(
+          truncateCharacters(payload.fullText, this.center.config.frontendTextMaxChars),
+        );
       }
       return;
     }
@@ -2526,7 +3337,11 @@ class CoreInteractionDuplex implements InteractionDuplex {
     this.observedFrames.push({ track: frame.track, ts: frame.ts });
     if (this.observedFrames.length > 300) this.observedFrames.splice(0, 100);
     if (frame.track !== 'text') return;
+    const payload = frame.payload as { role?: unknown; fullText?: unknown; text?: unknown; source?: unknown };
+    if ((payload.role !== 'user' && payload.role !== 'assistant') || typeof payload.fullText !== 'string') return;
+    const text = payload.fullText.trim();
     const source = typeof payload.source === 'string' ? payload.source : 'unknown';
+    const frontendText = source === 'typed' ? truncateCharacters(text, this.center.config.frontendTextMaxChars).trim() : text;
     if (text === '') return;
     const previous = this.observedText[this.observedText.length - 1];
     if (payload.role === 'assistant' && previous?.role === 'assistant' && previous.source === source && frame.ts - previous.ts < 3_000) {
@@ -2537,6 +3352,116 @@ class CoreInteractionDuplex implements InteractionDuplex {
       this.observedText.push({ role: payload.role, text, frontendText, source, ts: frame.ts });
     }
     if (this.observedText.length > 80) this.observedText.splice(0, this.observedText.length - 60);
+    if (payload.role === 'user' && (source === 'asr' || source === 'typed')) {
+      this.deliverPendingUtterance(text, frame.ts, source);
+    }
+  }
+
+  /**
+   * 委派原话（O5 转述的 message 可能丢了「让 codex」「在 xx 项目里」这类点名）：把还没被上一次委派用掉的最近用户话交给 brain，
+   * 外部执行器（coding 前台）据此补认 agent / 工作区。一句都没有（ASR 还没出字）就标「等转写」，UTTERANCE_WAIT_MS 内到达的第一条归它。
+   * 旁路纪律：失败不影响委派本身。
+   */
+  private attachUtterance(taskId: string, startedAt: number): void {
+    try {
+      const brain = this.center.context.brain;
+      this.settlePendingUtterance();
+      this.lateUtteranceTask = undefined;
+      const since = Math.max(this.utteranceCursor, startedAt - UTTERANCE_LOOKBACK_MS);
+      const fresh = this.observedText.filter((frame) => frame.role === 'user' && frame.ts > since);
+      let cursor = since;
+      let waitingForAsr = false;
+      if (fresh.length > 0) {
+        // ReAct 任务也要看到已经定稿但晚于 delegate_task 的原话；初始 request/context
+        // 已含同一句时 Brain 会在轮边界去重，coding 外部执行器则继续从 utterance() 读取。
+        for (const frame of fresh) {
+          if (frame.source === 'asr') {
+            const outcome = brain.injectUtterance(taskId, frame.text);
+            if (!outcome.sent) {
+              waitingForAsr = true;
+              continue;
+            }
+          }
+          brain.setUtterance(taskId, frame.text);
+          cursor = frame.ts;
+        }
+        this.taskUtteranceCursors.set(taskId, cursor);
+        this.utteranceCursor = Math.max(this.utteranceCursor, cursor);
+        if (waitingForAsr) this.lateUtteranceTask = taskId;
+        return;
+      }
+      this.taskUtteranceCursors.set(taskId, cursor);
+      this.lateUtteranceTask = taskId;
+      brain.expectUtterance(taskId);
+      const timer = setTimeout(() => this.settlePendingUtterance(), UTTERANCE_WAIT_MS);
+      timer.unref?.();
+      this.pendingUtterance = { taskId, until: Date.now() + UTTERANCE_WAIT_MS, timer };
+    } catch {
+      // 旁路纪律
+    }
+  }
+
+  private deliverPendingUtterance(text: string, ts: number, source: 'asr' | 'typed'): void {
+    const pending = this.pendingUtterance;
+    // 键入只补当前短等待中的原话；过了窗口，只有 ASR 定稿允许追到后台任务。
+    if (source === 'typed' && (!pending || Date.now() > pending.until)) return;
+    const taskId = pending?.taskId ?? this.lateUtteranceTask;
+    if (taskId === undefined) return;
+    try {
+      const task = this.center.context.brain.observe(taskId);
+      const active = task !== undefined &&
+        (task.status === 'pending' || task.status === 'running' || task.status === 'waiting_tool' || task.status === 'paused');
+      if (!active) {
+        this.taskUtteranceCursors.delete(taskId);
+        if (this.lateUtteranceTask === taskId) this.lateUtteranceTask = undefined;
+        return;
+      }
+      const cursor = this.taskUtteranceCursors.get(taskId) ?? 0;
+      if (ts <= cursor) return;
+      if (source === 'typed' || this.center.context.brain.injectUtterance(taskId, text).sent) {
+        if (pending) {
+          clearTimeout(pending.timer);
+          this.pendingUtterance = undefined;
+        }
+        this.center.context.brain.setUtterance(taskId, text);
+        this.taskUtteranceCursors.set(taskId, ts);
+        this.utteranceCursor = Math.max(this.utteranceCursor, ts);
+        if (this.lateUtteranceTask === taskId) this.lateUtteranceTask = undefined;
+      }
+    } catch {
+      // 旁路纪律
+    }
+  }
+
+  private settlePendingUtterance(): void {
+    const pending = this.pendingUtterance;
+    if (pending === undefined) return;
+    this.pendingUtterance = undefined;
+    clearTimeout(pending.timer);
+    try {
+      this.center.context.brain.settleUtterance(pending.taskId);
+    } catch {
+      // 旁路纪律
+    }
+  }
+
+  /** 追加旧任务前，把该任务游标之后尚未注入的 ASR 原话补进 ReAct / utterance。 */
+  private injectUnassignedAsr(taskId: string): void {
+    try {
+      const task = this.center.context.brain.observe(taskId);
+      if (task === undefined || (task.status !== 'pending' && task.status !== 'running' && task.status !== 'waiting_tool' && task.status !== 'paused')) return;
+      let cursor = this.taskUtteranceCursors.get(taskId) ?? task.createdAt - UTTERANCE_LOOKBACK_MS;
+      for (const frame of this.observedText) {
+        if (frame.role !== 'user' || frame.source !== 'asr' || frame.ts <= cursor) continue;
+        const outcome = this.center.context.brain.injectUtterance(taskId, frame.text);
+        if (!outcome.sent) continue;
+        this.center.context.brain.setUtterance(taskId, frame.text);
+        cursor = frame.ts;
+      }
+      this.taskUtteranceCursors.set(taskId, cursor);
+    } catch {
+      // 旁路：追加本身仍按 mailbox 语义继续
+    }
   }
 
   /** 被动缓存转成后台上下文；剔除与本次 delegate message 完全相同的尾部用户句，避免重复。 */
@@ -2573,6 +3498,11 @@ class CoreInteractionDuplex implements InteractionDuplex {
     return { request: effectiveRequest, ...(result.length > 0 ? { context: result } : {}) };
   }
 
+  /** 授权卡可口头批准（D4）：只对 coding 前台发起的会话开。 */
+  private get voiceApprovals(): boolean {
+    return this.surface === 'coding';
+  }
+
   private runtimeContext(enabledTools: string[]): SessionRuntimeContext {
     return {
       sessionId: this.sessionId ?? '',
@@ -2582,6 +3512,8 @@ class CoreInteractionDuplex implements InteractionDuplex {
       sessionStartedAt: this.sessionStartedAt,
       currentTimeIso: new Date().toISOString(),
       enabledTools,
+      ...(this.surface === 'coding' || this.surface === 'cua' ? { surface: this.surface } : {}),
+      ...(this.mediaMode !== undefined ? { mediaMode: this.mediaMode } : {}),
     };
   }
 
@@ -2647,6 +3579,8 @@ class CoreInteractionDuplex implements InteractionDuplex {
     this.pendingToolCallTick = false;
     const interrupted = this.markInterrupt;
     this.markInterrupt = false;
+    const unitIndex = this.unitOffset + unitIndexOf(unit.input_id);
+    this.lastLogicalUnit = unitIndex;
     const now = Date.now();
     this.rotation.noteUnit(unitIndex);
     // 锁相参考：凑满本 unit 的上行块 + 切完后的余量 → 浏览器在凑满下一个 unit 的那一块之前抓帧（只在由上行块切出时带）
@@ -2729,7 +3663,17 @@ class CoreInteractionDuplex implements InteractionDuplex {
   // ── 下行：o5 语义事件 → 浏览器帧 ──
 
   private onServerEvent(event: O5ServerEvent): void {
+    if (this.stopping || this.backendClosed) return;
+    if (this.handoff && !this.backendUp) return;
+    if (event.type === 'response.unit.started') {
+      for (const result of event.tool_events) {
+        if (result.type === 'tool_result') this.handoffResults.consumeCall(this.internalToolCallId(result.tool_call_id));
+      }
+      for (const result of event.standalone_events ?? []) this.handoffResults.consumeEvent(result.event_id);
+      if (!this.warmup) this.handoffResults.prune(this.handoffResults.watermark);
+    }
     // 模型已经在出事件 = 会话已建立（兜底没发 session.created 的部署，免得一直显示「准备中」）
+    if (!this.handoff && this.backendPhase !== 'ready') this.setBackendPhase('ready');
     // 冷启动追帧中：每条 ACK（adapter 已先放行下一拍）后看积压追平没有，追平立即对外报就绪
     if (event.type === 'response.unit.committed' && this.catchUp !== undefined) this.noteCatchUpAck();
     switch (event.type) {
@@ -2756,6 +3700,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
           if (this.sessionId !== undefined) {
             this.center.context.forkHub.publish({
               track: 'text',
+              payload: { role: 'assistant', fullText: event.text, source: 'o5' },
               ts: Date.now(),
             });
           }
@@ -2789,11 +3734,16 @@ class CoreInteractionDuplex implements InteractionDuplex {
       case 'response.spoken.end':
         // 打断残留期：被打断回合以 listen / turn_eos 收束后，下一段口播才是新回合
         if (this.suppressResidual) {
+          if (event.reason === 'listen' || event.reason === 'turn_eos') {
+            this.suppressResidual = false;
+            this.flushDeferredBackendInputs();
+          }
           break;
         }
         // 只有 turn_eos 结束回合（slot_eos 仅 unit 内 slice 收束，speak 延续）
         if (event.reason === 'turn_eos') {
           this.speaking = false;
+          this.flushDeferredBackendInputs();
           // 端到端回合闭合：completed（模型正常开口并收束）
           this.center.context.turnTrace?.endTurn(this.sessionId, 'completed');
           this.notifier?.kick(); // 模型说完：排队的后台通知可发
@@ -2816,10 +3766,16 @@ class CoreInteractionDuplex implements InteractionDuplex {
           }
         }
         break;
+      case 'response.tool_call.begin':
+      case 'response.tool_call.delta':
+        this.pendingToolArgs.add(event.tool_call_id);
+        break;
       case 'response.tool_call.done':
+        this.pendingToolArgs.delete(event.tool_call_id);
         this.handleToolCall(this.internalToolCallId(event.tool_call_id), event.name, event.args_raw);
         break;
       case 'response.tool_call.aborted':
+        this.pendingToolArgs.delete(event.tool_call_id);
         this.handleToolCallAborted({ ...event, tool_call_id: this.internalToolCallId(event.tool_call_id) });
         break;
       // 模型思考流转发（与 transcript.delta 同信封；持久化按 type 落库，回放界面负责渲染）
@@ -2829,6 +3785,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
           type: 'transcript.think',
           phase: event.type === 'response.think.begin' ? 'begin' : 'end',
           text: '',
+          ...(event.unit_index !== undefined ? { unitIndex: this.unitOffset + event.unit_index } : {}),
         });
         break;
       case 'response.think.delta':
@@ -2836,11 +3793,13 @@ class CoreInteractionDuplex implements InteractionDuplex {
           type: 'transcript.think',
           phase: 'delta',
           text: event.delta,
+          ...(event.unit_index !== undefined ? { unitIndex: this.unitOffset + event.unit_index } : {}),
         });
         break;
       default:
         break; // begin/delta/committed：committed 已在 adapter 内消化
     }
+    this.considerSessionRotation(event);
   }
 
   /**
@@ -2992,11 +3951,42 @@ class CoreInteractionDuplex implements InteractionDuplex {
   /** 模型被插话后让位：speaking 复位、回合记 interrupted、浏览器清掉已缓冲的口播（同用户打断的下行语义）。 */
   private onModelYield(): void {
     this.speaking = false;
+    this.flushDeferredBackendInputs();
     this.center.context.turnTrace?.endTurn(this.sessionId, 'interrupted');
     this.markInterrupt = true; // 下一拍 unit.tick 打标
     this.recordWireNote('turn_yield', { turn: this.assistantTurn });
     // 录音侧的口播段由 spoken.end 分支随后收束（listen 也走那里），这里不重复收
     this.emitState({ interrupted: true, interruptedTurn: this.assistantTurn });
+  }
+
+  /** after_spoken 模式下，口播未结束时不把后台内容送进 O5。 */
+  private get delayingBackendInputs(): boolean {
+    return this.center.config.backendInjectionTiming === 'after_spoken' && (this.speaking || this.suppressResidual);
+  }
+
+  private queueBackendStandalone(text: string, origin?: StandaloneOrigin, shouldSend?: () => boolean): boolean {
+    if (!this.delayingBackendInputs) return false;
+    this.deferredBackendInputs.push({ kind: 'standalone', generation: this.modelGeneration, text, origin, shouldSend });
+    this.recordWireNote('backend_injection_queued', { kind: 'standalone', origin, chars: Array.from(text).length });
+    return true;
+  }
+
+  private flushDeferredBackendInputs(): void {
+    if (this.delayingBackendInputs || this.stopping || !this.backendUp || this.backendClosed || this.handoff) return;
+    for (const input of this.deferredBackendInputs.splice(0)) {
+      if (input.generation !== this.modelGeneration) continue;
+      try {
+        if (input.kind === 'standalone') {
+          if (input.shouldSend !== undefined && !input.shouldSend()) continue;
+          this.center.context.o5.sendStandalone(input.text, input.origin);
+        } else {
+          this.backfill(input.toolCallId, input.result, input.startedAt, input.status, input.metric, input.closeKind, input.onDelivered);
+        }
+      } catch {
+        this.recordWireNote('backend_injection_dropped', { kind: input.kind, toolCallId: input.kind === 'tool_result' ? input.toolCallId : undefined });
+      }
+    }
+    this.flushHandoffResults();
   }
 
   /** 打断残留丢弃记账（wire 台账对账用：被打断回合还冒出了多少口播）。 */
@@ -3028,10 +4018,83 @@ class CoreInteractionDuplex implements InteractionDuplex {
    *   delegate_task 调用从任务摘除——**不自动取消任务**（用户可能仍要结果）；该任务已无开放管道时结果只进界面，
    *   并下发 delegation.update 说明「前台已不再等待此结果」（interaction.cancelOnAbort 打开时改为停止任务）。
    */
+  /** get_current_time 的结果（直调与写坏格式后的补救共用）。 */
+  private currentTimeResult(now = new Date()): { iso: string; local: string; timezone: string; utc_offset: string } {
+    return {
+      iso: now.toISOString(),
+      local: new Intl.DateTimeFormat(this.locale, { timeZone: this.timezone, dateStyle: 'full', timeStyle: 'long' }).format(now),
+      timezone: this.timezone,
+      utc_offset: formatUtcOffset(this.utcOffsetMinutes),
+    };
+  }
+
+  /**
+   * 模型写坏了无参数工具的调用格式（2026-12-07 真机：`<function name="get_current_time"></param></function>`，
+   * 多一个没有开头的 </param>，语音模型服务端 XML 反序列化失败、调用被作废）——无参数工具的参数本来就没有内容，照样执行，
+   * 结果经 standalone 通知补给模型（**绝不**往被作废的 tool_call_id 回填：服务端不一定还认这个 id，无主回填会被掐会话，§14.8）。
+   * 只在 coding 前台会话、只对 get_current_time、且该工具在本会话工具面里时做；通道不可用返回 undefined（照常记作废）。
+   * 返回补给模型的那句话。
+   */
+  private recoverMalformedToolCall(event: ResponseToolCallAbortedEvent): string | undefined {
+    if (this.surface !== 'coding' || event.stage !== 'args' || event.name !== 'get_current_time') return undefined;
+    if (!this.enabledToolNames.has('get_current_time') || !/O5ToolDeserializeError|invalid_tool_arguments/.test(event.reason)) return undefined;
+    const now = new Date();
+    const en = /^en\b/i.test(this.locale);
+    const local = new Intl.DateTimeFormat(en ? 'en-US' : 'zh-CN', {
+      timeZone: this.timezone,
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      weekday: 'long',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(now);
+    const text = en
+      ? `It is now ${local} (${this.timezone}). The time lookup just failed; this is the current time — tell the user.`
+      : `现在是 ${local}（${this.timezone}）。刚才查时间的调用没成功，这是查到的时间，直接告诉用户。`;
+    const accepted = this.notifier?.notify(text, 'notice', { dedupeKey: `tool-recover:${event.tool_call_id}`, maxChars: 160 }) ?? false;
+    this.recordWireNote('foreground_tool_recovered', { toolCallId: event.tool_call_id, name: event.name, accepted });
+    return accepted ? text : undefined;
+  }
+
+  /** coding 前台：前台工具调用（不含 delegate_task）的开始 / 收尾下发给界面（对话记录里出一行）。 */
+  private emitForegroundTool(
+    toolCallId: string,
+    name: string,
+    status: ForegroundToolStatus,
+    detail: { args?: string; result?: string; reason?: string } = {},
+  ): void {
+    if (this.surface !== 'coding' || name === 'delegate_task' || name === '') return;
+    const clip = (text: string | undefined): string | undefined => {
+      const trimmed = text?.replace(/\s+/g, ' ').trim();
+      if (trimmed === undefined || trimmed === '' || trimmed === '{}') return undefined;
+      return trimmed.length > 200 ? `${trimmed.slice(0, 199)}…` : trimmed;
+    };
+    const args = clip(detail.args);
+    const result = clip(detail.result);
+    const reason = clip(detail.reason);
+    this.emit({
+      type: 'foreground.tool',
+      toolCallId,
+      name,
+      status,
+      ...(args !== undefined ? { args } : {}),
+      ...(result !== undefined ? { result } : {}),
+      ...(reason !== undefined ? { reason } : {}),
+      ts: Date.now(),
+    });
+  }
+
   private handleToolCallAborted(event: ResponseToolCallAbortedEvent): void {
     const toolCallId = event.tool_call_id;
     const outcome = this.pipes.abort(toolCallId, event.name ?? '');
     if (outcome.previous === 'closed') return; // 结果已回填后才到的放弃：无事可做
+    const recovered = this.recoverMalformedToolCall(event);
+    this.emitForegroundTool(toolCallId, event.name ?? '', recovered !== undefined ? 'recovered' : 'aborted', {
+      ...(recovered !== undefined ? { result: recovered } : {}),
+      reason: event.reason,
+    });
     if (outcome.previous === 'unknown') {
       this.insertToolLog(toolCallId, event.name ?? '', '', event.reason === 'aborted' ? 'aborted' : 'invalid');
       this.updateToolLog(toolCallId, event.reason === 'aborted' ? 'aborted' : 'invalid', event.reason, 0, 'aborted');
@@ -3208,6 +4271,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     ctx.turnTrace?.markToolCall(this.sessionId, name, startedAt);
     this.pendingToolCallTick = true;
     this.insertToolLog(toolCallId, name, argsRaw, 'running');
+    this.emitForegroundTool(toolCallId, name, 'running', { args: argsRaw });
     // 评测 / 运行档位总闸：屏蔽后台的档位里，不在本回路工具面的调用（含幻觉出来的 delegate_task、未开放的标准工具、
     // 未注册的名字）一律回填 backend_disabled 并记 foreground_tool_rejected；full 模式保持原行为（下面按工具名各自处置）
     if (this.backendOff && !this.enabledToolNames.has(name)) {
@@ -3232,7 +4296,10 @@ class CoreInteractionDuplex implements InteractionDuplex {
     // 交给 ctx.cua 的 live 会话定位与执行，结果 JSON 原样回填
     if (this.surface === 'cua' && ctx.cua !== undefined && (CUA_LIVE_TOOL_NAMES as readonly string[]).includes(name)) {
       void this.handleCuaLiveTool(toolCallId, name, argsRaw, startedAt);
+      return;
+    }
     if (name === 'delegate_task') {
+      const { message, taskId, after, query, agent } = parseDelegateArgs(argsRaw);
       // 查询形态：不带 message、只带 task_id/after（用户追问进度）——只读，不建任务；回一句可口播的进度话
       if (query === true) {
         this.answerProgressQuery(toolCallId, name, startedAt, taskId, after);
@@ -3263,6 +4330,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
         startedAt,
         request: delegated.request,
         ...(delegated.context !== undefined ? { context: delegated.context } : {}),
+        ...(agent !== undefined ? { agent } : {}),
       });
     } else if (name === 'delegation_control') {
       // 历史工具：已并入 delegate_task（查询形态），老 checkpoint 残留调用给指路回填
@@ -3305,6 +4373,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
           runtime: this.runtimeContext([]),
           signal: this.pipes.signalFor(toolCallId),
     } else if (name === 'get_current_time') {
+      this.backfill(toolCallId, JSON.stringify(this.currentTimeResult()), startedAt, 'done', { name, refId: toolCallId });
     } else if (name === 'get_client_location') {
       this.requestClientLocation()
         .then((result) => {
@@ -3355,6 +4424,8 @@ class CoreInteractionDuplex implements InteractionDuplex {
       void this.handleTakePhoto(toolCallId, name, argsRaw, startedAt);
     } else if (isReadingCompanionForegroundTool(name)) {
       void this.handleReadingCompanionTool(toolCallId, name, argsRaw, startedAt);
+    } else if (name === 'retrieve_memory') {
+      void this.handleMemoryRetrieve(toolCallId, argsRaw, startedAt);
     } else if (name === 'map_search') {
       void this.handleMapSearch(toolCallId, name, argsRaw, startedAt);
     } else if (name === 'show_card') {
@@ -3649,8 +4720,10 @@ class CoreInteractionDuplex implements InteractionDuplex {
       return;
     }
     let photo: PhotoInfo;
+    const jpeg = Buffer.from(result.jpeg, 'base64');
     try {
       photo = album.save({
+        jpeg,
         width: result.width,
         height: result.height,
         ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
@@ -3662,6 +4735,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
       return;
     }
     this.emit({ type: 'photo.taken', photo, ts: Date.now() });
+    this.rememberPhoto(photo, jpeg);
     if (this.pipes.get(toolCallId)?.closedAs === 'aborted') return;
     this.backfill(
       toolCallId,
@@ -3669,11 +4743,37 @@ class CoreInteractionDuplex implements InteractionDuplex {
         status: 'taken',
         width: photo.width,
         height: photo.height,
+        // coding 前台：照片随下一次 delegate_task 交给 coding agent（coding-agent 委派时按本会话没交出去的照片附上）
+        note:
+          this.surface === 'coding' && this.center.context.codingAgent?.photoToolEnabled() === true
+            ? '照片已经拍好，会随你下一次 delegate_task 一起交给 coding agent。'
+            : '照片已经拍好并保存，用户在对话里和「成果」页都能看到。用一句话告诉用户拍好了，不用描述照片细节。',
       }),
       startedAt,
       'done',
       { name, refId: toolCallId },
     );
+  }
+
+  /**
+   * 照片进入记忆（旁路，不阻塞回填）：任务模型看图描述 → 转写行（source=vision，meta.photoId）→
+   * 前台定时压缩成带照片引用的事件，前台 retrieve_memory 与后台 search_memory 都能检索到。
+   * 描述失败也落一行「内容未识别」，事件仍能关联到这张照片。
+   */
+  private rememberPhoto(photo: PhotoInfo, jpeg: Buffer): void {
+    const ctx = this.center.context;
+    const sessionId = this.sessionId;
+    const memory = ctx.foregroundMemory;
+    const transcript = ctx.sessionTranscript;
+    if (sessionId === undefined || memory?.photoCaptionEnabled !== true || transcript === undefined) return;
+    const takenAt = Date.now();
+    void memory.describePhoto(jpeg).then((result) => {
+      transcript.appendVision(sessionId, {
+        ts: takenAt,
+        text: 'text' in result ? `【照片】${result.text}` : '【照片】用户拍了一张照片（内容未识别）',
+        meta: { photoId: photo.id, ...('error' in result ? { captionError: result.error } : {}) },
+      });
+    });
   }
 
   private async handleMapSearch(toolCallId: string, name: string, argsRaw: string, startedAt: number): Promise<void> {
@@ -3823,11 +4923,35 @@ class CoreInteractionDuplex implements InteractionDuplex {
 
   /** 本会话待回答提问的队首（屏幕上同一时刻只展示一张；口头回答只绑它）。队首是授权卡时没有可口头回答的提问。 */
   private headQuestion(): RouterPrompt | undefined {
+    const queue = this.center.context.userPrompt?.list(this.sessionId) ?? [];
+    const head = queue[0];
+    if (head === undefined) return undefined;
+    if (head.kind === 'authorize') {
+      // 授权卡的口头批准只在 coding 前台的会话里开；原界面授权只认点选
+      if (!this.voiceApprovals) return undefined;
+      // 低中风险、且只有这一张授权卡：当作是非问句交给路由（「可以 / 不行」判成 answer，routeAnswer 再按口头批准规则提交）
+      if (!voiceApprovable(head, queue)) return undefined;
+      const owner = this.promptOwnerTask(head.taskId);
+      if (owner !== head.taskId) this.subtaskPrompts.add(head.id);
+      const spoken = this.spokenPrompt(head);
+      const asked = approvalQuestion(spoken.kind === 'authorize' ? spoken.action : head.action);
+      return { id: head.id, taskId: owner, question: asked.question, options: asked.options };
+    }
     // 子任务（run_subtask）名下的提问（子任务里 run_agent 的子智能体转来的）：归到父任务名下——路由视图只列顶层任务，
     // 口头回答据此判成 answer、提交给这张子任务卡；卡片上的「【子 Agent …】」来源标签不进判定文本
     const owner = this.promptOwnerTask(head.taskId);
     if (owner !== head.taskId) this.subtaskPrompts.add(head.id);
     return { id: head.id, taskId: owner, question: spokenPromptText(head.question), options: head.options.map((option) => option.label) };
+  }
+
+  /**
+   * 转给 O5 的卡片：coding 前台会话里，子智能体授权卡的 action（「执行 run_agent:claude:Bash：command=…」）换成人话
+   * （「Claude Code 想运行命令：…」），O5 不必再从内部名里猜；其它会话 / 其它卡片原样。
+   */
+  private spokenPrompt(prompt: UserPrompt): UserPrompt {
+    if (this.surface !== 'coding' || prompt.kind !== 'authorize') return prompt;
+    const action = this.center.context.codingAgent?.spokenApprovalAction(prompt.toolName, prompt.action, this.center.promptLanguageFor(this.locale).base);
+    return action !== undefined ? { ...prompt, action } : prompt;
   }
 
   /** 提问卡归属的顶层任务：子任务名下的卡归到父任务（子任务对前台隔离，前台只认顶层任务）。 */
@@ -3900,6 +5024,12 @@ class CoreInteractionDuplex implements InteractionDuplex {
    * 追加 / 回答不另开任务接着做，由这里一次闭合、如实说已停（用户停了之后才说的话照常新建）。
    */
   private routeAppend(job: DelegationJob, taskId: string): RouteOutcome {
+    // coding 前台：点名了另一个 agent 就是另一件事，不并进别的 agent 正在做的任务（不论规则还是模型判的）
+    const mismatch = this.codingAgentMismatch(taskId, job);
+    if (mismatch !== undefined) {
+      const created = this.startWithinCap(job, taskId);
+      return { ...created, note: created.note ?? `点名的是 ${mismatch.named}，那件事是 ${mismatch.running} 在做，另开新任务` };
+    }
     if (this.appendToTask(taskId, job)) return { taskId, effect: { action: 'append' } };
     const stopped = this.stoppedAfterCall(job, taskId);
     if (stopped !== undefined) {
@@ -3932,7 +5062,24 @@ class CoreInteractionDuplex implements InteractionDuplex {
     const ctx = this.center.context;
     const gate = ctx.userPrompt;
     // 提问还开着：口头回答截到作答上限照样提交——超长只是过不了校验，不是「提问已关闭」（不能因此改投 mailbox）
+    const queue = gate?.list(this.sessionId) ?? [];
+    const pending = queue.find((prompt) => prompt.id === promptId);
+    const open = pending !== undefined;
     const freeText = clipUtf16(job.request, USER_PROMPT_FREE_TEXT_MAX_CHARS);
+    // 授权卡的口头批准：只认低中风险、单卡、明确的短答；拿不准就不替用户做决定，按追加交给任务
+    let response: { freeText?: string; decision?: 'once' | 'deny'; source: 'voice' } = { freeText, source: 'voice' };
+    if (pending?.kind === 'authorize') {
+      // 判定看用户自己在卡片出现后说的话（ASR 定稿），不只看 O5 的转述
+      const userSaid = this.observedText.filter((frame) => frame.role === 'user' && frame.ts >= pending.createdAt).map((frame) => frame.text);
+      const decision = this.voiceApprovals && voiceApprovable(pending, queue) ? spokenApprovalDecision(userSaid, job.request) : undefined;
+      if (decision === undefined) {
+        const appended = this.routeAppend(job, taskId);
+        return { ...appended, note: `授权卡不接受这句口头回答，按追加处理${appended.note !== undefined ? `；${appended.note}` : ''}` };
+      }
+      response = { decision, source: 'voice' };
+      this.recordWireNote('prompt_voice_decision', { promptId, decision, risk: pending.risk });
+    }
+    if (open && gate!.respond(promptId, response)) {
       const attached = ctx.brain.attachPipe(taskId, job.toolCallId, job.request);
       if (attached.sent) {
         this.emit({
@@ -4023,6 +5170,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
   /** query：立即用一句可口播的进度话闭合这次调用（原管道留给结论）。 */
   private routeQuery(job: DelegationJob, taskId: string): RouteOutcome {
     const status = this.center.context.brain.observe(taskId)?.status;
+    const line = this.throttledProgress(taskId, this.namedProgress(taskId, this.progressLineFor(taskId)), status !== undefined && isProgressing(status));
     const spoken = this.fitSpoken(line);
     this.backfill(job.toolCallId, spoken, job.startedAt, 'done', { name: job.name, refId: taskId });
     this.noteProgressHeard([taskId]);
@@ -4134,6 +5282,9 @@ class CoreInteractionDuplex implements InteractionDuplex {
    * 没答案则【忽略】闭合）。sendPipe 拒收（活任务已进收尾/预算尽）返回 false，调用方新建——绝不悬空。
    */
   private appendToTask(taskId: string, job: DelegationJob): boolean {
+    // 兜底（并行已满并进最新任务 / 路由器关着的旧路径也走这里）：点名的 agent 和这件事的不同就不收
+    if (this.codingAgentMismatch(taskId, job) !== undefined) return false;
+    this.injectUnassignedAsr(taskId);
     const piped = this.center.context.brain.sendPipe(taskId, job.toolCallId, job.request);
     if (!piped.sent) return false;
     this.emit({
@@ -4144,6 +5295,12 @@ class CoreInteractionDuplex implements InteractionDuplex {
       ts: Date.now(),
     });
     return true;
+  }
+
+  /** coding 前台会话：这句话点名的 agent 和 taskId 那件事用的不同（见 CodingAgentCenter.agentMismatch）；其它会话 undefined。 */
+  private codingAgentMismatch(taskId: string, job: DelegationJob): { named: string; running: string } | undefined {
+    if (this.surface !== 'coding') return undefined;
+    return this.center.context.codingAgent?.agentMismatch(taskId, job.request, job.agent);
   }
 
   /** 新建一个后台任务并订阅它的收尾（同 tool_call_id 重传由 brain 去重返回已有任务）。 */
@@ -4160,6 +5317,8 @@ class CoreInteractionDuplex implements InteractionDuplex {
       job.context,
       this.memoryNamespace,
       this.runtimeContext([]),
+      undefined,
+      job.agent !== undefined ? { agent: job.agent } : undefined,
     );
     if (this.runningDelegations.has(task.id)) return task;
     // 重传到达时任务已终态（原回填可能丢失）：直接以终态结论收口，不再订阅
@@ -4171,6 +5330,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
       });
       return task;
     }
+    this.attachUtterance(task.id, job.startedAt);
     this.trackDelegation(task, job.toolCallId, job.startedAt, job.name, job.request);
     return task;
   }
@@ -4195,6 +5355,8 @@ class CoreInteractionDuplex implements InteractionDuplex {
     const settle = (): void => {
       for (const unsubscribe of cleanup.splice(0)) unsubscribe();
       if (!this.runningDelegations.delete(task.id)) return;
+      this.taskUtteranceCursors.delete(task.id);
+      if (this.lateUtteranceTask === task.id) this.lateUtteranceTask = undefined;
       // 会话已结束、选了「让后台做完」：留下的任务都已终态或暂停时补做推迟的会话级清理
       if (this.keepingBackground) this.releaseKeptScopeIfIdle();
     };
@@ -4230,16 +5392,30 @@ class CoreInteractionDuplex implements InteractionDuplex {
         const atomic = new Set([...routedIds, ...pipes.map((pipe) => pipe.toolCallId), toolCallId]).size > 1;
         // 真推给了 O5 的回填才记时延与「回填到开口」配对（会话已结束 / 已切换到新一代连接时上面只补记了工具日志）
         let delivered = false;
+        const noteDelivered = (): void => {
+          if (delivered || this.stopping) return;
+          delivered = true;
+          ctx.metrics?.record({
+            kind: METRIC_KIND.DELEGATION_BACKFILL,
+            refId: task.id,
+            ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
+            value: Date.now() - backfillStart,
+          });
+          this.pendingSpeakMarks.set(task.id, Date.now());
+        };
         for (const reply of replies) {
           // 路由文本也要带块提示与后台现状——否则前台模型手里只有半句结论、不知道有卡片可展示 / 并入的要求结束了没有。
           const text = reply.text === '' ? spoken : `${toSpokenText(reply.text)}\n${tail}`.trimEnd();
           const logResult = reply.text === '' ? original : `${reply.text}\n${tail}`.trimEnd();
+          this.backfill(reply.toolCallId, text, startedAt, 'done', { name, refId: task.id, atomic, logResult }, undefined, noteDelivered);
         }
         for (const pipe of pipes) {
           if (!routedIds.has(pipe.toolCallId)) {
+            this.backfill(pipe.toolCallId, PIPE_IGNORE_ACK, startedAt, 'done', { name, refId: task.id, atomic }, undefined, noteDelivered);
           }
         }
         if (!routedIds.has(toolCallId) && !pipes.some((pipe) => pipe.toolCallId === toolCallId)) {
+          this.backfill(toolCallId, spoken, startedAt, 'done', { name, refId: task.id, atomic, logResult: original }, undefined, noteDelivered);
         }
         // 会话已结束（让后台做完）/ 调用属于上一代连接：上面只补记了工具日志，没有回填、也不会开口——不记这两项时延
         this.emit({
@@ -4406,6 +5582,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     const taskIds = tasks.map((task) => task.id);
     if (tasks.length === 1) {
       const only = tasks[0]!;
+      return { key: only.id, line: this.namedProgress(only.id, this.progressLineFor(only.id, options)), progressing: isProgressing(only.status), taskIds };
     }
     return {
       key: 'session',
@@ -4452,8 +5629,23 @@ class CoreInteractionDuplex implements InteractionDuplex {
     return speakTaskProgress(this.speechTaskOf(task), Date.now(), { locale, ...options });
   }
 
+  /**
+   * coding 前台：本会话还有别的任务在办时，单件的进度句前点明是哪个 agent 的哪件（「Codex 那件（「…」）：还在办…」）——
+   * 几件同时在跑、主题又差不多时 O5 分不清（2026-12-08 用户：「进度查询也一起点明是哪件」）。其它会话原样。
+   */
+  private namedProgress(taskId: string, line: string): string {
+    if (this.surface !== 'coding') return line;
+    const ctx = this.center.context;
+    if (!ctx.brain.activeTasks(this.sessionId ?? '').some((task) => task.id !== taskId)) return line;
+    const name = ctx.codingAgent?.taskName(taskId, this.progressLocale() === 'en' ? 'en' : 'zh-CN');
+    if (name === undefined) return line;
+    return this.progressLocale() === 'en' ? `${name}: ${line}` : `${name}：${line}`;
+  }
+
   private speechTaskOf(task: DelegateTask): ProgressSpeechTask {
     const ctx = this.center.context;
+    // coding 前台：合并句里每项带上是哪个 agent 在做（两件主题一样时也分得清）
+    const owner = this.surface === 'coding' ? ctx.codingAgent?.agentLabelOfTask(task.id) : undefined;
     // 父任务派出的子任务在等用户授权时，父任务这句进度同样说「在等你确认」（子任务自己不出声）
     const owners = new Set([task.id, ...ctx.brain.subtasksOf(task.id).map((child) => child.id)]);
     const queue = ctx.userPrompt?.list(this.sessionId) ?? [];
@@ -4466,6 +5658,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     const activity = isProgressing(task.status) ? progressActivityOf(ctx.brain.messages(task.id, 0) ?? [], progress, this.progressLocale()) : undefined;
     return {
       request: task.request,
+      ...(owner !== undefined ? { owner } : {}),
       status: task.status,
       createdAt: task.createdAt,
       ...(progress !== undefined ? { progress } : {}),
@@ -4509,6 +5702,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
   /**
    * 后台提问要不要念给用户：
    * - off：只弹卡；
+   * - auto（默认）：协议支持 standalone → 文本通道念（授权卡也提醒去屏幕上点）；否则该任务有 ≥2 条未闭合的
    *   前台调用时，用较早的一条回填一句可口播的澄清句（最新一条留给最终结论）；只有一条 → 只弹卡（口头回答照样可用）；
    * - backfill（实验档）：只要有未闭合调用就用最早一条回填（单管道时最终结论改由用户回答那次调用承接）。
    * 只念队首；授权卡不经管道回填（授权只认点选）。回填走 replyToPipe → FRONT_REPLY 订阅，恰好闭合一次。
@@ -4518,6 +5712,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     if (this.voicedPrompts.has(prompt.id)) return;
     if (ctx.userPrompt?.list(this.sessionId)[0]?.id !== prompt.id) return;
     const mode = this.center.config.voicePromptMode;
+    if (mode === 'off' || !this.backendUp || this.handoff) return;
     this.voicedPrompts.add(prompt.id);
     // 同任务同工具刚念过授权提醒（60 秒内）：卡片照弹，不再让 O5 重复念同一句（内测反馈：连续点允许时 O5 刷了一屏同样的提醒）
     if (prompt.kind === 'authorize') {
@@ -4532,6 +5727,13 @@ class CoreInteractionDuplex implements InteractionDuplex {
       if (this.recentAuthVoices.size > 128) this.recentAuthVoices.delete(this.recentAuthVoices.keys().next().value as string);
     }
     if (mode === 'auto' && ctx.o5.textChannelSupported) {
+      const queue = ctx.userPrompt?.list(this.sessionId) ?? [];
+      const text = standalonePromptText(this.spokenPrompt(prompt), this.voiceApprovals ? voiceApprovable(prompt, queue) : undefined);
+      const stillCurrent = (): boolean =>
+        this.center.config.voicePromptMode === 'auto' &&
+        ctx.o5.textChannelSupported &&
+        ctx.userPrompt?.list(this.sessionId)[0]?.id === prompt.id;
+      if (!this.queueBackendStandalone(text, 'prompt', stillCurrent)) ctx.o5.sendStandalone(text, 'prompt');
       this.recordWireNote('prompt_voice', { promptId: prompt.id, via: 'standalone' });
       this.recordStandaloneMetric('prompt', { promptId: prompt.id });
       this.noteProgressHeard([this.promptOwnerTask(prompt.taskId)]);
@@ -4566,6 +5768,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
       deliver: (taskId, line) => {
         if (!ctx.o5.textChannelSupported) return false;
         const text = proactiveStandaloneText(line.text, this.progressLocale());
+        if (!this.queueBackendStandalone(text, 'progress')) ctx.o5.sendStandalone(text, 'progress');
         this.lastFrontInformedAt = Date.now();
         this.recordStandaloneMetric('progress', { taskId, chars: Array.from(text).length });
         // gpt-live 把 origin=progress 译成 thinking.append：只进上下文、不念（留痕如实说）
@@ -4647,6 +5850,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
   // ── 后台无管道通知（前台通知器；docs/后台主动性设计说明.md §3「无管道通知」） ──
 
   /**
+   * 挂前台通知器与四条通知源（会话开始时按配置决定）。全部受 o5-adapter.standaloneEnabled 总开关 × 协议能力控制
    * （notifier.enabled = adapter.textChannelSupported）：开关关着或 v3 / realtime-plain 部署下通知器把每条都丢弃、
    * 一个 wire 帧都不发——与开关出现之前的行为完全一致。各源另有 interaction.noticeOn* 细开关（默认开）。
    * 红线：这些都是 standalone 通知，不是 tool_result——绝不走 backfill、绝不捏造 tool_call_id（§14.8）。
@@ -4656,6 +5860,9 @@ class CoreInteractionDuplex implements InteractionDuplex {
     const ctx = this.center.context;
     const sessionId = this.sessionId;
     const notifier = new FrontendNotifier({
+      send: (text, origin) => {
+        if (!this.queueBackendStandalone(text, origin)) ctx.o5.sendStandalone(text, origin);
+      },
       enabled: () => ctx.o5.textChannelSupported,
       canSpeak: () => this.canSpeakStandalone(),
       lastUserVoiceAt: () => this.lastUserVoiceAt,
@@ -4664,6 +5871,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
         this.recordStandaloneMetric(origin, { ...(dedupeKey !== undefined ? { dedupeKey } : {}), chars: Array.from(text).length });
       },
       onDropped: (text, origin, reason) => {
+        if (reason === 'disabled') return; // 开关关着 / 协议不支持是常态（v3 用户），不刷台账
         this.recordWireNote('standalone_notice_dropped', { origin, reason, chars: Array.from(text).length });
       },
     });
@@ -4709,8 +5917,20 @@ class CoreInteractionDuplex implements InteractionDuplex {
   }
 
   // ── 桌宠「指令操作」（surface=cua，O5 freefall 路线）：O5 实时听 + 看屏幕，直接调 act / find / check / say / draw；ctx.cua 只做定位与执行 ──
+
   /** 开口检测（与 userSpeech 同一个能量门）：开口那一刻预取屏幕快照、节流预热辅助进程。 */
+  private observeCuaSpeech(voiced: boolean): void {
+    if (voiced) {
+      if (!this.cuaUserSpeaking) {
+        this.cuaUserSpeaking = true;
         this.center.context.cua?.onSpeechStart(this.locale);
+        this.emit({ type: 'cua.event', kind: 'speech_start', route: 'o5', ts: Date.now() });
+      }
+      return;
+    }
+    if (this.cuaUserSpeaking && this.userSpeech.canSwitch(CUA_SPEECH_END_SILENCE_MS)) this.cuaUserSpeaking = false;
+  }
+
   /** 启动（或取回已启动的）O5 live 会话：O5 的 act / find / check / say / draw 落在这里，事件原样透传给浏览器。 */
   private startCuaLive(): CuaLiveSession | undefined {
     if (this.cuaLiveSession !== undefined) return this.cuaLiveSession;
@@ -4736,6 +5956,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     if (this.cuaVideoTimer !== undefined) {
       clearInterval(this.cuaVideoTimer);
       this.cuaVideoTimer = undefined;
+    }
     this.cuaVideoInflight = false;
     const session = this.cuaLiveSession;
     this.cuaLiveSession = undefined;
@@ -4743,11 +5964,15 @@ class CoreInteractionDuplex implements InteractionDuplex {
       session?.close();
     } catch {
       // 收尾失败不影响其余清理
+    }
     this.cuaLiveAbort?.abort();
     this.cuaLiveAbort = undefined;
+  }
+
   /** 视频帧泵（仅本会话 mediaMode=video 时）：每秒取一帧屏幕作为 O5 的 video 输入（立刻先取一帧）。 */
   private startCuaVideoPump(): void {
     if (this.cuaVideoTimer !== undefined || this.mediaMode !== 'video') return;
+    const tick = (): void => {
       if (this.stopping || this.cuaVideoInflight) return;
       const cua = this.center.context.cua;
       if (cua === undefined) return;
@@ -4764,6 +5989,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
         .finally(() => {
           this.cuaVideoInflight = false;
         });
+    };
     tick();
     this.cuaVideoTimer = setInterval(tick, CUA_VIDEO_FRAME_INTERVAL_MS);
     this.cuaVideoTimer.unref?.();
@@ -4798,9 +6024,12 @@ class CoreInteractionDuplex implements InteractionDuplex {
       const message = error instanceof Error ? error.message : String(error);
       this.backfill(toolCallId, JSON.stringify({ ok: false, error: message }), startedAt, 'failed', { name, refId: toolCallId });
     }
+  }
+
   /**
    * 会话开场引子（sessionOpenerEnabled）：首个后端会话建立就绪后注入一次，让语音模型主动说一句开场白。
    * 每会话只处理一次（openerFired），轮换 / 预热交接产生的 session.created 走 handoffReady 分支、根本不进这里；
+   * 真发走前台通知器同一条 standalone 发送路径，origin=typed——由协议 codec 包成「当作用户在跟你说话，立刻口头回应」
    * （v4 实测唯一稳定让模型开口的约定），不自己再包一层。通道不支持（开关关 / v3 / realtime-plain）时只记一行 wire note。
    */
   private maybeSendSessionOpener(): void {
@@ -4810,7 +6039,13 @@ class CoreInteractionDuplex implements InteractionDuplex {
     }
     // 桌宠「指令操作」（surface=cua，O5 freefall 路线）：不说开场白，启动 O5 live 会话（O5 直接调 act / find / check / say / draw），
     // 并拉起辅助进程 / 预热定位模型 / 启动视频帧泵
+    if (this.surface === 'cua' && this.center.context.cua !== undefined) {
+      this.openerFired = true;
+      this.recordWireNote('session_opener_skipped', { reason: 'cua_surface' });
       this.startCuaLive();
+      this.emit({ type: 'cua.event', kind: 'ready', route: 'o5', ts: Date.now() });
+      return;
+    }
     if (this.handoff !== undefined || this.rotation.rotating) {
       // 防御：轮换 / 接力期的 created 不该走到这里（走 handoffReady）；真到了也不当作首次开场
       this.recordWireNote('session_opener_skipped', { reason: 'rotation' });
@@ -4822,11 +6057,17 @@ class CoreInteractionDuplex implements InteractionDuplex {
       return;
     }
     const ctx = this.center.context;
+    // coding 前台会话另有自己的开关（coding-agent.sessionOpenerEnabled，默认关）；原管理界面会话不看它
+    if (this.surface === 'coding' && ctx.codingAgent !== undefined && !ctx.codingAgent.sessionOpenerAllowed()) {
+      this.recordWireNote('session_opener_skipped', { reason: 'coding_surface_disabled' });
+      return;
+    }
     if (this.notifier === undefined || !ctx.o5.textChannelSupported) {
       this.recordWireNote('session_opener_skipped', { reason: 'channel_unsupported' });
       return;
     }
     if (!isBase64SemanticDialect(ctx.o5.dialect)) {
+      // 开场引子是 O5 语音模型特性（缓解「停在 listen 不回复」）；gpt-live 等非 O5 协议虽支持 standalone 也不注入
       this.recordWireNote('session_opener_skipped', { reason: 'dialect_excluded' });
       return;
     }
@@ -5045,6 +6286,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
 
   /** 动态工具前台投影热更新：同步本地会话闸门，并作为 input event 推给当前 O5 session。 */
   private updateCurrentSessionTool(event: FrontendToolProjectionEvent): void {
+    this.frontendToolsVersion++;
     if (
       this.sessionId === undefined ||
       this.stopping ||
@@ -5062,6 +6304,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
   /**
    * 交互卡片点选：浏览器 WS `card.event` 上行 → 本桥 → brain。
    * 完全绕过 O5 worker（semantic-v3 真机不支持 input.standalone，发进会杀会话）。点选的回应是后台处理后
+   * 下发的 `card.update`（新卡片）——这里不回填任何 MiniCPM-o 5.5 tool_result，只把事件交给 brain。
    */
   private delegateCardEvent(message: CardEventMessage): void {
     const ctx = this.center.context;
@@ -5228,6 +6471,28 @@ class CoreInteractionDuplex implements InteractionDuplex {
     this.backfill(toolCallId, JSON.stringify(result), startedAt, 'done', { name, refId: toolCallId });
   }
 
+  private async handleMemoryRetrieve(toolCallId: string, argsRaw: string, startedAt: number): Promise<void> {
+    const metric = { name: 'retrieve_memory', refId: toolCallId };
+    let args: unknown;
+    try { args = JSON.parse(argsRaw); } catch { args = null; }
+    const parsed = retrieveMemoryArgsSchema.safeParse(args);
+    if (!parsed.success) {
+      this.backfill(toolCallId, '[参数错误] retrieve_memory 只接受非空 query（最多 1000 字符）。', startedAt, 'failed', metric);
+      return;
+    }
+    const memory = this.center.context.foregroundMemory;
+    if (!memory?.enabled || !this.memoryNamespace) {
+      this.backfill(toolCallId, '[已停用] 前台记忆服务不可用。', startedAt, 'failed', metric);
+      return;
+    }
+    try {
+      const result = await memory.retrieve(parsed.data.query, this.memoryNamespace, this.pipes.signalFor(toolCallId));
+      this.backfill(toolCallId, JSON.stringify(result), startedAt, 'done', metric);
+    } catch {
+      this.backfill(toolCallId, '[工具失败] 记忆检索暂时不可用。', startedAt, 'failed', metric);
+    }
+  }
+
   /** 回填一次前台调用。返回结论是否真推给了 O5（只补日志 / 被台账拒收 / 连接不在 / 上一代的调用都返回 false）。 */
   private backfill(
     toolCallId: string,
@@ -5236,7 +6501,31 @@ class CoreInteractionDuplex implements InteractionDuplex {
     status: ToolLogStatus,
     metric: { name: string; refId: string; rawResult?: boolean; logResult?: string; atomic?: boolean },
     closeKind?: PipeCloseKind,
+    onDelivered?: () => void,
   ): boolean {
+    if (
+      this.delayingBackendInputs &&
+      this.backendUp &&
+      !this.backendClosed &&
+      !this.stopping &&
+      this.pipes.isOpen(toolCallId) &&
+      generationOfToolCallId(toolCallId) === this.modelGeneration &&
+      !this.deferredBackendInputs.some((input) => input.kind === 'tool_result' && input.toolCallId === toolCallId)
+    ) {
+      this.deferredBackendInputs.push({
+        kind: 'tool_result',
+        generation: this.modelGeneration,
+        toolCallId,
+        result,
+        startedAt,
+        status,
+        metric,
+        closeKind,
+        onDelivered,
+      });
+      this.recordWireNote('backend_injection_queued', { kind: 'tool_result', toolCallId });
+      return true;
+    }
     // 管道台账认领：每个前台调用恰好闭合一次。已闭合 / 已被模型放弃 / 会话已结束 / 从未下发的 id 一律丢弃
     const kind: PipeCloseKind =
       closeKind ?? (result === PIPE_IGNORE_ACK ? 'ignore' : result === TASK_CANCELLED_BACKFILL_NOTICE ? 'cancel_notice' : 'result');
@@ -5262,6 +6551,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     // 委派结论包口播指令；【忽略】ACK / 「后台任务已取消。」（契约字面量，小脑按原文识别）/
     // 非委派工具的 JSON 回填一律原样；进度查询形态（delegate_task 只带 task_id）以 rawResult
     // 标记——结构化 JSON 不包口播指令，否则模型会把 JSON 念出来；日志/审计仍存原文。
+    // 前台模型会自动转述回填的协议（gpt-live commentary）不包口播指令——包了反而会把「请转述…」念出来
     const wraps =
       metric.name === 'delegate_task' &&
       !this.center.context.o5.capabilities.narratesBackfill &&
@@ -5274,6 +6564,9 @@ class CoreInteractionDuplex implements InteractionDuplex {
     // 原子回填（多管道）：包上口播指令后仍 ≤2048B——超出就截断正文并注明省略（适配器不会再拆 delta）
     const wire = wrap(metric.atomic === true ? fitAtomic(result, wrap) : result);
     const tracked = isBase64SemanticDialect(this.center.context.o5.dialect)
+      ? this.handoffResults.add(toolCallId, JSON.stringify({ taskId: metric.refId, callId: toolCallId, tool: metric.name,
+        request: metric.refId ? this.center.context.brain.observe(metric.refId)?.request : undefined,
+        status, result: wire })) : undefined;
     // 送达方式落库（tool_call_log.close_kind）：真推给了 O5 才记台账的闭合方式（result / ignore / cancel_notice），
     // 语音模型连接不在 / 推送失败记 undelivered——训练数据导出只给真送达的调用落回填段
     let delivered = false;
@@ -5282,6 +6575,10 @@ class CoreInteractionDuplex implements InteractionDuplex {
       const generation = generationOfToolCallId(toolCallId);
       // 只有预热交接（warmup 在）才排队给 B；单轮切换 drain 期间 A 仍在线，照常回填给 A（drain 本就在等这些结果）
       if (tracked && ((this.handoff && this.warmup) || generation !== this.rotation.generation)) {
+        this.flushHandoffResults();
+        delivered = tracked.sentGeneration === this.modelGeneration;
+        deliveredAs = delivered ? 'rotated' : 'undelivered';
+      } else if (generation !== this.rotation.generation) {
         // 第二道保险（第一道是切换时的台账闭合 rotated）：上一代连接上的调用绝不回填给新连接——新连接没下发过这个 id，
         // 无主 tool_result 会让 O5 当场断会话（architecture §14.8）。只落日志
         this.recordWireNote('backfill_stale_generation', { toolCallId, name: metric.name, generation, current: this.rotation.generation });
@@ -5290,6 +6587,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
         try {
           // 回填前还原成 O5 下发的原始 tool_call_id（内部 id 的代次后缀只在 bridge / brain / 台账里）
           this.center.context.o5.pushToolResult(toWireToolCallId(toolCallId), wire);
+          if (tracked) tracked.sentGeneration = this.modelGeneration;
           delivered = true;
           deliveredAs = kind;
           if (kind !== 'ignore') this.lastFrontInformedAt = Date.now();
@@ -5300,6 +6598,9 @@ class CoreInteractionDuplex implements InteractionDuplex {
       }
     }
     this.updateToolLog(toolCallId, status, metric.logResult ?? result, Date.now() - startedAt, deliveredAs);
+    this.emitForegroundTool(toolCallId, metric.name, status === 'done' ? 'done' : status === 'cancelled' ? 'aborted' : 'failed', {
+      result: metric.logResult ?? result,
+    });
     // 回合 trace 补桩：tool_call 检出→回填完成全程（delegate_task 时 refId=委派 id，
     // 与 metrics 订阅关联进来的 delegation_* 逐段 span 同一回合内可对照）
     this.center.context.turnTrace?.addSpan(this.sessionId, `tool:${metric.name}`, startedAt, Date.now() - startedAt, {
@@ -5320,6 +6621,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     } catch {
       // 同上
     }
+    if (delivered) onDelivered?.();
     return delivered;
   }
 
@@ -5359,6 +6661,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     const { speakNudgeTimeoutMs, speakNudgeMaxAttempts } = this.center.config;
     this.clearSpeakNudge();
     if (speakNudgeTimeoutMs <= 0 || speakNudgeMaxAttempts <= 0) return;
+    if (!this.center.context.o5.capabilities.forceListen) return; // 兜底靠 force_listen，协议没有就不启用
     this.scheduleSpeakNudge();
   }
 
@@ -5533,6 +6836,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     this.speaking = false; // 清口播状态（浏览器收 session.state.interrupted 后清本地播放队列）
     this.readingCompanion?.clearPlayback(); // 浏览器清了播放队列：伴读翻页闸门的播放尾巴同步清零
     this.pendingToolCallTick = false;
+    // 下一个上行片段带 force_listen；没有 unit 级 force_listen 的协议（gpt-live）改由 adapter 立即发一条「立刻停下」指示
     if (!this.backendUp || !this.center.context.o5.interruptSpeech()) this.forceListenPending = true;
     this.clearSpeakNudge(); // 用户打断：不再替后台催口播
     this.markInterrupt = true; // 下一拍 unit.tick 打标
@@ -5542,6 +6846,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
   // ── 下行发射 ──
 
   private emit(message: InteractionServerMessage): void {
+    this.center.context.foregroundArchive?.record(this.sessionId, 'interaction', 'out', message, this.modelGeneration);
     // 会话转写旁路：发往浏览器的帧按回合聚合落库（只认 transcript/思考/提示类帧，其余立即返回；自吞异常）
     this.center.context.sessionTranscript?.observe(this.sessionId, message);
     this.listener?.(message);
@@ -5588,12 +6893,17 @@ class CoreInteractionDuplex implements InteractionDuplex {
       })(),
       ...(this.mediaMode !== undefined ? { mediaMode: this.mediaMode } : {}),
       fcEnabled: this.fcEnabled,
+      switching: this.handoff !== undefined,
+      modelGeneration: this.modelGeneration,
+      ...(this.center.context.o5.contextUsage ? { contextUsage: this.center.context.o5.contextUsage } : {}),
       agentMode: this.profile.mode,
       ...(this.memoryNamespace !== undefined ? { memoryNamespace: this.memoryNamespace } : {}),
       textChannel: this.textChannel,
       fullTextShared: this.shareFullTextWithBackground,
       ...(this.title !== undefined ? { title: this.title } : {}),
       ...(this.voiceState !== undefined ? { voice: this.voiceState } : {}),
+      // 发起界面（coding 前台）：台账据此给会话列表标界面，coding 前台只回灌 / 跟随自己的会话
+      ...(this.surface !== undefined ? { surface: this.surface } : {}),
       // 准备阶段只在会话 active 时有意义（已结束 / 报错的状态不带）；排队进度只随 queued 带、网关给了哪项带哪项
       ...(this.active && announcedPhase !== undefined ? { backendPhase: announcedPhase } : {}),
       ...(this.active && this.backendPhase === 'queued' ? queueStateFields(this.queueProgress) : {}),
@@ -5740,6 +7050,16 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
 
   constructor(ctx: Context, options: InteractionBridgeConfig = {}) {
     super(ctx, interactionConfigSpec);
+    if (!ctx.configCenter.hasFile('interaction', 'sessionContextTokenLimit') &&
+        ctx.configCenter.dbVersion('interaction', 'sessionContextTokenLimit') === 1 &&
+        ctx.configCenter.getDb('interaction', 'sessionContextTokenLimit') === 20000) {
+      ctx.configCenter.migrateValue('interaction', 'sessionContextTokenLimit', 64000);
+    }
+    if (!ctx.configCenter.hasFile('interaction', 'sessionSwitchTimeoutMs') &&
+        ctx.configCenter.dbVersion('interaction', 'sessionSwitchTimeoutMs') === 1 &&
+        ctx.configCenter.getDb('interaction', 'sessionSwitchTimeoutMs') === 60000) {
+      ctx.configCenter.migrateValue('interaction', 'sessionSwitchTimeoutMs', 600000);
+    }
     this.connectBackend = options.connect ?? ((adapter) => adapter.connect());
     this.catchUpReadyTimeoutMs = options.catchUpReadyTimeoutMs ?? CATCH_UP_READY_TIMEOUT_MS;
   }
@@ -5802,6 +7122,7 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
 
   composeForegroundPrompt(
     runtimeInput: SessionRuntimeContext,
+    extras: { carryover?: string; taskPrompt?: string; profile?: EvalProfile; memoryNamespace?: string; sessionId?: string } = {},
   ): ForegroundPromptPreview & { toolDefinitions: ToolDefinition[]; directTools: string[]; forcedTools: string[] } {
     // 评测 / 运行档位：缺省 full（浏览器日常会话 / 预览）。frontend-only 裁工具面 + 去后台段；duplex-only 空工具面；
     // 任何 mode 都可经 frontendTools 把任务模型工具搬到前台直调
@@ -5834,20 +7155,44 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
       this.ctx.brain?.toolExecutor.definitionOf(toolName),
     );
     this.warnMissingFrontendTools(profile, frontend.missing);
+    // 前台模型没有工具面的协议（gpt-live client 委派）：只认 delegate_task（由协议的委派事件译出，管道闸门照常），
+    // 任务段不拼工具提示 / 委派纪律 / 固定委派协议——那些是 O5 function calling 的口径，委派口径由协议 codec 补
     const foregroundTools = adapter.configuredCapabilities.foregroundTools;
     // 逐工具开关（o5-adapter / tools.switchOverrides）先过一遍，再按档位裁剪：两者取交集。
     // 例外：frontend-only 的纯本地三件套由档位强制开启、不受设置页逐工具开关影响（2026-10-13 联调：timeEnabled 默认关导致
     // get_current_time 掉出工具面；评测对象的工具面必须可预期，两个 Target 对比才成立）
+    // coding 前台专用提示词（coding-agent.foregroundPromptEnabled，默认开）：只在 coding 前台会话、日常档位、O5 有工具面、
+    // 不是评测桥带来的整段任务提示词时用；工具面只剩 delegate_task（描述换 coding 口径），提示词整段换掉（见下方 coding 分支）
+    const coding =
+      runtimeInput.surface === 'coding' && !backendOff && foregroundTools && extras.taskPrompt === undefined
+        ? this.ctx.codingAgent?.foregroundPrompt(base)
+        : undefined;
+    // coding 前台的工具面只看 coding-agent.delegateOnlyTools（默认开 = 只留 delegate_task）；关掉时开放前台工具，但卡片类不下发（coding 前台没有卡片界面）
+    const delegateOnly = runtimeInput.surface === 'coding' && this.ctx.codingAgent?.delegateOnlyTools() === true;
+    const codingHidden = runtimeInput.surface === 'coding' && !delegateOnly ? CODING_HIDDEN_FOREGROUND_TOOLS : [];
     const candidates = [...standardDefinitions, ...frontend.appended];
+    // coding 前台的拍照（coding-agent.photoTool，默认开；要 coding 专用提示词开着）：照片随下一次委派交给 coding agent。
+    // 不看 o5-adapter.photoEnabled，「只保留委派工具」开着也照给
+    const codingPhoto = coding !== undefined && this.ctx.codingAgent?.photoToolEnabled() === true;
     const switchedOn = new Set(adapter.enabledToolDefinitions(candidates).map((tool) => tool.function.name));
+    if (codingPhoto) switchedOn.add('take_photo');
     // 桌宠「指令操作」（surface=cua，O5 freefall 路线）：标准 / 前台工具候选全部过滤掉，工具面换成 cua 的
     // act / find / check / say / draw，提示词整段换成 O5 freefall 提示词；定位与执行由 ctx.cua 的 live 会话承接
+    const cua = runtimeInput.surface === 'cua' && this.ctx.cua !== undefined && !backendOff && foregroundTools && extras.taskPrompt === undefined;
     const forceLocal = profile.mode === 'frontend-only';
     // 工具描述先按语种本地化、再套 tools.descriptionOverrides（用户覆盖仍优先）；未知工具（动态 / 任务模型工具）不动
     const enabledDefinitions = adapter
       .toolDefinitionsWithOverrides(localizeForegroundTools(candidates, base))
       .filter((tool) => switchedOn.has(tool.function.name) || (forceLocal && PURE_LOCAL_FOREGROUND_TOOLS.includes(tool.function.name)))
+      .filter((tool) => foregroundTools || tool.function.name === 'delegate_task')
+      // coding 前台：O5 只保留 delegate_task（coding-agent.delegateOnlyTools，默认开）——要查要做的都交给 coding agent，
+      // 不再拿 web_search 去公网搜「这个项目有几个分支」（2026-12-03 case）；原管理界面会话永远不裁
+      .filter((tool) => !delegateOnly || tool.function.name === 'delegate_task' || (codingPhoto && tool.function.name === 'take_photo'))
       .filter((tool) => !cua)
+      .filter((tool) => !codingHidden.includes(tool.function.name))
+      .map((tool) => (coding !== undefined ? coding.delegateTool(tool) : tool))
+      // coding 前台实验：delegate_task 多一个可选 agent 参数（coding-agent.delegateAgentParam，默认开；原管理界面会话永远不加）
+      .map((tool) => (runtimeInput.surface === 'coding' ? withDelegateAgentParam(tool, this.ctx.codingAgent?.delegateAgentChoices(), base) : tool));
     const surface = resolveProfileSurface({
       profile,
       enabled: enabledDefinitions,
@@ -5860,12 +7205,40 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
     const toolDefinitions = cuaLocale !== undefined ? cuaPlannerToolDefs(cuaLocale) : orderToolsForTraining(surface.toolDefinitions);
     const enabledTools = toolDefinitions.map((tool) => tool.function.name);
     const runtime = { ...runtimeInput, enabledTools, currentTimeIso: new Date().toISOString() };
+    // 长期记忆（偏好 / 事实 / 约定 / 未完成待办）：每次 init 都带（含首代），排在会话切换记忆之前，同属记忆段、预算优先于前部大块；
+    // 评测档位（后台关）与评测桥整段任务提示词不带——评测对象的提示词必须可预期
+    const longTermMemory = backendOff || extras.taskPrompt !== undefined
+      ? ''
+      // 会话切换时本会话压缩出的事件已在切换记忆段里，长期记忆段不重复放
+      : (this.ctx.memory?.buildLongTermMemory(extras.memoryNamespace, base === 'en' ? 'en' : 'zh', extras.sessionId) ?? '');
+    const carryoverWithMemory = [longTermMemory, extras.carryover?.trim() ?? ''].filter((text) => text !== '').join('\n\n');
+    if (coding !== undefined) return this.composeCodingForegroundPrompt(coding, runtime, base, segments, carryoverWithMemory, toolDefinitions, surface.directTools, promptLanguage);
+    if (cua) {
       // O5 freefall 提示词（按 locale 取中 / 英文）：整段自带工具口径，不再拼双工协议（那是 delegate_task 口径）；
       // 不带运行时上下文 / 长期记忆 / 切换记忆——O5 实时看屏幕听用户，上下文越短首个工具调用越稳
       const taskPromptTemplate = this.ctx.cua!.o5Prompt(cuaLocale);
+      const renderedTaskPrompt = renderPromptTemplate(taskPromptTemplate, runtime);
       const finalTaskPrompt = renderedTaskPrompt;
+      const values = promptTemplateValues(runtime);
+      return {
+        promptLanguage,
+        systemSegments: [...adapter.config.systemSegments],
+        taskPromptTemplate,
+        renderedTaskPrompt,
+        runtimeContext: '',
+        generatedToolHints: '',
+        policySegments: [],
+        finalTaskPrompt,
+        carryover: '',
+        enabledTools,
+        toolDescriptions: toolDefinitions.map((tool) => ({ name: tool.function.name, description: tool.function.description ?? '' })),
+        runtime,
+        variables: PROMPT_TEMPLATE_VARIABLES.map((variable) => ({ ...variable, placeholder: `{{${variable.name}}}`, value: values[variable.name] })),
+        toolDefinitions,
         directTools: [],
         forcedTools: [],
+      };
+    }
     const renderedTaskPrompt = renderPromptTemplate(taskPromptTemplate, runtime);
     const runtimeContext = [runtimeContextPrompt(runtime, base), this.foregroundReplyLanguageHint(promptLanguage)].filter((line) => line !== '').join('\n');
     // 屏蔽后台的档位：show_card 只提自产卡片形态（`{tool_call_id}` 形态依赖后台产出的内容块）
@@ -5883,6 +7256,7 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
         ]
       : []
     ).filter((segment) => segment !== '');
+    // 双工协议：O5 有工具面的协议、日常档位、且不是评测桥带来的整段任务提示词（那是评测平台的原文，不往前加东西）。
     // 委派协议之后的大块（训练侧 2026-10-16 版式）：语气风格（日常档位）/ 结构化卡片（启用 show_card）/ 进度纪律、多任务委派纪律（委派时）
     const tailSegments = backendOff
       ? []
@@ -5891,7 +7265,11 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
           foregroundTools && enabledTools.includes('show_card') ? segments.cardGuide.trim() : '',
           delegating ? segments.progressContract.trim() : '',
           delegating ? segments.multiTaskContract.trim() : '',
+          delegating && this.config.targetNamingContractEnabled
+            ? (base === 'en' ? this.config.targetNamingContractEn : this.config.targetNamingContract).trim()
+            : '',
         ].filter((segment) => segment !== '');
+    const carryover = carryoverWithMemory;
     const finalTaskPrompt = assembleForegroundTaskPrompt(
       {
         blocks: [duplexProtocol, renderedTaskPrompt, runtimeContext],
@@ -5931,7 +7309,60 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
     };
   }
 
+  /**
+   * coding 前台专用提示词的拼装：[前台协议]（双工槽位协议，照留）→ coding 任务提示词（走模板变量渲染）→ 运行时上下文 →
+   * [coding 前台现状] → 会话切换记忆段。旧的任务提示词 / 委派纪律 / 工具路由 / 委派协议 / 语气 / 卡片 / 进度纪律一概不拼。
+   * 预算：不截 coding 提示词本身（固定段 + 记忆段装得下就按配置上限，装不下放宽到刚好装下）。
+   */
+  private composeCodingForegroundPrompt(
+    coding: { prompt: string; context: string; vision: string; withTools(tools: readonly string[]): string },
+    runtime: SessionRuntimeContext & { enabledTools: string[] },
+    base: PromptLanguageBase,
+    segments: ForegroundFixedSegments,
+    carryoverInput: string | undefined,
+    toolDefinitions: ToolDefinition[],
+    directTools: string[],
+    promptLanguage: ForegroundPromptPreview['promptLanguage'],
+  ): ForegroundPromptPreview & { toolDefinitions: ToolDefinition[]; directTools: string[]; forcedTools: string[] } {
+    // 开放了前台工具（coding-agent.delegateOnlyTools 关）：「你能做什么」段换带工具的版本，后面附这些工具的路由句（delegate_task 的口径在 coding 段里，不出路由句）
+    const ownTools = runtime.enabledTools.filter((name) => name !== 'delegate_task');
+    const taskPromptTemplate = coding.withTools(ownTools);
+    const renderedTaskPrompt = renderPromptTemplate(taskPromptTemplate, runtime);
+    // take_photo 的口径全在它的 coding 版工具描述里（照片随下一次委派交给 agent），不出原管理界面那句路由（摆姿势 / 存进成果）
+    const generatedToolHints = buildForegroundToolHints(ownTools.filter((name) => name !== 'take_photo'), {}, base, segments);
     const runtimeContext = [runtimeContextPrompt(runtime, base), this.foregroundReplyLanguageHint(promptLanguage)].filter((line) => line !== '').join('\n');
+    const carryover = carryoverInput?.trim() ?? '';
+    // 视频连接（开了摄像头 / 屏幕共享）才加「你能看到画面」一段；纯语音一字不变
+    const vision = runtime.mediaMode === 'video' ? coding.vision.trim() : '';
+    const blocks = [segments.duplexProtocol.trim(), renderedTaskPrompt, vision, generatedToolHints, runtimeContext, coding.context.trim()];
+    const separator = segments.blockSeparator;
+    const needed = blocks.filter((block) => block !== '').join(separator).length + (carryover === '' ? 0 : carryover.length + separator.length);
+    const finalTaskPrompt = assembleForegroundTaskPrompt(
+      { blocks, policy: [], carryover, protocol: '', tail: [], separator },
+      Math.max(Math.round(this.config.contextMaxChars * segments.contextBudgetScale), needed),
+    );
+    const values = promptTemplateValues(runtime);
+    return {
+      promptLanguage,
+      systemSegments: [...this.ctx.o5.config.systemSegments],
+      taskPromptTemplate,
+      renderedTaskPrompt,
+      runtimeContext,
+      generatedToolHints,
+      policySegments: [],
+      finalTaskPrompt,
+      carryover,
+      enabledTools: runtime.enabledTools,
+      toolDescriptions: toolDefinitions.map((tool) => ({ name: tool.function.name, description: tool.function.description ?? '' })),
+      runtime,
+      variables: PROMPT_TEMPLATE_VARIABLES.map((variable) => ({ ...variable, placeholder: `{{${variable.name}}}`, value: values[variable.name] })),
+      toolDefinitions,
+      directTools,
+      // coding 前台的 take_photo 不看 o5-adapter.photoEnabled（coding-agent.photoTool 管）：buildInit 按开关再筛一遍时照留
+      forcedTools: runtime.enabledTools.includes('take_photo') && this.ctx.codingAgent?.photoToolEnabled() === true ? ['take_photo'] : [],
+    };
+  }
+
   /** 一种 base 的前台各段现值（配置值优先，空串 = 不拼；缺键回落默认）。 */
   segmentsFor(base: PromptLanguageBase): ForegroundFixedSegments {
     return resolveForegroundSegments(base, this.config as unknown as Record<string, unknown>);
@@ -6107,6 +7538,7 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
       sessionStartedAt: now.toISOString(),
       currentTimeIso: now.toISOString(),
       enabledTools: [],
+      ...(input.surface !== undefined ? { surface: input.surface } : {}),
     });
     return preview;
   }
@@ -6475,11 +7907,18 @@ export const inject = {
   contentBlocks: { required: false },
   // 会话转写（目录序在本插件之后、provide 不广播：运行期会话建立时已就位）；缺席时不落转写。
   sessionTranscript: { required: false },
+  foregroundMemory: { required: false },
+  // 长期记忆事件（每次 init 注入任务段；缺席 = 不注入）
+  memory: { required: false },
+  foregroundArchive: { required: false },
   // 会话切换（目录序在本插件之后）：中途启用视频经它换一代 video 连接；缺席时该请求如实报「功能未装载」。
   sessionRotation: { required: false },
   // 声纹锁（可选）：前台实时门控在 feedCerebellum 喂 O5 前逐片问它；缺席 / 不在门控时全放行。
   speakerLock: { required: false },
+  // coding 前台（可选）：delegate_task 的 agent 参数可选值（实验开关）；缺席时工具面不变
+  codingAgent: { required: false },
   // 桌宠「指令操作」模式（surface=cua，O5 freefall 路线）：act / find / check / say / draw 交给 ctx.cua 的 live 会话执行；缺席时 cua 会话照普通会话走
+  cua: { required: false },
 };
 
 export function apply(ctx: Context, config: InteractionBridgeConfig = {}): void {

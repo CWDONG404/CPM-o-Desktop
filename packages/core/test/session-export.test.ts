@@ -168,7 +168,23 @@ describe('session-export / manifest 组装', () => {
   });
 
   it('写标识的发行版：旧版 AI 音频从 ZIP 单独取出仍有来源标识，原始用户文件保持不变', async () => {
+    const { ctx, root } = await createExportHarness();
+    const originalFile = path.join(root, SESSION_ID, `${UTT_AUDIO_ID}.wav`);
+    const original = fs.readFileSync(originalFile);
+    ctx.sqlite.db.prepare('UPDATE utterances SET role = ? WHERE id = ?').run('assistant', UTT_AUDIO_ID);
     const result = buildSessionExport(ctx.sqlite.db, SESSION_ID, { audioFilePath: () => originalFile, contentLabelling: true })!;
+    expect(result.manifest.content_provenance).toMatchObject({ source: 'mixed', sessionId: SESSION_ID });
+    expect(JSON.parse(result.manifest.messages[0]!.metadata!)).toMatchObject({ content_provenance: { source: 'ai_generated', contentId: UTT_AUDIO_ID } });
+    const audio = Buffer.from(result.audioFiles[0]!.data!);
+    expect(audio.readUInt32LE(4)).toBe(audio.length - 8);
+    expect(audio.subarray(44, 44 + 3200)).toEqual(original.subarray(44));
+    const metadataOffset = 44 + 3200;
+    expect(audio.toString('ascii', metadataOffset, metadataOffset + 4)).toBe('aigl');
+    const size = audio.readUInt32LE(metadataOffset + 4);
+    expect(JSON.parse(audio.toString('utf8', metadataOffset + 8, metadataOffset + 8 + size))).toMatchObject({ contentId: UTT_AUDIO_ID, sessionId: SESSION_ID, label: 'AI 生成' });
+    expect(fs.readFileSync(originalFile)).toEqual(original);
+  });
+
   it('不写标识的发行版：manifest 不带 content_provenance、AI 消息 metadata 回 null、ZIP 里的音频不补标识', async () => {
     const { ctx, root } = await createExportHarness();
     const originalFile = path.join(root, SESSION_ID, `${UTT_AUDIO_ID}.wav`);

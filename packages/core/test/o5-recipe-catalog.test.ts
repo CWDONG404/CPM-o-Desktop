@@ -175,6 +175,7 @@ describe('随仓发布的配方目录（结构 / 契约级）', () => {
     expect(schema.properties.recipes.default).toEqual(catalog.recipes);
     expect(schema.additionalProperties).toBe(false);
     const valueFields = schema.$defs.recipe.properties.values.properties as Record<string, any>;
+    expect(valueFields['o5-adapter.standaloneEnabled']).toMatchObject({ type: 'boolean', 'x-ui': { group: 'MiniCPM-o 5.5 能力开关' } });
   });
 });
 

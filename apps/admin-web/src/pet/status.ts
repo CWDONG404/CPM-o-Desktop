@@ -42,6 +42,7 @@ export interface PetStatusInput {
     error?: string;
     errorKind?: SessionErrorKind;
     backendPhase?: SessionBackendPhase;
+    switching?: boolean;
     queuePosition?: number;
   } | null;
   /** 播放器正在出声（store.speaking ← PcmPlayer.isPlaying）。 */
@@ -108,6 +109,7 @@ export function derivePetStatus(input: PetStatusInput): PetStatusView {
     return { status: 'idle', label: PET_STATUS_LABEL.idle, active: false, heldByMain: false };
   }
   const owned = { active: true, heldByMain: false } as const;
+  if (session?.switching && !session.error) return { ...owned, status: 'connecting', label: '上下文长度已满，正在处理…' };
   const phase = session?.backendPhase;
   if (connection === 'connecting' || phase === 'queued' || phase === 'preparing') {
     return { ...owned, status: 'connecting', label: connectingLabel(phase, session?.queuePosition) };

@@ -10,6 +10,7 @@ export const memory: Shape<typeof zh> = {
     fact: 'Fait',
     run: 'Sortie de commande',
   },
+  description: 'Ce dont il se souvient : mémoire à long terme (préférences, faits, accords, choses à faire) et matière consultable en L2 ; l’état de compression des séances est en bas',
   loadErrorTitle: 'les données de mémoire',
   hintAria: (title: string): string => `Qu’est-ce que « ${title} » ?`,
   namespace: {
@@ -24,14 +25,26 @@ export const memory: Shape<typeof zh> = {
   },
   search: {
     placeholder: 'Chercher dans la mémoire : mots-clés ou description (recherche hybride FTS5 + vectorielle)',
+    idleHint: 'L2 passe par la recherche hybride du serveur (BM25 + vectoriel + RRF) ; la mémoire à long terme est filtrée localement',
     hits: (n: number): string => `${n} ${n === 1 ? 'résultat L2 renvoyé' : 'résultats L2 renvoyés'} par le serveur`,
     unavailableTitle: 'Recherche hybride indisponible',
     unavailableDetail: 'La recherche passe par /api/v1/memory/search — elle fonctionne une fois la passerelle core memory/search branchée ; les listes ne sont pas affectées.',
     degraded: (notice: string): string => `Recherche dégradée : ${notice}`,
   },
   l1: {
+    title: 'Mémoire à long terme',
+    extra: 'Préférences, faits, accords, choses à faire et épisodes gardés d’une séance à l’autre, y compris ceux tirés des conversations vocales',
+    empty: 'Pas encore de mémoire à long terme — elle apparaît quand une conversation vocale est condensée, quand une tâche se termine avec quelque chose à retenir, ou quand le modèle d’arrière-plan la note',
+    /** 由语音对话压缩出的事件旁的标签；悬停显示会话 id。 */
+    fromConversation: 'Conversation',
+    conversationHint: (sessionId: string) => `Issu de la séance vocale ${sessionId}`,
+    /** 不注入语音模型的条目（已完成待办 / 经历 / 被取代）在 ~tokens 列的说明。 */
+    notInjected: 'Non injecté',
     columns: {
       kind: 'Catégorie',
+      content: 'Contenu',
+      status: 'Statut',
+      /** 估算 token 数列（符号不译）。 */
       tokens: '~tokens',
     },
   },
@@ -57,6 +70,7 @@ export const memory: Shape<typeof zh> = {
     usageUnknown: (used: number, reason: string): string => `~${used} tokens · ${reason}`,
     unavailable: 'budget illisible (l’API de configuration ne répond pas)',
     loading: 'lecture du budget…',
+    meterAria: 'Budget de tokens d’injection de la mémoire à long terme utilisé',
   },
   foreground: {
     title: 'Mémoire des séances au premier plan (état de compression)',
@@ -128,6 +142,7 @@ export const memory: Shape<typeof zh> = {
     unknown: 'Échec de la compression',
   },
   terms: {
+    l1: 'Mémoire à long terme : préférences, faits, accords et choses à faire, distillés à la fin d’une tâche ou notés par le modèle d’arrière-plan avec memory_l1_update. Les entrées sont fusionnées par titre et leur statut peut changer. Elles sont injectées au début de chaque séance vocale et de chaque tâche d’arrière-plan (seulement préférences, faits, accords et choses à faire en cours), d’où les limites en nombre d’entrées et en tokens ; search_memory les retrouve aussi.',
     l2: 'L2, la couche de synthèse : le compte rendu complet et la matière produits à la fin de chaque tâche d’arrière-plan. Jamais injectée dans le modèle vocal — seuls le modèle d’arrière-plan et la recherche y accèdent.',
     fts: 'FTS : l’index plein texte SQLite FTS5, rappel par mots-clés (classement BM25). Les chiffres sont : entrées indexées / total des entrées L2.',
     vector: 'Vectoriel : l’index sémantique par embedding, rappel par proximité de sens (KNN), puis fusion RRF avec les résultats FTS. Sans clé embedding, seul FTS est utilisé.',

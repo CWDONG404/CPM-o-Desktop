@@ -3,6 +3,7 @@
  *
  * 用户反馈 10-10：「模型与端点部分不要铺开几个选项，改为一级菜单显示设置好的可选列表，可以增加或修改，新增 / 修改是二级菜单」。
  * 数据落在两个 json 配置键（整数组覆盖写入；核心代码不读它们，「使用」时由前端把条目字段写进运行键）：
+ * - o5-adapter.savedEndpoints：SavedVoiceEndpoint[]（名称 / 服务商预设 / WS 地址 / Token / 协议 / 配方快照；GPT-Live 条目另有模型名 / 音色）；
  * - brain.savedModels：SavedBrainModel[]（名称 / 服务商预设 / 端点 / 模型名 / API Key）。
  * 类型在此本地声明（与 @cpmo/protocol saved-models.ts 的 zod schema 同形）：协议包是 CJS，前端对它只做 type-only 导入（零运行时依赖），
  * 所以「能不能原样写回」的结构校验（storableSavedItem）这里有一份字面副本，单测与协议包逐项对照；
@@ -11,16 +12,25 @@
  * 口径：
  * - 「使用中」（12-01 起）：先看 activeEntryId（o5-adapter / brain 的同名键，「使用」时与运行键同一次 PUT 写入）——记的是哪条就是哪条，唯一；
  *   记录是账户提供方代管的来源（见 ext/account 的 isManagedActiveId）→ 自定义列表里没有条目使用中；没记录 / 记录的条目已删 / 运行键被别处改得
+ *   与它对不上 → 才按运行键回退比对（前台比 WS 地址（endpointKey 口径：忽略查询串与末尾斜杠）+ 协议归属（gpt-live / MiniCPM-o 5.5），GPT-Live 另比
  *   liveModel / liveVoice；后台比端点 + 模型名），多条命中时取最近使用 / 更新的那条（entryRecency），保证每个分区最多一条；
  * - 列表显示顺序（orderEntries）：使用中置顶，其余按最近使用 / 更新时间降序，同值保持存储顺序；存储顺序不动（新条目追加到末尾）；
  * - 「使用」只写条目里有定义且非空的键：条目没 Token / Key 时不写 backendToken / apiKey，保留运行键现值；
+ *   例外一是 checkpointProfileId（MiniCPM-o 5.5）：条目没钉 profile 时写空串 = 跟随部署（session.init 不带 checkpoint_profile_id，部署按启动时注册的
  *   Checkpoint Profile 走）。沿用上一个端点的 profile 会被别的部署拒掉（10-10：o5-0930… 发给 family10 部署 → conflicts with Checkpoint Profile value）；
+ *   例外二是 dialect：总是写（MiniCPM-o 5.5 条目没存协议写 semantic-v3，GPT-Live 写 gpt-live）——否则从 GPT-Live 切回 MiniCPM-o 5.5 会停在 gpt-live 协议；
+ * - 两个 init 音频键（ttsPromptAudioPath / systemRefAudioPath）含义随协议变（v3 = 部署服务器路径，v4 = 本机 WAV 或 builtin:）：
+ *   条目各自快照、存了才写；没存而现值按条目协议多半用不了时（staleAudioFieldsOnUse），「使用」后界面给一句提示，不自动改写；
+ * - 端点级设置与配方快照（10-13；ENTRY_SETTING_FIELDS）：tlsInsecureSkipVerify（MiniCPM-o 5.5 / GPT-Live，端点属性）/
+ *   standaloneEnabled / systemSegments / unitPolicy / decodingPolicy（只 MiniCPM-o 5.5），字段名 = 运行键名。存没存按「有没有这个键」判、不按非空判：
  *   `[]` = 无壳、`{}` = 跟随部署、`false` = 校验证书都是值，照存照写（覆盖上一个端点留下的壳 / unit 策略 / 跳过校验）；壳文本段原样不 trim
  *   （训练壳段尾的换行是壳的一部分）。parse / normalize / 运行键读取 / 「使用」都走 endpointSettingsOf 一条路。老条目没有这几项，「使用」照旧不动，
  *   编辑器里 TLS / standalone 是三态（沿用当前 = 不存 / 两个明确值）；新条目默认明确存（TLS 校验证书，选 semantic-v4 时 standalone 开）；
+ * - 条目协议与「使用」之前的运行协议不同、又没存全配方（ENTRY_RECIPE_FIELDS，解码策略只对 v4 算）→ recipeSuggestionOf 给出提示，
  *   界面一键「应用推荐配方」，写入后可顺带记回条目（recipeFieldsFromPreview）；条目使用中时编辑器能「记下当前配方」（runtimeRecipeOf）；
  * - 首次迁移：列表为空且运行键已配置（前台 backendWsUrl 非空；后台端点非占位且模型名非空）→ 自动生成一条「当前配置」，
  *   token / key 留空（describe 返回的是脱敏形态，拿不到明文），checkpoint profile 不快照（跟随部署）、配方（两个音频 / 壳 / unit 策略，v4 另有解码策略
+ *   与 standalone）与 TLS 快照现值；运行协议是 gpt-live 时导成 GPT-Live 条目（带 liveModel / liveVoice / TLS）；描述符里没有该键（旧核心）→ 不迁移；
  * - 配置文件锁：该键 source === 'file' → 列表只读；
  * - 写列表一律走 savedListWrite.ts（先取最新配置面、按 id 合并、同一命名空间串行）：parseSavedList 认不出的条目原样保留，不会因为一次写入而消失。
  */
@@ -54,6 +64,8 @@ export type ModelRole = 'voice' | 'brain';
 
 /**
  * o5-adapter.dialect 的词表（与 core WIRE_DIALECTS、protocol SAVED_VOICE_ENDPOINT_DIALECTS 同词表）。
+ * semantic-v4 = MiniCPM-o 5.5 Realtime API v4（`/e/<端点>/v1/realtime` 部署，init 音频以 base64 WAV 上传；规范），
+ * 与 semantic-v3 / realtime-plain 同属 MiniCPM-o 5.5；默认仍是 semantic-v3。
  */
 
 /** o5-adapter.decodingPolicy 的词表（与 core O5_DECODING_POLICIES、protocol SAVED_VOICE_DECODING_POLICIES 同词表；只有 semantic-v4 读）。 */
@@ -62,11 +74,13 @@ export const DECODING_POLICIES: readonly DecodingPolicy[] = ['constrained_decodi
 
 /**
  * 条目里「存没存按有没有这个键判」的五项（字段名 = o5-adapter 运行键名；`[]` / `{}` / `false` 都是值）：
+ * TLS 是端点属性（MiniCPM-o 5.5 / GPT-Live 都读这个开关，配方不写它）；其余四项只对 MiniCPM-o 5.5（GPT-Live 条目不存、「使用」不写）。
  */
 export const ENTRY_SETTING_FIELDS = ['tlsInsecureSkipVerify', 'standaloneEnabled', 'systemSegments', 'unitPolicy', 'decodingPolicy'] as const;
 export type EntrySettingField = (typeof ENTRY_SETTING_FIELDS)[number];
 
 /**
+ * 条目能自带、「使用」时存了才写的 MiniCPM-o 5.5 配方项（键名 = o5-adapter 运行键，也是配方目录里 `o5-adapter.<键>` 的键）：壳文本段 / System 参考音频 /
  * TTS Prompt 音频 / unit 策略 / 解码策略（v4 与 v5）。含义随训练线与协议变（v3 配方 = 小钢炮壳 + 部署服务器路径 + 带预算的 unit 策略；v4 训练预设 = 无壳 +
  * builtin: / 本机 WAV + {} 跟随部署 + constrained_decoding），没存的那几项「使用」后沿用上一个端点的值。解码策略只有 semantic-v4 读，
  * 只对 v4 条目算（entryRecipeFieldsOf）。checkpointProfileId 不算（没钉 = 跟随部署，每次都写）；TLS / standalone 不算（端点属性，各有编辑行）。
@@ -88,10 +102,13 @@ export interface SavedVoiceEndpoint {
   /** 明文（本地单机库；导出脱敏）。 */
   backendToken?: string;
   dialect?: VoiceDialect;
+  /** semantic-v5 的 URL 查询参数 ref_audio_lang。 */
+  refAudioLang?: 'zh' | 'en';
   checkpointProfileId?: string;
   ttsPromptAudioPath?: string;
   /** System 参考音频（「使用」写 systemRefAudioPath；与 ttsPromptAudioPath 同口径：存了才写，没存保留运行键现值）；老条目没有。 */
   systemRefAudioPath?: string;
+  /** 跳过 TLS 证书校验（自签证书部署；「使用」写 tlsInsecureSkipVerify，false 也算存了）；MiniCPM-o 5.5 / GPT-Live 都有，老条目没有 = 沿用当前。 */
   tlsInsecureSkipVerify?: boolean;
   /** 独立文本通道（「使用」写 standaloneEnabled）；只有 semantic-v4 / semantic-v5 条目存（编辑器只对这两个协议出这一行），老条目没有 = 沿用当前。 */
   standaloneEnabled?: boolean;
@@ -101,7 +118,9 @@ export interface SavedVoiceEndpoint {
   unitPolicy?: Record<string, unknown>;
   /** 解码策略快照（「使用」写 decodingPolicy；semantic-v4 与 semantic-v5 读）。 */
   decodingPolicy?: DecodingPolicy;
+  /** GPT-Live 的模型名（「使用」写 liveModel；没填 = gpt-live-1）；MiniCPM-o 5.5 条目没有。 */
   model?: string;
+  /** GPT-Live 的音色（「使用」写 liveVoice；没填 = marin）；MiniCPM-o 5.5 条目没有。 */
   voice?: string;
   note?: string;
   createdAt: number;
@@ -160,11 +179,15 @@ export const ROLE_ENTRY_MANAGED_FIELDS: Readonly<Record<ModelRole, readonly stri
 };
 
 /**
+ * 只对 MiniCPM-o 5.5（semantic-v3 / semantic-v4 / realtime-plain）生效的 o5-adapter 键（以 core o5ConfigSpec 为准）：当前协议是 gpt-live 时「高级设置」里不出——
  * Token2Wav 音色、System segments / 参考音频 / TTS Prompt / Segments 布局、Checkpoint Profile / unit 策略 / non-spoken 调度、
+ * v4 约束解码策略（decodingPolicy，只有 semantic-v4 读，MiniCPM-o 5.5 其余协议下照常列出、由说明写清「只对 v4 生效」）、
+ * 网关排队门控、媒体模式（GPT-Live 只有音频）/ 生成音频、会话内动态工具更新、原生配方来源（配方只对 MiniCPM-o 5.5）；
  * 自带适配器另外贡献的键由 ./internal/*.ts 并进来（公开版没有那些键，也就不并）。
  */
 export const O5_ONLY_VOICE_FIELDS: readonly string[] = [
   'voice',
+  'refAudioLang',
   'systemSegments',
   'liveToolUpdateEnabled',
   'queueGate',
@@ -182,7 +205,9 @@ export const O5_ONLY_VOICE_FIELDS: readonly string[] = [
   // 自带适配器贡献的键（./internal/*.ts，被导出清单排除）：公开版的 schema 里没有它们，所以这里也什么都不并
   ...Object.values(import.meta.glob<{ o5OnlyFields?: readonly string[] }>('./internal/*.ts', { eager: true })).flatMap((mod) => mod.o5OnlyFields ?? []),
 ];
+/** 只对 GPT-Live 生效的 o5-adapter 键：当前协议是 MiniCPM-o 5.5 时「高级设置」里不出。 */
 export const GPT_LIVE_ONLY_VOICE_FIELDS: readonly string[] = ['liveModel', 'liveVoice'];
+/** 只对 MOSS Live 生效的 o5-adapter 键。当前协议不是 moss-live 时「高级设置」里不出。 */
 export const MOSS_ONLY_VOICE_FIELDS: readonly string[] = [
   'mossModel',
   'mossUser',
@@ -192,6 +217,7 @@ export const MOSS_ONLY_VOICE_FIELDS: readonly string[] = [
   'mossVideoSource',
 ];
 
+/** 分区「高级设置（N）」要扣掉的键：条目管的键 + 按当前运行协议不生效的那一组（N 与弹窗同口径，跟着协议变）。 */
 export function advancedExcludeOf(role: ModelRole, descriptor: ConfigNamespaceDescriptor | undefined): readonly string[] {
   if (role === 'brain') return ROLE_ENTRY_MANAGED_FIELDS.brain;
   const dialect = fieldText(descriptor, 'dialect');
@@ -271,6 +297,7 @@ export function parseSavedList(role: ModelRole, raw: unknown): SavedEntry[] {
       const backendWsUrl = nonEmpty(record.backendWsUrl);
       if (backendWsUrl === undefined) continue;
       const backendToken = nonEmpty(record.backendToken);
+      const refAudioLang = record.refAudioLang === 'zh' || record.refAudioLang === 'en' ? record.refAudioLang : undefined;
       const checkpointProfileId = nonEmpty(record.checkpointProfileId);
       const ttsPromptAudioPath = nonEmpty(record.ttsPromptAudioPath);
       const systemRefAudioPath = nonEmpty(record.systemRefAudioPath);
@@ -282,6 +309,7 @@ export function parseSavedList(role: ModelRole, raw: unknown): SavedEntry[] {
         backendWsUrl,
         ...(backendToken !== undefined ? { backendToken } : {}),
         ...(isVoiceDialect(record.dialect) ? { dialect: record.dialect } : {}),
+        ...(refAudioLang !== undefined ? { refAudioLang } : {}),
         ...(checkpointProfileId !== undefined ? { checkpointProfileId } : {}),
         ...(ttsPromptAudioPath !== undefined ? { ttsPromptAudioPath } : {}),
         ...(systemRefAudioPath !== undefined ? { systemRefAudioPath } : {}),
@@ -357,6 +385,7 @@ const SAVED_ITEM_RULES: Readonly<Record<ModelRole, { required: Readonly<Record<s
       provider: isStr(1, 32),
       backendToken: isStr(),
       dialect: oneOf(VOICE_DIALECTS),
+      refAudioLang: oneOf(['zh', 'en']),
       checkpointProfileId: isStr(),
       ttsPromptAudioPath: isStr(),
       systemRefAudioPath: isStr(),
@@ -407,6 +436,7 @@ export function fieldSecretSet(descriptor: ConfigNamespaceDescriptor | undefined
 export interface VoiceRuntime {
   backendWsUrl: string;
   dialect: string;
+  refAudioLang: 'zh' | 'en' | undefined;
   checkpointProfileId: string;
   ttsPromptAudioPath: string;
   systemRefAudioPath: string;
@@ -468,9 +498,11 @@ export function brainEndpointIsPlaceholder(field: Pick<ConfigFieldDescriptor, 'v
 }
 
 export function voiceRuntimeOf(descriptor: ConfigNamespaceDescriptor | undefined): VoiceRuntime {
+  const refAudioLang = fieldText(descriptor, 'refAudioLang').trim();
   return {
     backendWsUrl: fieldText(descriptor, 'backendWsUrl').trim(),
     dialect: fieldText(descriptor, 'dialect').trim(),
+    refAudioLang: refAudioLang === 'zh' || refAudioLang === 'en' ? refAudioLang : undefined,
     checkpointProfileId: fieldText(descriptor, 'checkpointProfileId').trim(),
     ttsPromptAudioPath: fieldText(descriptor, 'ttsPromptAudioPath').trim(),
     systemRefAudioPath: fieldText(descriptor, 'systemRefAudioPath').trim(),
@@ -539,6 +571,8 @@ export function entryRecency(entry: Pick<SavedEntry, 'updatedAt' | 'lastUsedAt'>
 }
 
 /**
+ * 条目与运行键是否一致（回退比对用）。前台：WS 地址同一端点（endpointKey 口径），且协议归属一致（GPT-Live 条目只认 dialect=gpt-live，
+ * MiniCPM-o 5.5 条目只认非 gpt-live——同一个地址既存了 MiniCPM-o 5.5 又存了 GPT-Live 时不会两条都中）；strict 时 GPT-Live 条目再比模型名 / 音色（运行键没有这两个键
  * （旧核心）就不比）。后台：端点同一地址 + 模型名相同（去首尾空白）。
  */
 export function matchesRuntime(role: ModelRole, entry: SavedEntry, descriptor: ConfigNamespaceDescriptor | undefined, options: { strict?: boolean } = {}): boolean {
@@ -611,8 +645,14 @@ export function entryProfileId(entry: SavedVoiceEndpoint): string | undefined {
   return nonEmpty(entry.checkpointProfileId)?.trim();
 }
 
+/** 条目要算的配方项：解码策略只有 semantic-v4 读，只对 v4 条目算；其余协议是前四项。 */
 export function entryRecipeFieldsOf(entry: SavedVoiceEndpoint): EntryRecipeField[] {
   const v4 = isBase64SemanticDialect(entryWireDialect(entry));
+  const v5 = entryWireDialect(entry) === 'semantic-v5';
+  return ENTRY_RECIPE_FIELDS.filter((key) => {
+    if (v5 && (key === 'systemRefAudioPath' || key === 'ttsPromptAudioPath')) return false;
+    return v4 || key !== 'decodingPolicy';
+  });
 }
 
 /** 条目是否存了这一项配方：壳 / unit 策略 / 解码策略看有没有这个键（[] / {} 也算存了），两个音频看是否非空（与「使用」同口径）。 */
@@ -713,6 +753,9 @@ export function standaloneSettingOf(choice: StandaloneChoice): boolean | undefin
 export function recipeSummary(entry: SavedVoiceEndpoint, te: Messages['settings']['modelsPanel']['editor']): string {
   const profile = entryProfileId(entry);
   const segments = entry.systemSegments === undefined ? '' : entry.systemSegments.length === 0 ? te.segmentsNone : te.segments(entry.systemSegments.length);
+  const semanticV5 = entryWireDialect(entry) === 'semantic-v5';
+  const tts = !semanticV5 && entry.ttsPromptAudioPath !== undefined && entry.ttsPromptAudioPath.trim() !== '' ? te.ttsPrompt(entry.ttsPromptAudioPath) : '';
+  const systemRef = !semanticV5 && entry.systemRefAudioPath !== undefined && entry.systemRefAudioPath.trim() !== '' ? te.systemRef(entry.systemRefAudioPath) : '';
   const policyKeys = entry.unitPolicy !== undefined ? Object.keys(entry.unitPolicy).length : -1;
   const unitPolicy = policyKeys < 0 ? '' : policyKeys === 0 ? te.unitPolicyFollow : te.unitPolicyCustom(policyKeys);
   const decoding = entry.decodingPolicy !== undefined ? te.decoding(entry.decodingPolicy) : '';
@@ -720,6 +763,7 @@ export function recipeSummary(entry: SavedVoiceEndpoint, te: Messages['settings'
   return [profile !== undefined ? te.profilePinned(profile) : te.profileFollow, segments, tts, systemRef, unitPolicy, decoding, unsaved].filter((part) => part !== '').join(' · ');
 }
 
+/** 条目是不是 MiniCPM-o 5.5（服务商支持配方：omni）：standalone / 壳 / unit 策略 / 解码策略只对它；GPT-Live 条目不带、「使用」也不写。 */
 export function isO5Entry(entry: SavedVoiceEndpoint): boolean {
   return voiceProviderById(voiceProviderOfEntry(entry)).supportsRecipe;
 }
@@ -733,15 +777,19 @@ export function showsStandaloneRow(entry: SavedVoiceEndpoint): boolean {
 }
 
 /**
+ * 编辑器里换协议：换成 semantic-v4 且 standalone 还没定 → 定成开（v4 默认开启；选 v4 是用户明确的动作，新条目与老条目都这样）；
  * 已定的不动（三态里选过「沿用当前」= 没定，也按这条补开——真要沿用就在下拉里再选回去）。
  */
 export function withDialect(entry: SavedVoiceEndpoint, dialect: VoiceDialect): SavedVoiceEndpoint {
   const next: SavedVoiceEndpoint = { ...entry, dialect };
   if (isBase64SemanticDialect(dialect) && isO5Entry(next) && next.standaloneEnabled === undefined) next.standaloneEnabled = V4_STANDALONE_DEFAULT;
+  if (dialect === 'semantic-v5' && next.refAudioLang === undefined) next.refAudioLang = 'zh';
   return next;
 }
 
 /**
+ * 编辑器保存 / 测试连接前的收尾（存进条目的 = 编辑器里看得见的）：MiniCPM-o 5.5 非 v4 不存 standalone（不显示、也不生效）；
+ * GPT-Live 不存 MiniCPM-o 5.5 专属四项（服务商切换时 applyVoiceProviderPreset 已清，这里兜底）；TLS 原样（三态里「沿用当前」= 不存）。
  */
 export function settleEntrySettings(entry: SavedVoiceEndpoint): SavedVoiceEndpoint {
   if (!isO5Entry(entry)) {
@@ -763,15 +811,21 @@ export function entryLiveVoice(entry: SavedVoiceEndpoint): string {
   return nonEmpty(entry.voice)?.trim() ?? GPT_LIVE_DEFAULT_VOICE;
 }
 
+/** 条目「使用」时写进运行键的协议：存的协议在该服务商词表里就用它，否则用服务商默认（MiniCPM-o 5.5 → semantic-v5，GPT-Live → gpt-live）。 */
 export function entryWireDialect(entry: SavedVoiceEndpoint): VoiceDialect {
   const preset = voiceProviderById(voiceProviderOfEntry(entry));
   if (entry.dialect !== undefined && preset.dialects.includes(entry.dialect)) return entry.dialect;
+  return defaultDialectOf(preset) ?? 'semantic-v5';
 }
 
 /**
  * 「使用」要写进运行键的值：只带条目里有定义且非空的键（无 Token / Key 不写，保留运行键现值）。前台两个例外总是写：
+ * - dialect：MiniCPM-o 5.5 条目写存的协议（没存或旧协议 = semantic-v5），GPT-Live 写 gpt-live——从 GPT-Live 切回 MiniCPM-o 5.5 时必须写回，否则停在 gpt-live；
+ * - checkpointProfileId（只 MiniCPM-o 5.5）：没钉 = 空串 = 跟随部署。
+ * 两个 init 音频键（ttsPromptAudioPath / systemRefAudioPath，只 MiniCPM-o 5.5）条目存了才写、没存保留现值（老条目兼容；现值按新协议
  * 多半用不了时由 staleAudioFieldsOnUse 给界面提示，不在这里改写）。
  * ENTRY_SETTING_FIELDS 五项存了才写，`[]` / `{}` / `false` 也照写（覆盖上一个端点留下的壳 / unit 策略 / 跳过校验）；没存保留现值。
+ * GPT-Live 只写 backendWsUrl / backendToken / dialect / TLS / liveModel / liveVoice（配方类键对它不生效，保留现值，切回 MiniCPM-o 5.5 时由 MiniCPM-o 5.5 条目重写）。
  * 写之前还要过一遍 writableActivation（旧核心没有的键 / 配置文件提供的键不写）。
  */
 export function activationPayload(role: ModelRole, entry: SavedEntry): Record<string, unknown> {
@@ -789,6 +843,11 @@ export function activationPayload(role: ModelRole, entry: SavedEntry): Record<st
     if (voiceProviderOfEntry(entry) === 'moss-live') return payload;
     // profile 每次都写：没钉 = 空串 = 跟随部署，不能沿用上一个端点的（部署注册了别的 profile 会直接拒掉 init）
     payload.checkpointProfileId = entryProfileId(entry) ?? '';
+    const semanticV5 = entryWireDialect(entry) === 'semantic-v5';
+    if (semanticV5) payload.refAudioLang = entry.refAudioLang === 'en' ? 'en' : 'zh';
+    if (!semanticV5 && nonEmpty(entry.ttsPromptAudioPath) !== undefined) payload.ttsPromptAudioPath = entry.ttsPromptAudioPath;
+    if (!semanticV5 && nonEmpty(entry.systemRefAudioPath) !== undefined) payload.systemRefAudioPath = entry.systemRefAudioPath;
+    // 其余四项只 MiniCPM-o 5.5：存了才写（`[]` 无壳 / `{}` 跟随部署照写）
     return { ...payload, ...endpointSettingsOf(entry as unknown as Record<string, unknown>) };
   }
   if (role === 'brain' && !isVoiceEntry(entry)) {
@@ -802,6 +861,7 @@ export function activationPayload(role: ModelRole, entry: SavedEntry): Record<st
 /**
  * 「使用」载荷的可写过滤（只管 ENTRY_SETTING_FIELDS 五项）：运行配置面里没有该键（旧核心：写了整次 PUT 被拒 unknown config key）
  * 或该键由配置文件提供（文件优先：写了也不生效，整次 PUT 还会被拒）→ 去掉，其余键原样；descriptor 没到 → 原样。
+ * 端点 / Token / 协议这些主键照旧原样写：它们被文件锁住时如实报错，不悄悄不切。
  */
 export function writableActivation(values: Readonly<Record<string, unknown>>, descriptor: ConfigNamespaceDescriptor | undefined): Record<string, unknown> {
   if (descriptor === undefined) return { ...values };
@@ -826,18 +886,27 @@ export function activationWithActiveId(role: ModelRole, entry: SavedEntry, descr
 }
 
 /**
+ * 协议下两个 init 音频键的口径：semantic-v4 = 本机 WAV（或 builtin:）；semantic-v3 / realtime-plain = 模型部署服务器上的路径
+ * （运行协议留空 = core 默认 semantic-v5）；gpt-live 不读这两个键 → undefined（看不出现值是按哪种口径填的）。
  */
 export function audioPathSemanticsOf(dialect: string | undefined): 'local' | 'server' | undefined {
+  if (isGptLiveDialect(dialect) || isMossLiveDialect(dialect) || dialect === 'semantic-v5') return undefined;
   return isBase64SemanticDialect(dialect) ? 'local' : 'server';
 }
 
 /**
+ * 「使用」一个 MiniCPM-o 5.5 条目时会原样沿用、但按条目协议多半用不了的音频运行键（返回键名，O5_AUDIO_PATH_FIELDS 顺序；不自动改写，
+ * 只给界面一句提示）。条件：条目没存该键（「使用」不写它、保留现值）、现值非空，且现值的口径与条目协议对不上——
+ * - 条目协议 semantic-v4（要本机文件）：现值不是 builtin:、当前运行协议按部署服务器路径理解（v3 / realtime-plain）。
  *   前端判断不了本机文件在不在，只能看口径：现值是按服务器路径填的，本机多半没有这个文件；
+ * - 条目协议 v3 / realtime-plain（要服务器路径）：现值是 builtin:（v3 开会话直接报错），或当前运行协议是 semantic-v4（现值是本机路径）。
+ * GPT-Live 条目 / 当前运行协议是 gpt-live（这两键不生效，看不出口径）且现值不是 builtin: → 不提示。
  */
 export function staleAudioFieldsOnUse(entry: SavedVoiceEndpoint, runtime: Pick<VoiceRuntime, 'dialect' | 'ttsPromptAudioPath' | 'systemRefAudioPath'>): string[] {
   if (voiceProviderOfEntry(entry) === 'gpt-live') return [];
   const target = audioPathSemanticsOf(entryWireDialect(entry));
   const current = audioPathSemanticsOf(runtime.dialect);
+  if (target === undefined) return [];
   const stored: Readonly<Record<string, string | undefined>> = { systemRefAudioPath: entry.systemRefAudioPath, ttsPromptAudioPath: entry.ttsPromptAudioPath };
   const values: Readonly<Record<string, string>> = { systemRefAudioPath: runtime.systemRefAudioPath, ttsPromptAudioPath: runtime.ttsPromptAudioPath };
   return O5_AUDIO_PATH_FIELDS.filter((key) => {
@@ -855,6 +924,7 @@ export const AUDIO_NOTICE_SECONDS = 10;
 
 /**
  * 「使用」/「保存并使用」一个前台条目后要给的一句音频提示（没有 → undefined）。descriptor 必须是「使用」之前的配置面——
+ * 写进去以后运行协议已经变了，就看不出现值是按哪种口径填的。字段名取配置面的字段标签（useConfig 已按当前语言替换），没有就用键名。
  */
 export function staleAudioNotice(entry: SavedEntry, descriptor: ConfigNamespaceDescriptor | undefined, t: Messages['settings']['modelsPanel']['list']): string | undefined {
   if (!isVoiceEntry(entry)) return undefined;
@@ -870,15 +940,22 @@ export function fieldLabelsOf(descriptor: ConfigNamespaceDescriptor | undefined,
   return keys.map((key) => descriptor?.fields.find((field) => field.key === key)?.uiHint.label ?? key);
 }
 
+/** 运行协议留空时 core 的默认（也是 MiniCPM-o 5.5 条目没存或存旧协议时「使用」写的值）。 */
+const DEFAULT_O5_DIALECT: VoiceDialect = 'semantic-v5';
 
 export interface RecipeSwitch {
+  /** 「使用」之前的运行协议（留空 = core 默认 semantic-v5）。 */
   from: string;
+  /** 条目协议（「使用」写进去的那个）。 */
   to: VoiceDialect;
   /** 条目没存、「使用」后沿用上一个端点值的配方项（ENTRY_RECIPE_FIELDS 顺序，非空）。 */
   missing: EntryRecipeField[];
 }
 
 /**
+ * 「使用」/「保存并使用」一个 MiniCPM-o 5.5 条目后要不要给一键「应用推荐配方」：条目协议与「使用」之前的运行协议不同（v3 ↔ v4 最常见；
+ * 从 GPT-Live 切回 MiniCPM-o 5.5 也算——运行键里的配方是更早那个 MiniCPM-o 5.5 端点留下的），且条目至少缺一项配方（missingRecipeFields）。
+ * GPT-Live 条目（配方不生效）/ 协议没变 / 配方都存了 → undefined。runtime 必须取「使用」之前的配置面（写进去以后协议已经变了）。
  */
 export function recipeSwitchOf(entry: SavedEntry, runtime: Pick<VoiceRuntime, 'dialect'>): RecipeSwitch | undefined {
   if (!isVoiceEntry(entry) || voiceProviderOfEntry(entry) === 'gpt-live') return undefined;
@@ -890,6 +967,7 @@ export function recipeSwitchOf(entry: SavedEntry, runtime: Pick<VoiceRuntime, 'd
   return missing.length > 0 ? { from, to, missing } : undefined;
 }
 
+/** 列表前台分区顶部那条「应用推荐配方」提示的内容：哪条条目、从哪个协议切到哪个、缺哪几项、条目地址（预选配方用）。 */
 export interface RecipeSuggestion extends RecipeSwitch {
   entryId: string;
   label: string;
@@ -928,6 +1006,7 @@ export function importRuntimeEntry(role: ModelRole, descriptor: ConfigNamespaceD
     // TLS 是端点属性：两种条目都快照现值（描述符没有该键 → 不带）
     const tls = runtime.tlsInsecureSkipVerify !== undefined ? { tlsInsecureSkipVerify: runtime.tlsInsecureSkipVerify } : {};
     if (isGptLiveDialect(runtime.dialect)) {
+      // 运行协议是 gpt-live：导成 GPT-Live 条目（模型名 / 音色取运行键，旧核心没有就用默认）
       return {
         ...base,
         provider: 'gpt-live',
@@ -942,9 +1021,11 @@ export function importRuntimeEntry(role: ModelRole, descriptor: ConfigNamespaceD
     const v4 = isBase64SemanticDialect(dialect);
     return {
       ...base,
+      // 其余协议都是 MiniCPM-o 5.5 协议：当前配置记 omni；配方快照现值（以后切回这条时整套恢复），v4 另记 standalone
       provider: DEFAULT_VOICE_PROVIDER_ID,
       backendWsUrl: runtime.backendWsUrl,
       ...(dialect !== undefined ? { dialect } : {}),
+      ...(dialect === 'semantic-v5' ? { refAudioLang: runtime.refAudioLang === 'en' ? 'en' : 'zh' } : runtime.refAudioLang !== undefined ? { refAudioLang: runtime.refAudioLang } : {}),
       ...tls,
       ...(v4 && runtime.standaloneEnabled !== undefined ? { standaloneEnabled: runtime.standaloneEnabled } : {}),
       ...runtimeRecipeOf(descriptor, { v4 }),
@@ -960,6 +1041,7 @@ export function blankEntry(role: ModelRole, id: string, now: number): SavedEntry
     const preset = voiceProviderById(DEFAULT_VOICE_PROVIDER_ID);
     const dialect = defaultDialectOf(preset);
     // 新条目的 TLS 明确存「校验证书」（false）：从自签端点切过来时不会把「跳过校验」留在运行键里
+    return { id, label: '', provider: preset.id, backendWsUrl: preset.endpoint, ...(dialect !== undefined ? { dialect } : {}), refAudioLang: 'zh', tlsInsecureSkipVerify: false, createdAt: now, updatedAt: now };
   }
   return { id, label: '', provider: 'custom', endpoint: '', model: '', createdAt: now, updatedAt: now };
 }
@@ -998,17 +1080,21 @@ export function normalizeEntry(entry: SavedEntry, now: number): SavedEntry {
   const note = nonEmpty(entry.note)?.trim();
   if (isVoiceEntry(entry)) {
     const backendToken = nonEmpty(entry.backendToken);
+    const refAudioLang = entry.refAudioLang === 'zh' || entry.refAudioLang === 'en' ? entry.refAudioLang : undefined;
     const checkpointProfileId = nonEmpty(entry.checkpointProfileId)?.trim();
     const ttsPromptAudioPath = nonEmpty(entry.ttsPromptAudioPath)?.trim();
     const systemRefAudioPath = nonEmpty(entry.systemRefAudioPath)?.trim();
     const model = nonEmpty(entry.model)?.trim();
     const voice = nonEmpty(entry.voice)?.trim();
+    const provider = nonEmpty(entry.provider)?.trim() ?? inferVoiceProvider(entry);
     return {
       id: entry.id,
       label: entry.label.trim(),
+      provider,
       backendWsUrl: entry.backendWsUrl.trim(),
       ...(backendToken !== undefined ? { backendToken } : {}),
       ...(entry.dialect !== undefined ? { dialect: entry.dialect } : {}),
+      ...(provider === 'omni' ? { refAudioLang: refAudioLang ?? 'zh' } : {}),
       ...(checkpointProfileId !== undefined ? { checkpointProfileId } : {}),
       ...(ttsPromptAudioPath !== undefined ? { ttsPromptAudioPath } : {}),
       ...(systemRefAudioPath !== undefined ? { systemRefAudioPath } : {}),
@@ -1076,8 +1162,11 @@ export function voiceProviderOfEntry(entry: SavedVoiceEndpoint): VoiceProviderId
 
 /**
  * 编辑器里换前台服务商（与 applyProviderPreset 同思路）：WS 地址只在「没填」或「还是上一个预设填的值」时换成新预设的地址
+ * （新预设没有地址时清空——上一个预设的官方地址对新服务商没意义；手改过的不覆盖）；协议在新服务商不支持时清掉、
+ * 不在其词表里时改成它的默认协议；新服务商不支持配方时清掉配方快照与 MiniCPM-o 5.5 专属项（profile / 两个音频 / standalone / 壳 / unit 策略 / 解码策略），
  * TLS 是端点属性、两边都读，保留；
  * 模型名 / 音色只对有预设候选的服务商（GPT-Live）保留，
+ * 没填时预填默认（gpt-live-1 / marin），换到 MiniCPM-o 5.5 时清掉。
  */
 /** 本机 / 回环地址：不拿来推 GPT-Live 网关。 */
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
@@ -1111,6 +1200,8 @@ export function applyVoiceProviderPreset(entry: SavedVoiceEndpoint, next: VoiceP
   const previous = voiceProviderById(voiceProviderOfEntry(entry));
   const preset = voiceProviderById(next);
   const presetEndpoint = (id: VoiceProviderId, fallback: string): string => (id === 'gpt-live' && options.gptLiveEndpoint !== undefined ? options.gptLiveEndpoint : fallback);
+  // rest 里留着 TLS（端点属性，MiniCPM-o 5.5 / GPT-Live 都读）
+  const { dialect, refAudioLang, checkpointProfileId, ttsPromptAudioPath, systemRefAudioPath, model, voice, standaloneEnabled, systemSegments, unitPolicy, decodingPolicy, ...rest } = entry;
   const out: SavedVoiceEndpoint = { ...rest, provider: preset.id };
   const url = entry.backendWsUrl.trim();
   // 手改过的地址不覆盖：只在空 / 仍是上一个服务商预填值（官方地址或推出来的网关地址）时换
@@ -1119,10 +1210,12 @@ export function applyVoiceProviderPreset(entry: SavedVoiceEndpoint, next: VoiceP
   const fallback = defaultDialectOf(preset);
   const nextDialect = dialect !== undefined && preset.dialects.includes(dialect) ? dialect : fallback;
   if (nextDialect !== undefined) out.dialect = nextDialect;
+  if (nextDialect === 'semantic-v5') out.refAudioLang = refAudioLang === 'en' ? 'en' : 'zh';
   if (preset.supportsRecipe) {
     if (checkpointProfileId !== undefined) out.checkpointProfileId = checkpointProfileId;
     if (ttsPromptAudioPath !== undefined) out.ttsPromptAudioPath = ttsPromptAudioPath;
     if (systemRefAudioPath !== undefined) out.systemRefAudioPath = systemRefAudioPath;
+    // standalone / 壳 / unit 策略 / 解码策略只对 MiniCPM-o 5.5：换到 GPT-Live 清掉，留在 MiniCPM-o 5.5 原样保留
     Object.assign(out, endpointSettingsOf({ standaloneEnabled, systemSegments, unitPolicy, decodingPolicy }));
   }
   const defaultModel = preset.models[0];

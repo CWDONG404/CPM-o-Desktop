@@ -5,7 +5,10 @@
  * 其它开关：FAKE_ACP_LOAD=1 声明 loadSession；FAKE_ACP_RESUME=1 声明 session/resume；
  * FAKE_ACP_IGNORE_CANCEL=1 忽略 session/cancel；FAKE_ACP_IGNORE_SIGTERM=1 忽略 SIGTERM；FAKE_ACP_STAY=1 stdin 结束也不退出。
  * FAKE_ACP_SET_MODE=1 支持 session/set_mode（=fail 时回错误）；FAKE_ACP_INITIAL_MODE 设 session/new 回的 currentModeId；
+ * FAKE_ACP_INFO_NAME / FAKE_ACP_INFO_VERSION 改 agentInfo（扮演钉版本适配器）；FAKE_ACP_IMAGE=1 声明 promptCapabilities.image。
+ * FAKE_ACP_GATE_FILE：coding 场景里提示词带「慢慢做」的一轮，等这个文件出现才收尾（测试借它让一轮一直「在跑」）。
  */
+import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs';
 
 const env = process.env;
 const scenario = env.FAKE_ACP_SCENARIO ?? 'basic';
@@ -193,6 +196,20 @@ async function onPrompt(id, params) {
       for (let i = 0; i < 48; i += 1) say(sid, piece);
       return done('end_turn');
     }
+    case 'coding': {
+      // coding 前台：正文 + 结尾一行口播摘要（FAKE_ACP_SUMMARY 可换摘要文案）
+      // 只看用户的话（运行说明之前）：运行说明里可能引用别的会话的标题（同目录提醒），不算
+      if (env.FAKE_ACP_GATE_FILE && JSON.stringify(params.prompt ?? '').split('\\n---\\n')[0].includes('慢慢做')) {
+        while (!existsSync(env.FAKE_ACP_GATE_FILE)) {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          if (pendingPrompt?.id !== id) return; // 被取消了
+        }
+      }
+      update(sid, { sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'Edit README.md', kind: 'edit', status: 'completed', rawInput: { path: 'README.md' } });
+      say(sid, '已在 README.md 里加了「安装」一节。\n\n');
+      say(sid, `【口播摘要】${env.FAKE_ACP_SUMMARY ?? 'README 加好了安装说明，不需要你再做什么。'}`);
+      return done('end_turn');
+    }
     case 'mcp-ask': {
       // 用 session/new 拿到的 mcpServers 连 MCP 桥，真走一遍 ask_user / report_progress
       const server = sessionMcpServers[0];
@@ -233,6 +250,7 @@ function onMessage(msg) {
           loadSession: env.FAKE_ACP_LOAD === '1',
           mcpCapabilities: { http: true, sse: false },
           sessionCapabilities: env.FAKE_ACP_RESUME === '1' ? { resume: {} } : {},
+          ...(env.FAKE_ACP_IMAGE === '1' ? { promptCapabilities: { image: true } } : {}),
         },
         authMethods: [],
         agentInfo: { name: env.FAKE_ACP_INFO_NAME ?? 'fake-acp', version: env.FAKE_ACP_INFO_VERSION ?? '0.0.1' },
@@ -254,6 +272,7 @@ function onMessage(msg) {
       say(params.sessionId, 'OLD HISTORY');
       return respond(id, {});
     case 'session/resume':
+      if (params.sessionId !== 'sess-old' && params.sessionId !== env.FAKE_ACP_RESUMABLE) return fail(id, -32602, 'session not found');
       return respond(id, {});
     case 'session/prompt':
       void onPrompt(id, params);

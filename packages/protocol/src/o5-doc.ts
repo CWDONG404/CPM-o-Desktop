@@ -127,6 +127,8 @@ export interface O5Doc {
 export interface O5DocMediaFile {
   zipPath: string;
   absPath: string;
+  /** Label-aware bytes; never fall back to the raw file when exporting AI audio. */
+  data?: Uint8Array;
 }
 
 /** buildO5Doc 结果（doc + zip 文件名 + 待打包媒体 + 转换告警）。 */

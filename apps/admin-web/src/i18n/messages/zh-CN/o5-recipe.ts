@@ -48,6 +48,7 @@ export const o5Recipe = {
   location: (where: string): string => `读取位置：${where}`,
   skippedEntries: (n: number): string => `目录里有 ${n} 条被跳过`,
   notes: '备注',
+  groups: { o5: 'MiniCPM-o 5.5 配方', prompts: '提示词', router: '路由器', other: '不在可写范围' },
   groupHints: {
     o5: '壳文本、参考音频、checkpoint、unit 策略与能力开关',
     prompts: '前台任务提示词、委派纪律、后台系统提示词',
@@ -59,6 +60,7 @@ export const o5Recipe = {
   status: { write: '将写入', same: '不变', 'locked-file': '配置文件锁定', rejected: '拒绝写入' },
   rejectReasons: {
     'bad-path': '键不是「命名空间.键」格式',
+    'out-of-scope': '配方只能写 MiniCPM-o 5.5 配方 / 提示词 / 路由器三组',
     'unknown-key': '当前版本没有这个配置项（可能要更新 CPM-o Desktop）',
     'not-allowed': '端点、凭据和来源设置不允许由配方写入',
     secret: '配方里不能带密钥',
@@ -70,7 +72,10 @@ export const o5Recipe = {
   expand: '展开',
   collapse: '收起',
   previewOnly: '只是预览：勾选分组后点「确认写入」才会改设置',
+  /** 一键「应用推荐配方」打开时（设置 › 模型与端点，「使用」一个协议变了又没存全配方的条目之后）：label = 条目名，dialect = 条目协议。 */
   preferIntro: (label: string, dialect: string): string => `已按「${label}」（${dialect}）预选匹配的推荐配方，可在下拉里换`,
+  preferNoMatch: (dialect: string): string => `这个来源里没有 ${dialect} 协议的配方，下拉里是其它协议的，写入前请核对`,
+  /** 勾选框：写入后把配方项记回条目（默认勾上；只在勾了 MiniCPM-o 5.5 配方组、配方协议与条目一致时出）。 */
   rememberToEntry: (label: string): string => `同时记到「${label}」：以后「使用」它会自动恢复壳文本、参考音频、unit 策略等配方项`,
   confirm: (n: number): string => (n > 0 ? `确认写入（${n} 项）` : '没有要写入的字段'),
   applied: (summary: string): string => `已写入：${summary}（可在「版本历史」回滚）`,

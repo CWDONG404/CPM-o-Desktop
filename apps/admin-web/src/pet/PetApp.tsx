@@ -10,6 +10,8 @@
  * - 角色切换：空闲立即切；会话中先结束会话再切（有进行中后台任务时先弹二选一）；加载失败保留当前角色并提示。
  * - 喊名字开始对话（pet.wakeToTalk，契约 §11）：待机且没有任何语音会话时开裸采集麦克风等唤醒词（useWakeToTalk / wake.ts），
  *   听到就播一下点按动作再开会话（与点按开始同一个 startSession，同样受单通道约束）；状态条附注武装状态（文案走 i18n）。
+ * - 桌宠模式（pet.mode）：duplex = 上面这套语音对话（原样不动）；cua = 只操作电脑（useCuaMode / cua.ts）——左键开始 / 再点停止听指令，
+ *   没有口播，气泡换成逐步进度（CuaFeed）；喊名字同样开始听指令；右键菜单「模式」切换（进行中的对话先结束）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -23,24 +25,29 @@ import { usePrompts } from '../store/prompts';
 import {
   BrowserMenu,
   Bubble,
+  CuaFeed,
   EndButton,
   EndChoiceCard,
   MicButton,
   NoticeBar,
+  OrbMessageFrame,
   PromptMiniCard,
   StatusChip,
   TaskBadge,
   TextInput,
 } from './Bubbles';
+import { cuaCaption, deriveCuaPetStatus } from './cua';
 import { createPointerBridge, usePassthroughRouting, usePetContextMenu, FLIP_HYSTERESIS_PX } from './gestures';
 import { PetCanvas } from './live2d/PetCanvas';
 import { OrbCanvas } from './orb/OrbCanvas';
+import { selectOrbActivity } from './orb/activity';
 import { PET_SCALE_MAX, PET_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_MIN, fetchRoles, resolveRole, scaledWindowSize, type RolePackageInfo } from './roles';
 import {
   INACTIVE_LIVE,
   endSession,
   requiresEndChoice,
   selectBubbles,
+  selectOrbBubbles,
   selectLiveDelegations,
   startAdminFeed,
   startSession,
@@ -48,18 +55,22 @@ import {
   type PetBubble,
 } from './session';
 import {
+  PET_MENU_MODE_PREFIX,
   PET_MENU_PIN_PREFIX,
   PET_MENU_ROLE_PREFIX,
   PET_MENU_SCALE_PREFIX,
   PET_MENU_ID,
   PET_ROUTE_CHAT,
   getPetShell,
+  isPetMode,
   isPetPinMode,
   type PetBrowserMenu,
   type PetMenuArgs,
+  type PetMode,
   type PetPinMode,
 } from './shell';
 import { derivePetStatus } from './status';
+import { useCuaMode } from './useCua';
 import { useWakeToTalk } from './useWakeToTalk';
 import { wakeChipLabel } from './wake';
 
@@ -83,6 +94,8 @@ interface PetConfig {
   startWithMainHidden: boolean;
   /** 喊名字开始对话（契约 §11；默认关）。 */
   wakeToTalk: boolean;
+  /** 桌宠模式（默认 duplex = 语音对话；cua = 只操作电脑）。 */
+  mode: PetMode;
 }
 
 const PET_DEFAULTS: PetConfig = {
@@ -100,6 +113,7 @@ const PET_DEFAULTS: PetConfig = {
   reduceMotion: false,
   startWithMainHidden: false,
   wakeToTalk: false,
+  mode: 'duplex',
 };
 
 function numberIn(value: unknown, min: number, max: number, fallback: number): number {
@@ -121,6 +135,7 @@ function readPetConfig(descriptor: ConfigNamespaceDescriptor | undefined): { con
   const role = values.get('role');
   const pinMode = values.get('pinMode');
   const scheme = values.get('mouseScheme');
+  const mode = values.get('mode');
   return {
     config: {
       enabled: bool('enabled'),
@@ -136,6 +151,7 @@ function readPetConfig(descriptor: ConfigNamespaceDescriptor | undefined): { con
       reduceMotion: bool('reduceMotion'),
       startWithMainHidden: bool('startWithMainHidden'),
       wakeToTalk: bool('wakeToTalk'),
+      mode: isPetMode(mode) ? mode : PET_DEFAULTS.mode,
     },
     locked,
   };
@@ -328,6 +344,12 @@ export function PetApp(): JSX.Element {
   // 状态机
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const liveDelegations = useMemo(() => selectLiveDelegations(delegations), [delegations]);
+  // 只操作电脑模式（duplex 模式下 enabled=false：不开任何通道、不碰语音对话会话）
+  const cuaMode = cfg.mode === 'cua';
+  const cua = useCuaMode({ enabled: cuaMode, bubbleSeconds: cfg.bubbleSeconds });
+  const cuaRef = useRef(cua);
+  cuaRef.current = cua;
+  const duplexView = derivePetStatus({
     connection: status,
     connectionError: storeError !== null && storeError !== dismissedError ? storeError : null,
     session,
@@ -337,6 +359,7 @@ export function PetApp(): JSX.Element {
     muted,
     liveElsewhere,
   });
+  const view = cuaMode ? deriveCuaPetStatus(duplexView, cua.phase, cua.route, cua.view) : duplexView;
 
   // 布局状态：贴顶翻转 / 水平翻转 / 贴边内容平移（拖拽期高频更新走 ref + 直改 style，同时同步进 state）
   const [flipped, setFlipped] = useState(false);
@@ -362,6 +385,11 @@ export function PetApp(): JSX.Element {
   const renderer = activeRole?.renderer;
   const hasRole = activeRole !== null;
   const winSize = useMemo(() => scaledWindowSize(renderer, cfg.scale, cfg.uiScale), [renderer, cfg.scale, cfg.uiScale]);
+  // 圆球与两行字幕一起锚定，翻转时只交换确认卡片的位置。
+  const orbMode = renderer === 'orb';
+  const uiBudget = Math.round((orbMode ? 140 : 180) * (cfg.uiScale / 100));
+  const captionHeight = Math.ceil(48 * cfg.uiScale / 100);
+  const stageHeight = orbMode ? Math.round(winSize.petHeight * 0.72) + captionHeight + 16 : winSize.petHeight;
   const restoredRef = useRef(false);
   useEffect(() => {
     if (!configReady || !hasRole) return undefined;
@@ -372,6 +400,7 @@ export function PetApp(): JSX.Element {
       if (!shell.native) return; // 浏览器：窗口位置没有意义，保持默认布局
       const layout = await shell.getLayout();
       if (cancelled) return;
+      const petHeight = Math.min(stageHeight, layout.height - uiBudget);
       const overlay = layout.height - petHeight;
       // 窗口贴顶 = 上次以翻转形态收尾
       setFlipped(layout.y < layout.workAreaY + overlay - FLIP_HYSTERESIS_PX);
@@ -382,6 +411,7 @@ export function PetApp(): JSX.Element {
     return () => {
       cancelled = true;
     };
+  }, [shell, configReady, hasRole, winSize.width, winSize.height, stageHeight, uiBudget, onHShift]);
 
   const prefersReduced = usePrefersReducedMotion();
   const reduceMotion = cfg.reduceMotion || prefersReduced;
@@ -491,13 +521,18 @@ export function PetApp(): JSX.Element {
   const menuArgs = useCallback((): PetMenuArgs => {
     const { view: current, cfg: config, roles: list, activeRole: role } = latest.current;
     const state = useInteractionSessionStore.getState();
+    const cuaNow = config.mode === 'cua' ? cuaRef.current : undefined;
     return {
+      active: cuaNow !== undefined ? cuaNow.phase !== 'off' || state.status !== 'idle' : state.status !== 'idle',
       muted: state.muted,
+      // cua 模式没有口播：「打断」= 取消正在执行的指令
+      speaking: cuaNow !== undefined ? cuaNow.view.steps.some((step) => step.status === 'running') || cuaNow.view.planning : current.status === 'speaking',
       mainVisible: mainVisibleRef.current ?? true,
       pinMode: config.pinMode,
       scale: config.scale,
       role: role?.id ?? config.role,
       roles: list.map((item) => ({ id: item.id, name: item.name })),
+      mode: config.mode,
     };
   }, []);
   const popupMenu = useCallback(() => shell.popupMenu(menuArgs()), [shell, menuArgs]);
@@ -507,6 +542,14 @@ export function PetApp(): JSX.Element {
     const { view: current, cfg: config } = latest.current;
     if (current.heldByMain) {
       showMain(PET_ROUTE_CHAT);
+      return;
+    }
+    // 只操作电脑：左键开始听指令 / 再点停止（三种鼠标方案相同；报错时点一下也是收掉）
+    if (config.mode === 'cua') {
+      if (!current.active) {
+        setDismissedError(null);
+        cuaRef.current.start();
+      } else cuaRef.current.stop();
       return;
     }
     if (!current.active) {
@@ -530,11 +573,16 @@ export function PetApp(): JSX.Element {
   // 唤醒动作复用点按反馈（Live2D tap 动作 / 圆球脉冲），wakeSignal 每次唤醒加一
   const [wakeSignal, setWakeSignal] = useState(0);
   const handleWake = useCallback(() => {
+    const { view: current, cfg: config } = latest.current;
     if (current.active || current.heldByMain) return;
     setWakeSignal((count) => count + 1);
     setDismissedError(null);
+    if (config.mode === 'cua') cuaRef.current.start();
+    else void startSession();
   }, []);
   const wake = useWakeToTalk({
+    // cua 模式 asr 路线自己开麦克风、不经会话 store：通道开着时也要解除唤醒武装（同一时刻只有一路声音）
+    enabled: cfg.wakeToTalk && !(cuaMode && cua.phase !== 'off'),
     petVisible: cfg.enabled && cfg.pinMode !== 'hidden',
     liveActive: live.active,
     onWake: handleWake,
@@ -546,15 +594,63 @@ export function PetApp(): JSX.Element {
   const handleSecondary = useCallback(() => {
     const { view: current, cfg: config } = latest.current;
     if (config.mouseScheme === 'left_start_right_stop' && current.active) {
+      if (config.mode === 'cua') cuaRef.current.stop();
+      else requestEnd();
       return;
     }
     popupMenu();
   }, [requestEnd, popupMenu]);
 
+  // 模式切换：写 pet.mode；语音对话进行中先结束（有进行中后台任务时先弹二选一）；cua 通道直接关
+  const requestModeSwitch = useCallback(
+    (mode: PetMode) => {
+      const { cfg: config } = latest.current;
+      if (mode === config.mode) return;
+      if (lockedRef.current.has('mode')) {
+        setConfigNotice({ text: '该项由配置文件锁定', tone: 'info' });
+        return;
+      }
+      const apply = (): void => void writeConfig({ mode });
+      if (config.mode === 'cua') {
+        cuaRef.current.stop();
+        apply();
+        return;
+      }
+      const state = useInteractionSessionStore.getState();
+      if (state.status === 'idle') {
+        apply();
+        return;
+      }
+      if (requiresEndChoice(state.delegations)) {
+        requestEnd({ hint: '切换模式需要先结束当前会话', after: apply });
+        return;
+      }
+      setSwitchHint('切换模式需要结束当前会话，已为你结束并切换');
+      requestEnd({ after: apply });
+    },
+    [writeConfig, requestEnd],
+  );
+
   // 菜单命令（壳原生菜单 / 页内菜单都从这里进；壳自己处理的项不在这里重复处理）
   const handleCommand = useCallback(
     (id: string) => {
+      const { view: current, cfg: config } = latest.current;
       const store = useInteractionSessionStore.getState();
+      if (id.startsWith(PET_MENU_MODE_PREFIX)) {
+        const mode = id.slice(PET_MENU_MODE_PREFIX.length);
+        if (isPetMode(mode)) requestModeSwitch(mode);
+        return;
+      }
+      if (config.mode === 'cua' && (id === PET_MENU_ID.toggleConversation || id === PET_MENU_ID.interrupt)) {
+        if (id === PET_MENU_ID.interrupt) cuaRef.current.cancel();
+        else if (current.active) cuaRef.current.stop();
+        else if (current.heldByMain) showMain(PET_ROUTE_CHAT);
+        else {
+          setDismissedError(null);
+          cuaRef.current.start();
+        }
+        return;
+      }
       if (id === PET_MENU_ID.toggleConversation) {
         if (current.active) requestEnd();
         else if (current.heldByMain) showMain(PET_ROUTE_CHAT);
@@ -587,6 +683,7 @@ export function PetApp(): JSX.Element {
       }
       // toggle-main / open-chat / open-settings / quit：壳处理（契约 §5）
     },
+    [requestEnd, showMain, requestRoleSwitch, writeConfig, requestModeSwitch],
   );
   const handleCommandRef = useRef(handleCommand);
   handleCommandRef.current = handleCommand;
@@ -603,6 +700,7 @@ export function PetApp(): JSX.Element {
   usePetContextMenu(pointer, { onSecondary: handleSecondary, onMenu: popupMenu });
 
   // 气泡：回合结束 / 会话结束后 bubbleSeconds 秒收起（原 collapseTurn 语义）；也可单条手动关
+  const bubbles = useMemo(() => orbMode ? selectOrbBubbles(transcript) : selectBubbles(transcript), [orbMode, transcript]);
   const [hidden, setHidden] = useState<{ user?: HiddenMark; assistant?: HiddenMark }>({});
   const userBubble = visibleBubble(bubbles.user, hidden.user);
   const assistantBubble = visibleBubble(bubbles.assistant, hidden.assistant);
@@ -612,6 +710,7 @@ export function PetApp(): JSX.Element {
     view.status === 'idle' ||
     view.status === 'error' ||
     (view.heldByMain && !streamingFollowed) ||
+    (assistantBubble !== null && !assistantBubble.streaming && (view.status === 'listening' || (orbMode && !speaking)));
   useEffect(() => {
     if ((userBubble === null && assistantBubble === null) || !settled) return undefined;
     const timer = window.setTimeout(() => setHidden({ user: markOf(bubbles.user), assistant: markOf(bubbles.assistant) }), cfg.bubbleSeconds * 1000);
@@ -622,10 +721,12 @@ export function PetApp(): JSX.Element {
 
   // 通知（一次只出一条）：角色加载失败 > 切换提示 > 配置写入结果 > 会话异常原因 > 连接期间的招呼语
   const errorText = view.status === 'error' ? (view.errorText ?? '') : '';
+  const greeting = !orbMode && !cuaMode && view.status === 'connecting' ? (activeRole?.persona?.greeting ?? '') : '';
   let notice: { text: string; tone: 'info' | 'error'; dismiss?: () => void } | null = null;
   if (roleError !== '') notice = { text: roleError, tone: 'error', dismiss: () => setRoleError('') };
   else if (switchHint !== '') notice = { text: switchHint, tone: 'info', dismiss: () => setSwitchHint('') };
   else if (configNotice !== null) notice = { ...configNotice, dismiss: () => setConfigNotice(null) };
+  else if (cuaMode && cua.notice !== null) notice = { text: cua.notice, tone: 'error', dismiss: cua.dismissNotice };
   else if (errorText !== '') {
     // 连接层报错（会话没建起来）可以关掉提示回到待机；会话里的报错点角色收掉会话
     const failure = storeError;
@@ -638,10 +739,37 @@ export function PetApp(): JSX.Element {
   }, []);
   const expirePrompt = useCallback((id: string) => usePrompts.getState().remove(id), []);
 
+  const taskMessages = useInteractionSessionStore((state) => orbMode ? state.delegationMessages : undefined);
+  const lastAction = useInteractionSessionStore((state) => orbMode ? state.delegationActions.at(-1) : undefined);
+  const [expiredAt, setExpiredAt] = useState(0);
+  const activity = useMemo(() => {
+    if (!taskMessages || view.status === 'connecting' || view.status === 'error') return undefined;
+    return selectOrbActivity(delegations, taskMessages, lastAction, view.active || following ? lane : undefined,
+      messages.activity, Math.max(Date.now(), expiredAt));
+  }, [taskMessages, lastAction, delegations, view.status, view.active, following, lane, messages.activity, expiredAt]);
+  const expiresAt = activity?.expiresAt;
+  useEffect(() => {
+    if (expiresAt === undefined) return undefined;
+    const timer = window.setTimeout(() => setExpiredAt(expiresAt), Math.max(0, expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+
   if (!configReady) return <div className="pet-root" />;
 
   // 期望舞台高按缩放算；窗口被工作区 clamp 时自适应缩小（气泡区保底 180 是 zoom 前的 CSS px，乘 uiScale 换算）
+  const petHeight = Math.max(0, Math.min(stageHeight, winHeight - uiBudget));
   const textChannel = session?.textChannel !== false;
+  const inputPaused = session?.switching === true || session?.active === false;
+  const orbSize = Math.max(0, petHeight - captionHeight - 16);
+  const orbActivity = notice || cuaMode ? undefined : activity?.label;
+  const orbLabel = view.status === 'idle' && chipLabel === view.label ? (cuaMode ? '点击圆球说指令' : '点击圆球开始对话') : chipLabel;
+  const orbText = cuaMode
+    ? (notice?.text ?? (cuaCaption(cua.view) || orbLabel))
+    : (notice?.text ?? (view.status === 'connecting' ? orbLabel : assistantBubble?.text.trim() || (orbActivity ? '' : orbLabel)));
+  // 只操作电脑：通道在听时可以键入指令（asr = cua.text；o5 = 会话文本通道）
+  const cuaCanType = cuaMode && cua.phase === 'listening';
+  const sendText = cuaMode ? cua.sendText : (text: string) => useInteractionSessionStore.getState().sendText(text);
+  const canType = cuaMode ? cuaCanType : view.active && textChannel && !inputPaused;
 
   return (
     <div
@@ -651,8 +779,16 @@ export function PetApp(): JSX.Element {
       data-flipped={flipped}
       data-h-flipped={hFlipped}
       data-pet-status={view.status}
+      data-renderer={orbMode ? 'orb' : 'live2d'}
     >
       <div className="pet-overlay" style={{ zoom: cfg.uiScale / 100 }}>
+        {!orbMode && (
+          <div className="pet-chips">
+            <StatusChip status={view.status} label={chipLabel} accent={accent} />
+            <TaskBadge count={liveDelegations.length} accent={accent} />
+          </div>
+        )}
+        {!orbMode && notice !== null && <NoticeBar text={notice.text} tone={notice.tone} {...(notice.dismiss !== undefined ? { onDismiss: notice.dismiss } : {})} />}
         {!orbMode && !cuaMode && <Bubble bubble={userBubble} onClose={() => setHidden((current) => ({ ...current, user: markOf(bubbles.user) }))} />}
         {!orbMode && !cuaMode && <Bubble bubble={assistantBubble} onClose={() => setHidden((current) => ({ ...current, assistant: markOf(bubbles.assistant) }))} />}
         {!orbMode && cuaMode && <CuaFeed view={cua.view} />}
@@ -668,10 +804,58 @@ export function PetApp(): JSX.Element {
           />
         )}
         {prompt !== undefined && <PromptMiniCard prompt={prompt} total={promptQueue.length} onRespond={respondPrompt} onExpire={expirePrompt} />}
+        {!orbMode && !cuaMode && (
+          <div className="pet-actions">
+            {view.active && <EndButton onEnd={() => requestEnd()} />}
+            {view.active && <MicButton muted={muted} disabled={inputPaused} onToggle={() => useInteractionSessionStore.getState().setMuted(!muted)} />}
+            {view.active && textChannel && <TextInput disabled={inputPaused} onSend={(text) => useInteractionSessionStore.getState().sendText(text)} />}
+          </div>
+        )}
+        {!orbMode && cuaMode && (
+          <div className="pet-actions">
+            {view.active && <EndButton onEnd={() => cua.stop()} />}
+            {cuaCanType && <TextInput onSend={cua.sendText} />}
+          </div>
+        )}
       </div>
       <div
+        ref={orbMode ? undefined : stageShiftRef}
         className="pet-stage"
+        style={{ height: petHeight, transform: !orbMode && hShift ? `translateX(${hShift}px)` : undefined }}
       >
+        {orbMode ? (
+          <>
+            <div className="orb-shift" ref={stageShiftRef} style={{ transform: hShift ? `translateX(${hShift}px)` : undefined }}>
+              <OrbCanvas
+                shell={shell}
+                pointer={pointer}
+                status={view.status}
+                muted={muted}
+                heldByMain={view.heldByMain}
+                size={orbSize}
+                reduceMotion={reduceMotion}
+                followMouse={cfg.followMouse}
+                followRange={cfg.followRange}
+                flipped={flipped}
+                onFlipChange={setFlipped}
+                hFlipped={hFlipped}
+                onHFlipChange={setHFlipped}
+                getHShift={getHShift}
+                onHShift={onHShift}
+                showHitArea={SHOW_HIT_AREA}
+                onTap={handleTap}
+              />
+            </div>
+            <div className="orb-subtitle" style={{ top: 8 + orbSize, ['--orb-shift' as string]: `${hShift}px`, fontSize: 13 * cfg.uiScale / 100 }}>
+              <OrbMessageFrame
+                text={orbText}
+                activity={orbActivity}
+                error={notice?.tone === 'error'}
+                onDismiss={notice?.dismiss}
+                onSend={canType ? sendText : undefined}
+              />
+            </div>
+          </>
         ) : activeRole !== null ? (
           <PetCanvas
             shell={shell}

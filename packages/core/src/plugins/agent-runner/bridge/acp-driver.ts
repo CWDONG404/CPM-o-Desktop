@@ -5,6 +5,8 @@
  * 取消（signal）：prompt 进行中先发 session/cancel，宽限 cancelGraceMs（缺省 2s）仍未收尾即杀进程；
  * 会话建立阶段取消则直接杀进程。启动前写入 launch.files（0600），结束后删除。
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import type { AgentBridgeHandlers, AgentEvent, AgentRunIdentity } from '../types';
 import { AcpClient } from './acp-client';
 import type { AcpPermissionHint } from './agent-policy';
@@ -12,6 +14,43 @@ import { collectTail, removeLaunchFiles, shutdownProcess, writeLaunchFiles, type
 import type { AcpImplementation, AcpMcpServer } from './acp-types';
 import { JsonRpcClosedError, JsonRpcError, JsonRpcTimeoutError } from './jsonrpc-ndjson';
 import { withinMs } from './signals';
+
+/** 随 prompt 附的一张图片（本机文件）。 */
+export interface AcpPromptImage {
+  path: string;
+  mimeType: string;
+}
+
+/**
+ * 单张图片附进 prompt 的字节上限：Anthropic API 单图 base64 后 ≤5MB（原始 ≈3.75MB）；超了不附（agent 仍可按路径自己打开，
+ * 它的读文件工具会缩图）。
+ */
+export const ACP_PROMPT_IMAGE_MAX_BYTES = 3_750_000;
+
+/** 图片 → ACP image 块（{ type:'image', mimeType, data }）；agent 不支持图片 / 读不了 / 太大的不附，原因记进 warnings。 */
+export function promptImageBlocks(images: ReadonlyArray<AcpPromptImage>, supported: boolean, warnings: string[]): Array<Record<string, unknown>> {
+  if (images.length === 0) return [];
+  if (!supported) {
+    warnings.push(`agent 没声明支持图片输入，${images.length} 张图片只给了路径。`);
+    return [];
+  }
+  const blocks: Array<Record<string, unknown>> = [];
+  for (const image of images) {
+    let data: Buffer;
+    try {
+      data = fs.readFileSync(image.path);
+    } catch (err) {
+      warnings.push(`图片读不了，没附上：${path.basename(image.path)}（${errorText(err)}）`);
+      continue;
+    }
+    if (data.length > ACP_PROMPT_IMAGE_MAX_BYTES) {
+      warnings.push(`图片太大（${Math.round(data.length / 1024)} KB），没附上，只给了路径：${path.basename(image.path)}`);
+      continue;
+    }
+    blocks.push({ type: 'image', mimeType: image.mimeType, data: data.toString('base64') });
+  }
+  return blocks;
+}
 
 export interface AcpLaunch {
   cmd: string;
@@ -44,6 +83,11 @@ export interface AcpRunOptions {
   /** 子进程基础环境（调用方按白名单组装）；launch.env 覆盖其上。 */
   env: Record<string, string>;
   prompt: string;
+  /**
+   * 随 prompt 附的图片（本机文件）：agent 声明 promptCapabilities.image 时作为 ACP image 块跟在文字后面；
+   * 不支持 / 文件读不了 / 太大时不附，只记一条提示（调用方应在文字里同时给出路径，agent 可自己打开）。
+   */
+  images?: ReadonlyArray<AcpPromptImage>;
   mcpServers?: AcpMcpServer[];
   /** session/new / load / resume 的 _meta（如 Claude 适配器的 settingSources 覆盖）。 */
   sessionMeta?: Record<string, unknown>;
@@ -225,6 +269,8 @@ export async function runAcpAgent(opts: AcpRunOptions): Promise<AcpRunResult> {
 
     const sid = sessionId;
     let cancelledByUs = false;
+    const imageBlocks = promptImageBlocks(opts.images ?? [], caps.promptCapabilities?.image === true, warnings);
+    const turn = client.prompt(sid, opts.prompt, imageBlocks);
     turn.catch(() => undefined);
     let result = await raceAbort(turn, abort.signal).catch(async (err: unknown) => {
       if (!(err instanceof RunCancelled)) throw err;

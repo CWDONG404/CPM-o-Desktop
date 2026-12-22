@@ -24,6 +24,13 @@ import * as o5AdapterPlugin from '../src/plugins/o5-adapter';
 import * as brainPlugin from '../src/plugins/brain';
 import * as bridgePlugin from '../src/plugins/interaction-bridge';
 import type { LlmClient } from '../src/plugins/brain';
+import * as userPromptPlugin from '../src/plugins/user-prompt';
+import * as agentRunnerPlugin from '../src/plugins/agent-runner';
+import * as codingAgentPlugin from '../src/plugins/coding-agent';
+import { ExecutorService } from '../src/services/executor';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const BUILTIN = 'builtin:ref_minicpm_signature_fix.wav';
 const V4 = { dialect: 'semantic-v4', systemRefAudioPath: BUILTIN, ttsPromptAudioPath: BUILTIN };
@@ -49,8 +56,11 @@ async function createHarness(
   ctx.plugin(SqliteService, { path: MEMORY_DB });
   ctx.plugin(ContentBlockStore);
   ctx.plugin(AgentBusService);
+  // coding 前台插件（给了 coding 配置才装）：开场白在 coding 前台会话里另看 coding-agent.sessionOpenerEnabled
+  if (options.coding !== undefined) ctx.plugin(ExecutorService, { workspacesRoot: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cpm-opener-')), 'workspaces') });
   ctx.plugin(configCenterPlugin);
   await ctx.start();
+  for (const [key, value] of Object.entries(options.coding ?? {})) ctx.configCenter.set('coding-agent', key, value);
   ctx.configCenter.set('o5-adapter', 'backendWsUrl', 'wss://203.0.113.10:7029/e/demo/v1/realtime?mode=audio');
   for (const [key, value] of Object.entries(config)) ctx.configCenter.set('o5-adapter', key, value);
   for (const [key, value] of Object.entries(options.interaction ?? {})) ctx.configCenter.set('interaction', key, value);
@@ -59,6 +69,11 @@ async function createHarness(
   ctx.plugin(taskSessionPlugin);
   ctx.plugin(o5AdapterPlugin);
   ctx.plugin(brainPlugin, { llm: stubLlm });
+  if (options.coding !== undefined) {
+    ctx.plugin(userPromptPlugin);
+    ctx.plugin(agentRunnerPlugin);
+    ctx.plugin(codingAgentPlugin);
+  }
   if (options.surface === 'cua') {
     // 假 cua 插件：O5 路线 live 会话 + 视频帧泵；captureVideoFrame 永远截回同一帧（模拟 cua-helper 的真实屏幕帧）。
     const frame = options.cuaFrame ?? Buffer.from([0xff, 0xd8, 0xc0]).toString('base64');
@@ -78,6 +93,7 @@ async function createHarness(
   const duplex = ctx.interactionBridge.createDuplex();
   duplex.onMessage((message) => messages.push(message));
   duplex.start();
+  duplex.handleClientMessage({ type: 'session.start', options: { muteOnConnect: false, ...(options.fc !== undefined ? { fc: options.fc } : {}), ...(options.surface !== undefined ? { surface: options.surface } : {}) } });
   await tick();
   await tick();
   const fireCreated = async (sessionId: string): Promise<void> => {
@@ -100,12 +116,32 @@ describe('会话开场预热：session.created 后主动注入一条开场引子
     expect(notes('session_opener_skipped')).toEqual([]);
   });
 
+  it('coding 前台会话：默认不打招呼（coding-agent.sessionOpenerEnabled 默认关），记 skipped(coding_surface_disabled)；打开就照常发', async () => {
+    const off = await createHarness({ ...V4, standaloneEnabled: true }, { coding: {}, surface: 'coding' });
+    await tick();
+    expect(standalones(off.outbound)).toEqual([]);
+    expect(off.notes('session_opener_skipped')).toEqual([expect.objectContaining({ reason: 'coding_surface_disabled' })]);
+    const on = await createHarness({ ...V4, standaloneEnabled: true }, { coding: { sessionOpenerEnabled: true }, surface: 'coding' });
+    expect(standalones(on.outbound)).toEqual([{ type: 'input.standalone', text: DEFAULT_OPENER }]);
+    // session.state 回报发起界面（台账据此标会话、coding 前台只回灌自己的）
+    const states = on.messages.filter((message) => message.type === 'session.state');
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.every((message) => message.type === 'session.state' && message.surface === 'coding')).toBe(true);
+  });
+
+  it('原管理界面会话（不带 surface）：coding 前台的开关关着也照常打招呼；session.state 不带 surface', async () => {
+    const { outbound, messages } = await createHarness({ ...V4, standaloneEnabled: true }, { coding: {} });
+    expect(standalones(outbound)).toEqual([{ type: 'input.standalone', text: DEFAULT_OPENER }]);
+    expect(messages.some((message) => message.type === 'session.state' && message.surface !== undefined)).toBe(false);
+  });
+
   it('自定义引子文案：发自定义文案（非默认）', async () => {
     const custom = '你好呀，我在，有什么可以帮你的吗？';
     const { outbound } = await createHarness({ ...V4, standaloneEnabled: true }, { interaction: { sessionOpenerPrompt: custom } });
     expect(standalones(outbound)).toEqual([{ type: 'input.standalone', text: custom }]);
   });
 
+  it('gpt-live + 文本通道开：开场引子是 MiniCPM-o 5.5 语音模型特性，不对 gpt-live 注入，记 skipped(dialect_excluded)', async () => {
     // gpt-live 的就绪 lifecycle(session.created) 由解码服务端 session.started 帧产生（见 wire-dialect-gpt-live）
     const { ctx, outbound, notes } = await createHarness({ ...LIVE, standaloneEnabled: true }, { created: false });
     ctx.o5.ws.dispatch({ type: 'session.started', session: { id: 'live-1' } });

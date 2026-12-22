@@ -1,4 +1,5 @@
 // 桌宠界面小件（自原桌宠 renderer/pet/Bubbles.tsx 移植并按 CPM-o Desktop 改造）：状态条、后台任务小标、气泡、通知条、
+// 结束 / 静音 / 文本输入按钮、结束二选一小卡、授权 / 提问小卡、「只操作电脑」进度气泡、浏览器退化的页内右键菜单。
 // 能接住鼠标的元素都带 data-interactive（穿透路由据此放行，见 gestures.ts）。图标用 @ant-design/icons。
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -12,6 +13,7 @@ import {
   CloseOutlined,
   EditOutlined,
   InfoCircleOutlined,
+  LoadingOutlined,
   PoweroffOutlined,
   QuestionCircleOutlined,
   RightOutlined,
@@ -25,6 +27,7 @@ import type { UserPrompt, UserPromptResponse } from '@cpmo/protocol';
 import { AI_CONTENT_LABEL, contentLabellingEnabled } from '../components/compliance/contentLabel';
 import { openExternalUrl } from '../desktop/bridge';
 import { primaryModifierLabel } from '../desktop/platform';
+import { cuaDoneText, cuaViewHasContent, type CuaStepLine, type CuaView } from './cua';
 import type { PetBubble } from './session';
 import type { PetBrowserMenu, PetMenuItem } from './shell';
 import type { PetStatus } from './status';
@@ -53,6 +56,68 @@ export function TaskBadge({ count, accent }: { count: number; accent: string }):
     <div className="task-badge" data-interactive title="后台正在执行的任务" style={{ color: accent }}>
       <ThunderboltOutlined />
       后台任务 {count}
+    </div>
+  );
+}
+
+// 圆球只有一个字幕框。点字幕原位键入，未编辑时仍可右键打开菜单。
+export function OrbMessageFrame({ text, activity, error, onSend, onDismiss }: {
+  text: string;
+  activity: string | undefined;
+  error: boolean;
+  onSend: ((value: string) => boolean) | undefined;
+  onDismiss: (() => void) | undefined;
+}): JSX.Element {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const caption = useRef<HTMLSpanElement>(null);
+  const canSend = onSend !== undefined;
+  useLayoutEffect(() => {
+    const node = caption.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [text, editing, activity]);
+  useEffect(() => {
+    if (!canSend) {
+      setEditing(false);
+      setDraft('');
+    }
+  }, [canSend]);
+  const activate = onDismiss ?? (onSend ? () => setEditing(true) : undefined);
+  const hint = onDismiss ? '点击关闭提示' : onSend ? '点击输入文字' : '';
+  return (
+    <div className="orb-message-frame" data-interactive data-pet-menu data-error={error}>
+      {editing && onSend && !onDismiss ? (
+        <input
+          autoFocus
+          aria-label="输入文字"
+          placeholder="输入文字，回车发送"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => setEditing(false)}
+          onKeyDown={(event) => {
+            if (isComposingEnter(event)) return;
+            if (event.key === 'Escape') setEditing(false);
+            if (event.key === 'Enter' && draft.trim() && onSend(draft)) {
+              setDraft('');
+              setEditing(false);
+            }
+          }}
+        />
+      ) : (
+        <span
+          className="orb-caption"
+          title={[text, activity, hint, '右键打开桌宠菜单'].filter(Boolean).join(' · ')}
+          role={activate ? 'button' : 'status'}
+          tabIndex={activate ? 0 : undefined}
+          onClick={activate}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') activate?.();
+          }}
+        >
+          {text && <span ref={caption} className="orb-reply">{text}</span>}
+          {activity && <span className="orb-activity">{activity}</span>}
+        </span>
+      )}
     </div>
   );
 }
@@ -116,7 +181,52 @@ export function Bubble({ bubble, onClose }: { bubble: PetBubble | null; onClose?
   );
 }
 
+// ─── 「只操作电脑」进度气泡（pet.mode='cua'） ──────────────────
+
+function CuaStepIcon({ status }: { status: CuaStepLine['status'] }): JSX.Element {
+  if (status === 'running') return <LoadingOutlined />;
+  if (status === 'done') return <CheckOutlined />;
+  if (status === 'failed') return <CloseOutlined />;
+  return <RightOutlined />;
+}
+
+/**
+ * 一条指令的进度（不出声，全靠这个气泡）：识别中的临时字（弱化）→ 定稿指令 → 规划中 → 逐步动作（转圈 / ✓ / ✗ + 原因）
+ * → 需要补充的问题 / 错误 / 收尾结论。没有内容时不渲染。
+ */
+export function CuaFeed({ view, onClose }: { view: CuaView; onClose?: () => void }): JSX.Element | null {
+  if (!cuaViewHasContent(view)) return null;
   const { partial, command, planning, steps, ask, say, error, done } = view;
+  const doneText = error === undefined ? cuaDoneText(view) : undefined;
+  return (
+    <div className="bubble bubble-assistant cua-feed" data-interactive role="status" aria-live="polite">
+      {onClose && (
+        <button className="bubble-close" title="关闭气泡" onClick={onClose}>
+          <CloseOutlined />
+        </button>
+      )}
+      {command !== undefined && <div className="cua-line cua-command">「{command}」</div>}
+      {partial !== undefined && partial !== '' && <div className="cua-line cua-partial">{partial}…</div>}
+      {planning && (
+        <div className="cua-line cua-step cua-step-running">
+          <span className="cua-icon">
+            <LoadingOutlined />
+          </span>
+          <span className="cua-label">规划中…</span>
+        </div>
+      )}
+      {steps.map((step) => (
+        <div key={step.step} className={`cua-line cua-step cua-step-${step.status}`}>
+          <span className="cua-icon">
+            <CuaStepIcon status={step.status} />
+          </span>
+          <span className="cua-label">
+            {step.label}
+            {step.status === 'running' ? '…' : step.status === 'skipped' ? '（跳过）' : ''}
+            {step.message !== undefined && <span className="cua-reason">{step.message}</span>}
+          </span>
+        </div>
+      ))}
       {say !== undefined && (
         <div className="cua-line cua-say">
           <span className="cua-icon">
@@ -125,6 +235,32 @@ export function Bubble({ bubble, onClose }: { bubble: PetBubble | null; onClose?
           <span className="cua-label">{say}</span>
         </div>
       )}
+      {ask !== undefined && (
+        <div className="cua-line cua-ask">
+          <span className="cua-icon">
+            <QuestionCircleOutlined />
+          </span>
+          <span className="cua-label">{ask}</span>
+        </div>
+      )}
+      {error !== undefined && (
+        <div className="cua-line cua-error">
+          <span className="cua-icon">
+            <WarningOutlined />
+          </span>
+          <span className="cua-label">{error}</span>
+        </div>
+      )}
+      {done !== undefined && doneText !== undefined && (
+        <div className={`cua-line cua-done${done.ok ? '' : ' cua-done-failed'}`}>
+          <span className="cua-icon">{done.ok ? <CheckOutlined /> : <CloseOutlined />}</span>
+          <span className="cua-label">{doneText}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── 操作按钮 ────────────────────────────────────────────────
 
 /** 结束会话按钮（会话中常显）。 */
@@ -137,13 +273,16 @@ export function EndButton({ onEnd }: { onEnd: () => void }): JSX.Element {
 }
 
 /** 麦克风开关（图标随静音状态切换）。 */
+export function MicButton({ muted, disabled, onToggle }: { muted: boolean; disabled?: boolean; onToggle: () => void }): JSX.Element {
   return (
+    <button className={`icon-btn${muted ? ' active' : ''}`} disabled={disabled} data-interactive title={muted ? '取消静音' : '静音麦克风'} onClick={onToggle}>
       {muted ? <AudioMutedOutlined /> : <AudioOutlined />}
     </button>
   );
 }
 
 /** 辅助文本输入（文本通道；不占首屏主操作）：单行 + 可放大成黑板式输入。 */
+export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (text: string) => boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [large, setLarge] = useState(false);
   const [value, setValue] = useState('');
@@ -156,12 +295,14 @@ export function EndButton({ onEnd }: { onEnd: () => void }): JSX.Element {
   }, [open, large]);
 
   const send = (): boolean => {
+    if (disabled || !value.trim() || !onSend(value)) return false;
     setValue('');
     return true;
   };
 
   if (!open) {
     return (
+      <button className="text-toggle" disabled={disabled} data-interactive onClick={() => setOpen(true)} title="文本输入">
         <EditOutlined />
       </button>
     );
@@ -191,6 +332,7 @@ export function EndButton({ onEnd }: { onEnd: () => void }): JSX.Element {
           </button>
         </div>
         <textarea
+          disabled={disabled}
           ref={areaRef}
           value={value}
           placeholder={`输入内容…（Enter 换行，${sendKey} 或点击按钮发送，Esc 收起）`}
@@ -210,6 +352,7 @@ export function EndButton({ onEnd }: { onEnd: () => void }): JSX.Element {
             onClick={() => {
               if (send()) setLarge(false);
             }}
+            disabled={disabled || !value.trim()}
           >
             <SendOutlined />
             发送
@@ -222,6 +365,7 @@ export function EndButton({ onEnd }: { onEnd: () => void }): JSX.Element {
   return (
     <div className="text-input" data-interactive>
       <input
+        disabled={disabled}
         ref={inputRef}
         value={value}
         placeholder="输入文本…"
@@ -240,6 +384,7 @@ export function EndButton({ onEnd }: { onEnd: () => void }): JSX.Element {
       <button
         type="button"
         className="btn btn-primary btn-sm btn-icon"
+        disabled={disabled || !value.trim()}
         onClick={() => {
           if (send()) setOpen(false);
         }}

@@ -190,6 +190,7 @@ export function rebuildDelegationMessages(events: WireEventRecord[]): Record<str
     if (record.eventType !== 'delegation.message') continue;
     const payload = parsePayload(record);
     if (payload === undefined || payload.type !== 'delegation.message') continue;
+    const { delegationId, seq, role, kind, content, card, progress, tool, iteration, ts } = payload as Record<string, unknown>;
     if (typeof delegationId !== 'string' || typeof seq !== 'number' || typeof content !== 'string') continue;
     if (role !== 'assistant' && role !== 'user' && role !== 'tool') continue;
     // 类别按字符串收（tool_call / thinking / subagent / question / answer 等新类别照样回灌；
@@ -206,6 +207,13 @@ export function rebuildDelegationMessages(events: WireEventRecord[]): Record<str
       content,
       ...(coerced !== null ? { card: coerced } : {}),
       ...(progress !== undefined ? { progress: progress as BrainTaskMessage['progress'] } : {}),
+      ...(tool && typeof tool === 'object' && 'name' in tool && typeof tool.name === 'string' ? {
+        tool: {
+          name: tool.name,
+          ...('callId' in tool && typeof tool.callId === 'string' ? { callId: tool.callId } : {}),
+          ...('runId' in tool && typeof tool.runId === 'string' ? { runId: tool.runId } : {}),
+        },
+      } : {}),
       iteration: typeof iteration === 'number' ? iteration : 0,
       ts: typeof ts === 'number' ? ts : record.createdAt,
     });

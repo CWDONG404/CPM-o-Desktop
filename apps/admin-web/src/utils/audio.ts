@@ -10,6 +10,7 @@
  * - 视频抓帧不在这里：合成与编码见 utils/videoCompositor，抓帧时机（锁在 unit 切点前）见 utils/frameClock。
  */
 
+/** MiniCPM-o 5.5 上行采样率（16kHz mono）。 */
 export const MIC_TARGET_SAMPLE_RATE = 16_000;
 /** 上行分块大小（samples @16kHz ≈ 128ms/块，一秒约 8 块）。 */
 export const MIC_CHUNK_SAMPLES = 2_048;
@@ -52,6 +53,7 @@ export const MIC_ANTIALIAS_TAPS = 127;
 /**
  * 抗混叠低通（Blackman 窗 sinc，奇数阶、线性相位、直流增益归一为 1）。输入采样率不高于 16kHz 时不需要降采样，
  * 返回单位冲激（等于不滤波）。主线程按 AudioContext 实际采样率算好，经 processorOptions 交给 worklet。
+ * 以前 48k→16k 只做线性插值、不低通：8kHz 以上的成分（擦音、键盘、风扇、电流声）会折叠进语音带，ASR 与 MiniCPM-o 5.5 都吃这份音频。
  */
 export function designLowpassFir(sampleRate: number, cutoffHz: number = MIC_ANTIALIAS_CUTOFF_HZ, numTaps: number = MIC_ANTIALIAS_TAPS): Float32Array {
   if (!(sampleRate > MIC_TARGET_SAMPLE_RATE) || numTaps < 3) return Float32Array.of(1);
@@ -105,6 +107,14 @@ class Pcm16Downsampler extends AudioWorkletProcessor {
     this.readPos = this.half;
     this.out = new Int16Array(${MIC_CHUNK_SAMPLES});
     this.outLen = 0;
+    this.paused = false;
+    this.port.onmessage = ({ data }) => {
+      this.paused = data.paused;
+      this.buffer = new Float32Array(this.half);
+      this.readPos = this.half;
+      this.outLen = 0;
+      if (!this.paused) this.port.postMessage({ resumed: data.epoch });
+    };
   }
   filtered(x, i) {
     const taps = this.taps;
@@ -114,6 +124,7 @@ class Pcm16Downsampler extends AudioWorkletProcessor {
     return acc;
   }
   process(inputs) {
+    if (this.paused) return true;
     const channel = inputs[0] && inputs[0][0];
     if (!channel || channel.length === 0) return true;
     const merged = new Float32Array(this.buffer.length + channel.length);
@@ -148,6 +159,7 @@ registerProcessor('pcm16-downsampler', Pcm16Downsampler);
 export interface MicCapture {
   /** 读当前输入电平（0..1，VU 表用；调用方自定采样节奏）。 */
   readLevel(): number;
+  setPaused(paused: boolean): void;
   close(): void;
   /** 实际在用的设备名（MediaStreamTrack.label；浏览器没给时为空串）。 */
   readonly label: string;
@@ -230,6 +242,14 @@ export async function createMicCapture(onChunk: (pcm16: Int16Array) => void, opt
     // 抗混叠低通按 AudioContext 实际采样率现算（48k / 44.1k / 设备自定），16kHz 及以下返回单位冲激
     processorOptions: { taps: Array.from(designLowpassFir(context.sampleRate)) },
   });
+  let paused = false;
+  let epoch = 0;
+  let resumed = true;
+  worklet.port.onmessage = (event: MessageEvent<Int16Array | { resumed: number }>) => {
+    if ('resumed' in event.data) {
+      if (event.data.resumed === epoch) resumed = true;
+    } else if (!paused && resumed) onChunk(event.data);
+  };
 
   // worklet 输出静音，经 0 增益接 destination 只为让图被持续调度
   const silentGain = context.createGain();
@@ -252,6 +272,15 @@ export async function createMicCapture(onChunk: (pcm16: Int16Array) => void, opt
   return {
     label: identity.label,
     deviceId: identity.deviceId,
+    readLevel: () => paused ? 0 : analyserLevel(analyser, timeDomain),
+    setPaused(next) {
+      if (closed || paused === next) return;
+      paused = next;
+      resumed = false;
+      for (const track of stream.getAudioTracks()) track.enabled = !next;
+      // Reset partial PCM and wait for the worklet acknowledgement before accepting new blocks.
+      worklet.port.postMessage({ paused: next, epoch: ++epoch });
+    },
     close() {
       closed = true;
       identity.track?.removeEventListener('ended', onEnded);
@@ -312,6 +341,7 @@ type SinkContext = AudioContext & { setSinkId(sinkId: string): Promise<void> };
 // ─── 下行播放队列 ─────────────────────────────────────────────
 
 /**
+ * 每段口播开播前先垫的量（秒）。MiniCPM-o 5.5 双工按上行音频时钟逐 unit 出口播（一 unit 一块、每块 1s），到达节奏≈实时、没有富余：
  * 来一块播一块的话，任何一块比上一块播完晚到（上行切 unit 的 128ms 量化 / 服务端推理 / 网络 / 主线程抖动）都会断流，听感一卡一卡；
  * 会话回放播的是同一批音频按顺序拼好的整段 wav，所以不卡。取值按桌面库 10-04～10-14 的 wire 台账模拟：
  * 不垫时 65% 的口播回合至少断一次，垫 500ms 后 96% 的回合零断流（v4 会话全部零断流）；代价是每回合开口晚这么多。
@@ -321,6 +351,7 @@ type SinkContext = AudioContext & { setSinkId(sinkId: string): Promise<void> };
 export const PLAYBACK_PREROLL_SEC = 0.5;
 /**
  * 排程尾巴已落后当前时刻超过它 = 上一段早播完了，这块算新一段口播（按开播垫量）；没超过算同一段里的断流，
+ * 立即续播不再补垫——MiniCPM-o 5.5 的断流基本是孤立的一次迟到，补垫不减少次数、只多出静音（同一批台账模拟）。
  */
 export const PLAYBACK_NEW_RUN_GAP_SEC = 0.5;
 

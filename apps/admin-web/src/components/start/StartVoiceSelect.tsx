@@ -1,6 +1,7 @@
 /**
  * 开始页「会话选项」里的「音色」下拉（StartOptionsPanel 网格的一行，排在「语种」之后）：写的是全局设置 o5-adapter.voice
  * （等于改 设置 › 音色；选项与禁用口径见 startVoice.ts）。下拉底部「管理音色…」打开设置的「音色」分组（VOICE_SETTINGS_PATH）。
+ * 协议不是 semantic-v4 / 配置文件锁定时整个下拉禁用，悬停说明原因（禁用的 Select 不发鼠标事件，Tooltip 挂外层 span）。
  * 走查定位：.cpm-start-voice（下拉）、「管理音色…」data-action="manage-voices"。
  */
 import { useState, type CSSProperties } from 'react';
@@ -29,6 +30,7 @@ export interface StartVoiceSelectProps {
 
 export function StartVoiceSelect({ words, style }: StartVoiceSelectProps) {
   const selection = useVoiceSelection();
+  const model = startVoiceModel({ setting: selection.setting, voices: selection.voices, unavailable: selection.unavailable, dialect: selection.dialect, refAudioLang: selection.refAudioLang }, words);
   const disabled = model.disabledReason !== undefined;
   // 受控展开：点「管理音色…」先收起下拉再开设置——不收的话下拉浮层会留在设置弹窗上面
   const [open, setOpen] = useState(false);

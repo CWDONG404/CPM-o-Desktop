@@ -12,6 +12,7 @@
  * - 思考轨（transcript.think begin/delta/end，帧由打断线解码后转发；按 type 字符串识别）：begin→end 一段一行，
  *   缺 end 的在下一个 begin / 会话结束时收束；
  * - 系统提示：session.state 的 error（去重）、prompt.request（授权请求 / 后台提问）各一行。
+ * - 语音识别行的 meta.utteranceIds 记下合并进来的录音段 id（插件按识别文本找回，见 index.ts withSpokenAt）。
  * 单段超过 16000 字提前落一行（meta.truncated），防无边界的长段撑爆内存。
  */
 import { TRANSCRIPT_ASR_MERGE_GAP_MS, TRANSCRIPT_SEGMENT_MAX_CHARS } from '../../constants';
@@ -155,6 +156,12 @@ export class TranscriptAggregator {
       this.user.lastTs = now;
       if (spokenAt !== undefined && spokenAt < this.user.startTs) this.user.startTs = spokenAt;
       this.user.meta.segments = Number(this.user.meta.segments ?? 1) + 1;
+    }
+    // 合并进本行的录音段（插件按识别文本找回；找不到的分段不记）
+    const utteranceId = str(frame.utteranceId);
+    if (utteranceId !== '') {
+      const ids = Array.isArray(this.user.meta.utteranceIds) ? (this.user.meta.utteranceIds as string[]) : [];
+      if (!ids.includes(utteranceId)) this.user.meta.utteranceIds = [...ids, utteranceId];
     }
     if (this.user.text.length >= TRANSCRIPT_SEGMENT_MAX_CHARS) this.flushUser({ truncated: true });
   }

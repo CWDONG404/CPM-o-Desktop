@@ -1,0 +1,160 @@
+/* =============================================================================
+ * 液态玻璃 · 透明度（appearance.transparency，设置 › 外观的滑杆）——第 5 层，排在 palettes.css 之后（theme/GlassLayer.tsx 定顺序）。
+ *
+ * 生效条件：<html data-cpm-theme="glass" data-cpm-transparency="<0–100>">。data-cpm-transparency 只在透明度不是默认值 50 时才有
+ *   （theme/appearance.ts 的 applyTransparencyToElement / index.html 第三段首帧脚本），所以默认档本文件一条都不匹配——
+ *   默认档与改版前逐像素一致是结构上保证的，不靠数值凑。变量 --cpm-glass-transparency = 透明度 / 100（0–1），与属性同进同退。
+ *   标准档（含系统「减少透明度」时强制的标准档）没有 data-cpm-theme='glass'，同样一条都不匹配。
+ *
+ * f(t)（t = 透明度 / 100，不动点 t0 = 0.5）：拆成往「实」走的进度 o 与往「通透」走的进度 c，两者至多一个非零，t0 处都是 0：
+ *     o = max(0, 0.5 − t) × 2        c = max(0, t − 0.5) × 2
+ *   - 窗口雾（最强，只在原生材质 data-cpm-material=native 下有——浏览器 / 没有原生材质时页面背后没有桌面）：
+ *       通透侧：雾整层 opacity = 1 − c × (1 − 留底)，t = 1 时浅色方案只留 15% 的雾（≈ 0.07–0.1，基本只剩系统玻璃自己的磨砂），
+ *       暗色方案留 40%（≈ 0.29）：暗底浅字压在亮壁纸上掉得快，雾全撤时 Tahoe / Sonoma 壁纸上页面次要字实测只有 3.3:1，留 40% 回到 ≥ 4.6；
+ *       实侧：雾上再叠一层页面底色 --cpm-pal-bg-layout，alpha = 0.72 × o（t = 0 时合成 ≈ 0.85–0.92，桌面几乎不透）。
+ *     不改各方案的雾色（glass-a2.css 第 2 节 / palettes.css B 段），只叠加 / 淡出，所以雾色与配色逐方案一致。
+ *   - 玻璃底（温和：卡片 / 常驻浮层 / 右栏 / 气泡 / 任务卡 / 输入框 / antd 浮层）：alpha × k，k = 1 + 0.3·o − 0.35·c ∈ [0.65, 1.3]，
+ *       再夹在 [min(原 alpha, 下限), max(原 alpha, 0.94 / 0.96)]——带字的面不低于可读下限：
+ *       浅色方案 0.46（浮层 0.62），暗色方案另算 0.5（浮层 0.78：暗底浅字压在亮壁纸上掉得更快）。原 alpha 本来就低于下限的面
+ *       （暗色方案 7% 白的助手气泡等）通透侧不再降。
+ *     颜色不动、只换 alpha：用相对颜色语法 rgb(from <原色> r g b / <新 alpha>)，<原色> 就是被覆盖那条规则里的原值（下面每条注明出处，
+ *     test/transparency-css.test.ts 逐条核对原规则还在、原值没变）。相对颜色语法 Safari 18 / Chrome 119 起才有：整段包在 @supports 里，
+ *     更老的内核上玻璃底不跟着变（窗口雾那条不依赖它，照样生效）。
+ *
+ * 选择器 = 被覆盖那条规则的原选择器，在根上插一个 :where([data-cpm-transparency])（零优先级）：与原规则优先级完全相同、排在它后面，
+ *   所以只顶掉那一条的那一个声明——原来压过它的悬停 / 焦点 / 容器内 / 更高优先级规则照样压过（这些态的底不跟滑杆变）。
+ *   glass.css 的规则以 [data-cpm-theme='glass'] 开头（不带 html），这里照抄；glass-a2.css / palettes.css 的以 html[…] 开头，也照抄。
+ *
+ * 开销：只换数值，不加 backdrop-filter、不加动画；拖动时每次只改 <html> 上一个变量（样式重算 + 重绘，不重排）。
+ * ============================================================================= */
+
+/* ─── 1. 变量：t、o、c 与两套配方（只在属性存在时才有） ─────────────────────────────── */
+html[data-cpm-theme='glass'][data-cpm-transparency] {
+  --cpm-gt: var(--cpm-glass-transparency, 0.5);
+  --cpm-gt-o: calc(max(0, 0.5 - var(--cpm-gt)) * 2);
+  --cpm-gt-c: calc(max(0, var(--cpm-gt) - 0.5) * 2);
+  /* 窗口雾：通透侧整层淡到留底（暗色方案在下一条另算）；实侧叠一层页面底色 */
+  --cpm-gt-haze-min: 0.15;
+  --cpm-gt-haze-keep: calc(1 - var(--cpm-gt-c) * (1 - var(--cpm-gt-haze-min)));
+  --cpm-gt-haze-solid: calc(0.72 * var(--cpm-gt-o));
+  /* 玻璃底：alpha × k，带字的面有下限（暗色方案在下一条另算） */
+  --cpm-gt-k: calc(1 + 0.3 * var(--cpm-gt-o) - 0.35 * var(--cpm-gt-c));
+  --cpm-gt-floor: 0.46;
+  --cpm-gt-floor-pop: 0.62;
+  /* 相对颜色语法里的新 alpha（alpha = 原色的 alpha；代入 rgb(from <原色> r g b / …) 后才解析） */
+  --cpm-gt-fill: clamp(min(alpha, var(--cpm-gt-floor)), calc(alpha * var(--cpm-gt-k)), max(alpha, 0.94));
+  --cpm-gt-fill-pop: clamp(min(alpha, var(--cpm-gt-floor-pop)), calc(alpha * var(--cpm-gt-k)), max(alpha, 0.96));
+}
+html[data-cpm-theme='glass'][data-cpm-transparency][data-cpm-dark] {
+  --cpm-gt-haze-min: 0.4;
+  --cpm-gt-floor: 0.5;
+  --cpm-gt-floor-pop: 0.78;
+}
+
+/* ─── 2. 窗口雾（Mac App / 桌面原生材质）：覆盖 glass-a2.css 第 2 节（陶土）与 palettes.css B 段（其余方案）的 body::after ─────── */
+html[data-cpm-theme='glass'][data-cpm-material='native']:where([data-cpm-transparency]) body::after,
+html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-material='native']:where([data-cpm-transparency]) body::after {
+  opacity: var(--cpm-gt-haze-keep);
+  background-image: linear-gradient(rgba(var(--cpm-pal-bg-layout-rgb, 245, 244, 239), var(--cpm-gt-haze-solid)), rgba(var(--cpm-pal-bg-layout-rgb, 245, 244, 239), var(--cpm-gt-haze-solid)));
+}
+
+/* ─── 3. 玻璃底（温和，带下限）：只换 alpha ─────────────────────────────────────── */
+@supports (color: rgb(from red r g b / clamp(0, calc(alpha * 0.5), 1))) {
+  /* 3a. 卡片与普通面：--cpm-bg-container（.cpm-card 与内联 BG_CONTAINER）。原值：glass.css 第 1 节 / palettes.css B 段 */
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) {
+    --cpm-bg-container: rgb(from var(--cpm-pal-glass-fill, rgba(255, 253, 248, 0.56)) r g b / var(--cpm-gt-fill));
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):where([data-cpm-transparency]) {
+    --cpm-bg-container: rgb(from var(--pal-glass-fill) r g b / var(--cpm-gt-fill));
+  }
+  /* antd 卡片：陶土的底在 antdGlassTheme（Card colorBgContainer = rgba(glassFill, 0.5)，样式表里没有对应规则）；其余方案 palettes.css C2 */
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-card {
+    background: rgb(from rgba(var(--cpm-pal-glass-fill-rgb, 255, 253, 248), 0.5) r g b / var(--cpm-gt-fill));
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):where([data-cpm-transparency]) .ant-card {
+    background: rgb(from var(--pal-card) r g b / var(--cpm-gt-fill));
+  }
+
+  /* 3b. 常驻浮层：语音栏 / 会话舱 / 浮动授权 · 提问卡。原值：glass.css 第 3、8 节 / palettes.css C1 */
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-voicebar,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-dock-bar,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-dock-panel,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-prompt-card.is-floating {
+    background-color: rgb(from rgba(var(--cpm-pal-bg-container-rgb, 250, 249, 245), 0.6) r g b / var(--cpm-gt-fill)) !important;
+  }
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-prompt-card.is-floating.cpm-prompt-auth {
+    background-color: rgb(from rgba(var(--cpm-pal-tint-auth-rgb, 255, 248, 230), 0.68) r g b / var(--cpm-gt-fill)) !important;
+  }
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-prompt-card.is-floating.cpm-prompt-ask {
+    background-color: rgb(from rgba(var(--cpm-pal-tint-ask-rgb, 240, 246, 251), 0.68) r g b / var(--cpm-gt-fill)) !important;
+  }
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-prompt-card:not(.is-floating) {
+    background: rgb(from rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.42) r g b / var(--cpm-gt-fill)) !important;
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):where([data-cpm-transparency]) :is(.cpm-voicebar, .cpm-dock-bar, .cpm-dock-panel, .cpm-prompt-card.is-floating) {
+    background-color: rgb(from var(--pal-surface) r g b / var(--cpm-gt-fill)) !important;
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):where([data-cpm-transparency]) .cpm-prompt-card.is-floating.cpm-prompt-auth {
+    background-color: rgb(from var(--pal-auth) r g b / var(--cpm-gt-fill)) !important;
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):where([data-cpm-transparency]) .cpm-prompt-card.is-floating.cpm-prompt-ask {
+    background-color: rgb(from var(--pal-ask) r g b / var(--cpm-gt-fill)) !important;
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark]:where([data-cpm-transparency]) .cpm-prompt-card:not(.is-floating) {
+    background: rgb(from rgba(255, 255, 255, 0.05) r g b / var(--cpm-gt-fill)) !important;
+  }
+
+  /* 3c. 对话页：右栏、气泡、任务卡。原值：glass.css 第 7 节 / palettes.css C4、E4。
+     我的气泡在多彩方案（aurora / nebula）里是渐变（--pal-bubble-user 不是颜色，相对颜色语法接不了）：那两套不跟滑杆变 */
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-chat-aside {
+    background: rgb(from rgba(var(--cpm-pal-panel-rgb, 252, 251, 247), 0.46) r g b / var(--cpm-gt-fill)) !important;
+  }
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-bubble-assistant {
+    background: rgb(from rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.58) r g b / var(--cpm-gt-fill)) !important;
+  }
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-bubble-user {
+    background: rgb(from rgba(var(--cpm-pal-accent-tint-rgb, 244, 204, 186), 0.5) r g b / var(--cpm-gt-fill)) !important;
+  }
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .cpm-task-card {
+    background: rgb(from rgba(var(--cpm-pal-surface-hi-rgb, 255, 255, 255), 0.46) r g b / var(--cpm-gt-fill)) !important;
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):where([data-cpm-transparency]) .cpm-chat-aside {
+    background: rgb(from var(--pal-aside) r g b / var(--cpm-gt-fill)) !important;
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):where([data-cpm-transparency]:not([data-cpm-palette='aurora'], [data-cpm-palette='nebula'])) .cpm-bubble-user {
+    background: rgb(from var(--pal-bubble-user) r g b / var(--cpm-gt-fill)) !important;
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark]:where([data-cpm-transparency]) .cpm-bubble-assistant {
+    background: rgb(from rgba(255, 255, 255, 0.07) r g b / var(--cpm-gt-fill)) !important;
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark]:where([data-cpm-transparency]) .cpm-task-card {
+    background: rgb(from rgba(255, 255, 255, 0.05) r g b / var(--cpm-gt-fill)) !important;
+  }
+
+  /* 3d. 输入框 / 选择框（静止态；悬停 / 焦点 / 禁用 / 容器内的原规则优先级更高，照样压过这里）。原值：glass-a2.css 第 7 节 / palettes.css E7 */
+  html[data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-input-outlined,
+  html[data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-input-affix-wrapper,
+  html[data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-input-number-outlined,
+  html[data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-picker-outlined,
+  html[data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-select-outlined:not(.ant-select-customize-input) .ant-select-selector {
+    background: rgb(from rgba(250, 250, 250, 0.42) r g b / var(--cpm-gt-fill));
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta'])[data-cpm-dark]:where([data-cpm-transparency]) :is(.ant-input-outlined, .ant-input-affix-wrapper, .ant-input-number-outlined, .ant-picker-outlined, .ant-select-outlined:not(.ant-select-customize-input) .ant-select-selector) {
+    background: rgb(from rgba(0, 0, 0, 0.18) r g b / var(--cpm-gt-fill));
+  }
+
+  /* 3e. antd 浮层（弹窗 / 抽屉 / 下拉 / 选择框下拉 / 气泡 / 日期 / 通知 / 全局提示）：下限更高。原值：glass.css 第 10 节 / palettes.css C5 */
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-modal .ant-modal-content,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-drawer .ant-drawer-content,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-dropdown .ant-dropdown-menu,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-select-dropdown,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-popover .ant-popover-inner,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-picker-dropdown .ant-picker-panel-container,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-notification .ant-notification-notice,
+  [data-cpm-theme='glass']:where([data-cpm-transparency]) .ant-message .ant-message-notice-content {
+    background-color: rgb(from rgba(var(--cpm-pal-glass-fill-elevated-rgb, 251, 250, 246), 0.72) r g b / var(--cpm-gt-fill-pop));
+  }
+  html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']):where([data-cpm-transparency]) :is(.ant-modal .ant-modal-content, .ant-drawer .ant-drawer-content, .ant-dropdown .ant-dropdown-menu, .ant-select-dropdown, .ant-popover .ant-popover-inner, .ant-picker-dropdown .ant-picker-panel-container, .ant-notification .ant-notification-notice, .ant-message .ant-message-notice-content) {
+    background-color: rgb(from var(--pal-overlay) r g b / var(--cpm-gt-fill-pop));
+  }
+}

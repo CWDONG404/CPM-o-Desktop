@@ -15,6 +15,7 @@ export const onboarding: Shape<typeof zh> = {
       intro: 'Les sessions vocales ont besoin d’un modèle vocal (avant-plan), et les tâches confiées à l’arrière-plan d’un modèle de tâches. Choisissez comment les connecter :',
     },
     voice: {
+      title: 'Modèle vocal (MiniCPM-o 5.5)',
       brief: 'Requis · modèle de conversation des sessions vocales',
       intro:
         'C’est lui qui vous écoute et vous répond à voix haute dans les sessions vocales ; sans lui, impossible de commencer à parler. Saisissez l’adresse du service de modèle vocal, et un Token s’il exige une authentification. ' +

@@ -17,6 +17,7 @@ import { Context } from 'cordis';
 import { SCHEMA_VERSION } from '../src/constants';
 import { MIGRATIONS, SqliteService, setLegacyMcpGatewayHostsForTests } from '../src/services/sqlite';
 import { migrateV25Persist } from '../src/services/sqlite-v25-persist';
+import { migrateV29ForegroundMemory } from '../src/services/sqlite-v29-foreground-memory';
 import { DEFAULT_BRAIN_SYSTEM_PROMPT } from '../src/plugins/brain/prompts';
 
 const tmpDirs: string[] = [];
@@ -94,6 +95,24 @@ const historyCount = (ctx: Context, key: string): number =>
   ctx.sqlite.db.prepare("SELECT COUNT(*) FROM config_history WHERE namespace = 'mcp' AND key = ?").pluck().get(key) as number;
 
 describe('守卫式迁移：跨线漏跑补跑', () => {
+  it.each([29, 30])('版本 %i 缺少事件表时补迁移，旧摘要只转换一次', async (userVersion) => {
+    const file = makeDatabase({ userVersion, prepare: (db) => {
+      migrateV25Persist(db);
+      migrateV29ForegroundMemory(db);
+      db.exec("INSERT INTO sessions (id, created_at, updated_at) VALUES ('legacy-session', 1, 1)");
+      db.exec("INSERT INTO foreground_memory (session_id, namespace, text, version, cursor_id, cursor_offset, updated_at) VALUES ('legacy-session', 'default', '原有记忆', 3, 9, 2, 1)");
+    } });
+    const ctx = await open(file);
+    expect(hasTable(ctx, 'foreground_memory_events')).toBe(true);
+    const record = ctx.sqlite.db.prepare('SELECT event_json FROM foreground_memory_events').get() as { event_json: string };
+    expect(JSON.parse(record.event_json)).toMatchObject({ kind: 'legacy', summary: '原有记忆', sources: [], legacySource: true });
+    expect(ctx.sqlite.db.prepare('SELECT text, version, cursor_id, cursor_offset FROM foreground_memory').get()).toEqual({ text: '', version: 3, cursor_id: 9, cursor_offset: 2 });
+    await ctx.stop();
+    contexts.splice(contexts.indexOf(ctx), 1);
+    const reopened = await open(file);
+    expect(reopened.sqlite.db.prepare('SELECT count(*) FROM foreground_memory_events').pluck().get()).toBe(1);
+  });
+
   it('只跑过主动性线的库（26，从没跑过 v24 / v25）：v24 按旧网关种子行补跑、v25 补建表，版本号不回退', async () => {
     const file = makeDatabase({
       userVersion: 26,
@@ -163,9 +182,14 @@ describe('守卫式迁移：跨线漏跑补跑', () => {
   it('新库：一次走完到 SCHEMA_VERSION，v25 表与 cancel_reason 列都在', async () => {
     const ctx = await open(':memory:');
     expect(ctx.sqlite.db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(36);
+    expect(hasTable(ctx, 'foreground_memory')).toBe(true);
+    expect(hasTable(ctx, 'foreground_memory_events')).toBe(true);
     expect(hasTable(ctx, 'brain_task_events')).toBe(true);
     expect(hasColumn(ctx, 'brain_tasks', 'cancel_reason')).toBe(true);
     expect(hasTable(ctx, 'voices')).toBe(true);
+    expect(hasTable(ctx, 'memory_events')).toBe(true);
+    expect(hasTable(ctx, 'memory_event_fts')).toBe(true);
     expect(hasTable(ctx, 'photos')).toBe(true);
   });
 });

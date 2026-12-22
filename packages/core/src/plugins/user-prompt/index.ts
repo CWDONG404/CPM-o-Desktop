@@ -31,6 +31,7 @@ import {
   BUS_TOPIC_USER_PROMPT,
   type AuthorizeDecision,
   type AuthorizePrompt,
+  type AuthorizeRisk,
   type PromptCloseReason,
   type PromptOption,
   type QuestionPrompt,
@@ -123,6 +124,8 @@ export interface AuthorizationRequest {
   argsRaw: string;
   /** 突出提示（显式给出时优先于 argsRaw 首行）。整行保留进卡片 notice，不随参数摘要截断。 */
   notice?: string;
+  /** 风险档（子智能体审批给出）：low / medium 可口头批准，high / 缺省只能点击。 */
+  risk?: AuthorizeRisk;
 }
 
 export interface QuestionRequest {
@@ -254,6 +257,7 @@ export class UserPromptCenter extends ConfigurablePlugin<typeof permissionConfig
       action: describeToolAction(request.toolName, split.argsRaw),
       ...(notice !== '' ? { notice: clipNotice(notice) } : {}),
       reason: this.reasonText(request.toolName),
+      ...(request.risk !== undefined ? { risk: request.risk } : {}),
     };
     const { response } = await this.open(prompt, this.config.authorizeTimeoutMs);
     const decision: AuthorizeDecision = response?.decision ?? 'deny';

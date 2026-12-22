@@ -54,6 +54,7 @@ vi.mock('antd', async (importOriginal) => {
 });
 
 class FakeTrack {
+  enabled = true;
   stopped = false;
   onended: (() => void) | null = null;
   constructor(readonly name: string, readonly width: number, readonly height: number) {}
@@ -106,10 +107,19 @@ function fakeCanvas() {
       measureText: (text: string) => ({ width: text.length * 10 }),
       fillText: () => undefined,
       fillRect: () => undefined,
+      // 从 (0,0) 画主画面 = 新的一帧（预览重画与抓帧共用一块画布，只认最后一帧）。
+      // 源是另一块假画布（帧尺寸锁：画面尺寸变了，抓帧画布等比缩进锁定尺寸的输出画布）：照搬它画了什么
+      drawImage: (source: { srcObject?: FakeStream | null; drawn?: string[] }, x: number, y: number) => {
+        if (source.drawn !== undefined) {
+          drawn.length = 0;
+          drawn.push(...source.drawn);
+          return;
+        }
         if (x === 0 && y === 0) drawn.length = 0;
         drawn.push(source.srcObject?.track.name ?? '?');
       },
     }),
+    drawn,
     toDataURL: () => {
       const content = drawn.splice(0).join('+') || 'black';
       return `data:image/jpeg;base64,${btoa(content)}`;
@@ -248,6 +258,39 @@ describe('屏幕 + 摄像头画中画', () => {
     for (let index = 0; index < 8; index += 1) pushChunk();
     expect(beforeChunk(23)?.type).toBe('video.frame');
     expect(sent().filter((frame) => frame.type === 'video.frame').length).toBe(frames.length + 1);
+  });
+
+  it('记忆切换暂停两路采集与上行，恢复后的第一块携带新画面，不补发暂停期间输入', () => {
+    const preview = getVideoStream() as unknown as FakeStream;
+    const before = sent().length;
+    const previousSeq = lastChunkSeq();
+    push({ type: 'session.state', active: true, switching: true, muted: false, mediaMode: 'video' });
+    expect(screenTrack.enabled).toBe(false);
+    expect(cameraTrack.enabled).toBe(false);
+    expect(preview.track.enabled).toBe(false);
+    for (let index = 0; index < 20; index += 1) pushChunk();
+    expect(sent()).toHaveLength(before);
+    push({ type: 'session.state', active: true, switching: false, muted: false, mediaMode: 'video' });
+    expect(screenTrack.enabled).toBe(true);
+    expect(cameraTrack.enabled).toBe(true);
+    expect(preview.track.enabled).toBe(true);
+    expect(screenTrack.stopped || cameraTrack.stopped).toBe(false);
+    pushChunk();
+    expect(lastChunkSeq()).toBe(previousSeq + 1);
+    expect(frameContent(beforeChunk(lastChunkSeq()) ?? {})).toBe('screen+camera');
+    expect(sent()).toHaveLength(before + 2);
+  });
+
+  it('切换期间完成的视频源加载也保持暂停，恢复后两路正常出图', async () => {
+    push({ type: 'session.state', active: true, switching: true, muted: false, mediaMode: 'video' });
+    await store.getState().openScreenWithCamera();
+    expect(screenTrack.enabled).toBe(false);
+    expect(cameraTrack.enabled).toBe(false);
+    expect((getVideoStream() as unknown as FakeStream).track.enabled).toBe(false);
+    push({ type: 'session.state', active: true, switching: false, muted: false, mediaMode: 'video' });
+    pushChunk();
+    expect(screenTrack.enabled && cameraTrack.enabled).toBe(true);
+    expect(frameContent(beforeChunk(lastChunkSeq()) ?? {})).toBe('screen+camera');
   });
 
   it('屏幕共享被停：退化成只剩摄像头（不重开摄像头），下一块就换上摄像头画面', () => {

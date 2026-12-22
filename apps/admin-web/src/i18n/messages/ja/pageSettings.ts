@@ -16,6 +16,7 @@ export const pageSettings: Shape<typeof zh> = {
   pages: {
     memory: {
       title: 'メモリの設定',
+      description: 'メモリセンター（名前空間、長期記憶の注入件数と token 予算、L2 の抽出）と、フォアグラウンドセッションメモリの圧縮周期・上限。変更は即保存・即反映されます。',
     },
     automation: {
       title: '自動化の設定',

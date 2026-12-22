@@ -14,6 +14,7 @@ import * as metricsPlugin from '../src/plugins/metrics';
 import * as forkPlugin from '../src/plugins/fork';
 import * as taskSessionPlugin from '../src/plugins/task-session';
 import * as o5AdapterPlugin from '../src/plugins/o5-adapter';
+import * as memoryPlugin from '../src/plugins/memory';
 import * as brainPlugin from '../src/plugins/brain';
 import * as bridgePlugin from '../src/plugins/interaction-bridge';
 import type { LlmClient } from '../src/plugins/brain';
@@ -49,6 +50,7 @@ export async function waitFor(cond: () => boolean, timeoutMs = 2_000): Promise<v
   }
 }
 
+export async function createLocaleHarness(contexts: Context[], options: { llm?: LlmClient; memory?: boolean } = {}): Promise<Context> {
   const ctx = new Context();
   ctx.plugin(SqliteService, { path: MEMORY_DB });
   ctx.plugin(ContentBlockStore);
@@ -60,6 +62,7 @@ export async function waitFor(cond: () => boolean, timeoutMs = 2_000): Promise<v
   ctx.plugin(forkPlugin);
   ctx.plugin(taskSessionPlugin);
   ctx.plugin(o5AdapterPlugin);
+  if (options.memory) ctx.plugin(memoryPlugin);
   ctx.plugin(brainPlugin, { llm: options.llm ?? stubLlm });
   ctx.plugin(bridgePlugin, { connect: async () => {} });
   await tick();

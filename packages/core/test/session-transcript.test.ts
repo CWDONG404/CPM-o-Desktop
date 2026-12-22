@@ -20,6 +20,7 @@ import * as o5AdapterPlugin from '../src/plugins/o5-adapter';
 import * as brainPlugin from '../src/plugins/brain';
 import * as turnTracePlugin from '../src/plugins/turn-trace';
 import * as transcriptPlugin from '../src/plugins/session-transcript';
+import * as foregroundMemoryPlugin from '../src/plugins/foreground-memory';
 import * as bridgePlugin from '../src/plugins/interaction-bridge';
 import { TranscriptAggregator, type TranscriptRowDraft } from '../src/plugins/session-transcript';
 
@@ -240,6 +241,11 @@ describe('会话转写落库（interaction-bridge 集成）', () => {
     ctx.plugin(turnTracePlugin);
     ctx.plugin(transcriptPlugin);
     ctx.plugin(bridgePlugin, { connect: async () => {} });
+    const compactInputs: foregroundMemoryPlugin.CompactInput[] = [];
+    ctx.plugin(foregroundMemoryPlugin, {
+      autoStart: false,
+      compressor: { compress: async (input: foregroundMemoryPlugin.CompactInput) => { compactInputs.push(input); return { schemaVersion: 1, summary: '会话摘要', events: [{ id: null, kind: 'episode', title: '会话', summary: '会话摘要', status: 'unknown', time: null, participants: [], legacySource: false, sources: input.records.map((r) => ({ recordId: r.id, start: r.offset, end: r.offset + r.text.length })) }] }; } },
+    });
     await tick();
     contexts.push(ctx);
 
@@ -247,11 +253,13 @@ describe('会话转写落库（interaction-bridge 集成）', () => {
     const duplex = ctx.interactionBridge.createDuplex();
     duplex.onMessage((message) => messages.push(message));
     duplex.start();
+    duplex.handleClientMessage({ type: 'session.start', options: { muteOnConnect: false, memoryNamespace: 'conversation-test' } });
     await tick();
     await tick();
     const sessionId = (messages.find((m) => m.type === 'session.state' && m.sessionId !== undefined) as { sessionId: string })
       .sessionId;
     expect(sessionId).toMatch(/^sess_/);
+    expect(ctx.foregroundMemory.get(sessionId, 'conversation-test')?.version).toBe(0);
 
     duplex.handleClientMessage({ type: 'text.input', text: '你好呀' });
     expect(messages.some((m) => m.type === 'transcript.delta' && m.role === 'user' && m.source === 'typed')).toBe(true);
@@ -277,6 +285,10 @@ describe('会话转写落库（interaction-bridge 集成）', () => {
     ctx.sessionTranscript.observe(sessionId, { type: 'transcript.think', phase: 'delta', text: '想一想' });
     ctx.o5.handleServerEvent({ type: 'response.spoken.delta', text: '最后一句' }); // 会话结束前未收束
     duplex.stop();
+    expect(ctx.foregroundMemory.get(sessionId, 'conversation-test')?.closed).toBe(true);
+    await ctx.foregroundMemory.tick();
+    expect(compactInputs[0]?.records.map((row) => row.text)).toEqual(['你好呀', '你好，我在。', '最后一句']);
+    expect(ctx.foregroundMemory.get(sessionId, 'conversation-test')?.version).toBe(1);
 
     const replay = createSessionReplayGateway(ctx);
     const page = replay.transcript(sessionId);

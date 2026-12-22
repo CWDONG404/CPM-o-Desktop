@@ -3,6 +3,7 @@
  *
  *   WS  /eval/<profile>/v1/realtime         O5 Semantic Realtime API v3 服务端（允许并忽略 ?mode=audio）
  *   WS  /eval/<profile>/v1/live/sessions    GPT-Live 服务端
+ *   GET /eval/<profile>/status              探活（MiniCPM-o 5.5 网关 /status 同形 + `harness` 自述字段——评测协议的字段名，不随产品更名）
  *   GET /status?profile=<profile>           同上（外部评测 harness 的 O5 探活打的是 <httpBase>/status，根路径也接；缺省 full）
  * 鉴权：Authorization: Bearer <evalServe.token>（只认 header）→ 401；档位名非法 / 未知 → 404；未启用 → 不挂（upgrade 交回调用方 destroy）。
  * host-guard 沿用（index.ts 的 upgrade 路由先过它：非浏览器无 Origin 放行）。

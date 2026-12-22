@@ -157,6 +157,7 @@ describe('后台子任务里的地图卡', () => {
   });
 });
 
+describe('前台 map_search（MiniCPM-o 5.5 开关打开）', () => {
   it('地点：回填 { status, count, card } 交给 show_card，不直推；路线：直推会话级 delegation.card，回填摘要；都走网关 Bearer', async () => {
     const fake = createAmapFake();
     vi.stubGlobal('fetch', fake.fetchImpl);

@@ -64,6 +64,8 @@ export class UnitFramer {
     this.nextSeq = Number.isInteger(startSeq) && startSeq > 0 ? startSeq : 0;
   }
 
+  get hasBufferedAudio(): boolean { return this.buffer.length > 0; }
+
   get isAccepting(): boolean {
     return this.accepting && !this.stopped;
   }
@@ -93,6 +95,7 @@ export class UnitFramer {
   /** 聚合片段，返回 0..n 个完整 input.append 事件。 */
   push(fragment: UnitFragment): InputAppendEvent[] {
     if (!this.isAccepting) {
+      throw new Error('MiniCPM-o 5.5 input is closing');
     }
     const pcm16 = fragment.pcm16 ?? new Uint8Array(0);
     if (pcm16.length % PCM16_BYTES_PER_SAMPLE !== 0) {

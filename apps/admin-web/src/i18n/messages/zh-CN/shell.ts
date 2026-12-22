@@ -7,6 +7,9 @@ export const shell = {
   /** 侧栏（AppShell）。 */
   sidebar: {
     newSession: '新会话',
+    /** 侧栏入口：打开 Coding 前台（开发 = 新标签页，桌面包 = 同一窗口切过去）（独立界面 apps/coding-web）。 */
+    openCoding: 'Coding 前台',
+    openCodingHint: '打开 Coding 前台：语音交给本机 coding agent 干活',
     searchSessionsAndArtifacts: '搜索会话与成果',
     collapse: '收起侧栏',
     expand: '展开侧栏',
@@ -161,6 +164,8 @@ export const shell = {
   },
   /** 语音模型链路判定措辞（store/voiceLink，纯函数同步取）。 */
   voiceLink: {
+    /** 端点描述里的协议后缀：`（协议 semantic-v3）`。 */
+    dialect: (dialect: string): string => `（协议 ${dialect}）`,
     label: {
       loading: '链路状态未知',
       unconfigured: '语音模型未配置',
@@ -184,6 +189,7 @@ export const shell = {
         return parts.length > 0 ? `排队中（${parts.join('，')}）` : '排队中…';
       },
       /** 已分配 worker、等语音模型建好会话（init 处理中，实测 4–25 秒）。 */
+      switching: '上下文长度已满，正在处理，输入已暂停…',
       preparing: '模型准备中…',
       /**
        * 冷启动追帧（session.state.catchUp）：会话已建好，模型还在消化等建会话期间积压的音频——仍算准备中。
@@ -208,6 +214,7 @@ export const shell = {
       failed: '连接失败',
       connecting: '连接中',
       queued: (position?: number): string => (position !== undefined ? `排队中 · 第 ${position} 位` : '排队中'),
+      switching: '处理中',
       preparing: '准备中',
     },
     /** 排队的预计等待（label.queued 的 wait）：不到 1 分钟按秒（向上取整），1 分钟起按分钟（四舍五入）。 */
@@ -225,6 +232,7 @@ export const shell = {
   },
   /** 链路状态条（LinkStatusBar；排队那三条会话舱的排队行也用）。 */
   linkStatus: {
+    unconfiguredHint: '在「设置 › 模型与端点 › 前台语音模型」填写模型端点（MiniCPM-o 5.5 backend WebSocket 地址）后开始语音会话。',
     /** 服务端指明了出错配置项、却没给原因原文时的说明（有原文时说明行直接显示原文）。 */
     misconfiguredHint: '点「去设置」改好标出的这一项，再重新开始会话。',
     modelEndpoint: '模型端点：',

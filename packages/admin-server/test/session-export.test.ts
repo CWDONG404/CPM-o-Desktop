@@ -134,6 +134,7 @@ describe('GET /sessions/:id/export', () => {
           ? {
               manifest: minimalManifest(sessionId),
               audioFiles: [
+                { zipPath: 'recordings/u1.wav', absPath: wavPath, data: wavBytes },
                 { zipPath: 'recordings/gone.wav', absPath: path.join(dir, 'gone.wav') }, // 竞态删除
               ],
             }

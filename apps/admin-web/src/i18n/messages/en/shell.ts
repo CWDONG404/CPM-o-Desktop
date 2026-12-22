@@ -5,6 +5,8 @@ import type { Shape } from '../zh-CN';
 export const shell: Shape<typeof zh> = {
   sidebar: {
     newSession: 'New session',
+    openCoding: 'Coding front door',
+    openCodingHint: 'Open the coding front door: voice tasks go to local coding agents',
     searchSessionsAndArtifacts: 'Search sessions and artifacts',
     collapse: 'Collapse sidebar',
     expand: 'Expand sidebar',
@@ -146,6 +148,7 @@ export const shell: Shape<typeof zh> = {
         const parts = [where, wait].filter((part): part is string => part !== undefined);
         return parts.length > 0 ? `Queued (${parts.join(', ')})` : 'Queued…';
       },
+      switching: 'Context limit reached. Processing, input paused…',
       preparing: 'Preparing model…',
       preparingCatchUp: ({ units, seconds }: { units: number; seconds?: number }): string =>
         seconds !== undefined ? `Preparing model… (about ${seconds} s left)` : `Preparing model… (${units} s of audio still queued)`,
@@ -164,6 +167,7 @@ export const shell: Shape<typeof zh> = {
       failed: 'Connection failed',
       connecting: 'Connecting',
       queued: (position?: number): string => (position !== undefined ? `Queued · #${position}` : 'Queued'),
+      switching: 'Processing',
       preparing: 'Preparing',
     },
     queue: {
@@ -178,6 +182,7 @@ export const shell: Shape<typeof zh> = {
     toolCalls: 'Tool calls',
   },
   linkStatus: {
+    unconfiguredHint: 'Enter the model endpoint (MiniCPM-o 5.5 backend WebSocket URL) under Settings › Models & endpoints › Voice model (foreground), then start a voice session.',
     misconfiguredHint: 'Click "Open settings", fix the highlighted item, then start the session again.',
     modelEndpoint: 'Model endpoint: ',
     queueHint: 'You will be connected to the voice model automatically when it is your turn. No need to start over.',

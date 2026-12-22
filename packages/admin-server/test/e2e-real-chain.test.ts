@@ -281,6 +281,8 @@ async function startDelegation(
   return { sessionId: active.sessionId!, delegationId: running()!.delegationId, chat };
 }
 
+describe('e2e 真实链路（桩 MiniCPM-o 5.5 + 桩 LLM，产品适配器全走生产路径）', () => {
+  it('语音模型未配置：session.state 报 unconfigured，桩 MiniCPM-o 5.5 收不到任何连接，也没有 unit.tick', async () => {
     const o5 = track(await startO5Stub()); // 照样起一个：证明产品没有偷偷去连任何地址
     const { browser } = await startStack({});
     const state = await waitFor('session.state(errorKind)', () => browser.firstError());
@@ -318,6 +320,7 @@ async function startDelegation(
     expect([active.error, active.errorKind]).toEqual([undefined, undefined]);
     expect(active.sessionId).toBeTruthy();
     // ② 桩 O5 收到 v3 init 信封：该连接首帧即 init，工具面带 delegate_task
+    const init = await waitFor('桩 MiniCPM-o 5.5 收到 session.init', () => o5.framesOfType('session.init')[0]);
     expect(o5.frames[0]?.frame.type).toBe('session.init');
     const payload = init.payload as { system: { tools: Array<{ function: { name: string } }> } } & Record<string, unknown>;
     expect(payload).toMatchObject({ protocol_version: O5_PROTOCOL_VERSION, fc_duplex: true });
@@ -418,6 +421,7 @@ async function startDelegation(
     expect(statuses).toEqual(['running', 'cancelling', 'cancelled']);
     expect(browser.ofType('delegation.update')[1]).toMatchObject({ cancelReason: 'user_stop' });
     // 回填恰好一次：契约字面量（前台委派契约第 6 条按原文识别）
+    await waitFor('桩 MiniCPM-o 5.5 收到回填', () => (o5.toolResults.length > 0 ? true : undefined));
     await sleep(300);
     expect(o5.toolResults).toEqual([{ toolCallId: TOOL_CALL_ID, text: '后台任务已取消。' }]);
     // 已结束再停：404（界面据此显示「任务已结束」）
@@ -533,6 +537,7 @@ async function startDelegation(
     const { browser } = await startStack({ o5Url: o5.url, fc: false });
     const active = await waitFor('session.state(active)', () => browser.firstActive());
     expect(active.fcEnabled).toBe(false);
+    const init = await waitFor('桩 MiniCPM-o 5.5 收到 session.init', () => o5.framesOfType('session.init')[0]);
     expect(init.payload).toMatchObject({ protocol_version: O5_PROTOCOL_VERSION, fc_duplex: false, system: { tools: [] } });
 
     // 口播转写 + 下行音频（f32le → 24k PCM16），回合收尾后节拍回到 listen
@@ -560,6 +565,7 @@ async function startDelegation(
     const o5 = track(await startO5Stub());
     const { browser } = await startStack({ o5Url: o5.url });
     await waitFor('session.state(active)', () => browser.firstActive());
+    await waitFor('桩 MiniCPM-o 5.5 收到 session.init', () => o5.framesOfType('session.init')[0]);
     await pumpUntil(browser, '桩收到 2 个 unit', () => o5.unitCount() >= 2 && browser.ofType('unit.tick').length >= 2);
 
     o5.closeSession('stub_shutdown', '桩服务器主动关闭', 50);
@@ -631,6 +637,7 @@ async function startDelegation(
     const o5 = track(await startO5Stub({ queueDoneDelayMs: 0, coalesceHandshake: true } satisfies O5StubOptions));
     const { browser } = await startStack({ o5Url: o5.url, o5Config: { queueDoneTimeoutMs: 2_000 } });
     await waitFor('session.state(active)', () => browser.firstActive());
+    await waitFor('桩 MiniCPM-o 5.5 收到 session.init', () => o5.framesOfType('session.init')[0], 3_000);
     await pumpUntil(browser, '桩收到 2 个 unit', () => o5.unitCount() >= 2);
     expect(browser.firstError()).toBeUndefined();
   }, 15_000);
@@ -801,6 +808,7 @@ async function startDelegation(
 const TASK_LIVE_STATUSES = ['pending', 'running', 'waiting_tool', 'paused'];
 
 describe('e2e 结束会话时后台委派还在跑（session.end 帧经 /ws/interaction 真实 zod 校验进 core）', () => {
+  it('让后台做完：session.end{keepBackground:true} 后断连 → 委派照常跑完 done（结论=桩 LLM 回复），工具日志收口 done，桩 MiniCPM-o 5.5 收不到回填', async () => {
     const llm = track(await startLlmStub({ delayMs: LLM_DELAY_MS }));
     const o5 = track(await startO5Stub({ toolCall: DELEGATE_CALL }));
     const { browser, server } = await startStack({ o5Url: o5.url, llmEndpoint: llm.endpoint, brainApiKey: API_KEY });
@@ -845,6 +853,7 @@ describe('e2e 结束会话时后台委派还在跑（session.end 帧经 /ws/inte
   it.each<[string, InteractionClientMessage | undefined]>([
     ['停止：session.end{keepBackground:false} 后断连', { type: 'session.end', keepBackground: false }],
     ['不发 session.end 直接断连（刷新 / 关页）', undefined],
+  ])('%s → 委派随会话取消 cancelled(session_end)，in-flight 推理被中断，工具日志只收口一次 cancelled，桩 MiniCPM-o 5.5 收不到回填', async (_how, end) => {
     const llm = track(await startLlmStub({ delayMs: LLM_DELAY_MS }));
     const o5 = track(await startO5Stub({ toolCall: DELEGATE_CALL }));
     const { browser, server } = await startStack({ o5Url: o5.url, llmEndpoint: llm.endpoint, brainApiKey: API_KEY });
@@ -890,24 +899,30 @@ describe('e2e 结束会话时后台委派还在跑（session.end 帧经 /ws/inte
 /** 桩 O5 压住握手的时长：浏览器在这段「连接中」里结束会话。 */
 const HANDSHAKE_DELAY_MS = 1_000;
 
+describe('e2e 连接中途结束会话（MiniCPM-o 5.5 握手还没完成，浏览器就走了）', () => {
   it.each<[string, InteractionClientMessage | undefined]>([
     ['连接中点结束：session.end 后断连', { type: 'session.end', keepBackground: false }],
     ['连接中直接断连（刷新 / 断网）', undefined],
+  ])('%s → 握手一完成产品就关掉这条 MiniCPM-o 5.5 连接，不留着占 worker', async (_how, end) => {
     const o5 = track(await startO5Stub({ handshakeDelayMs: HANDSHAKE_DELAY_MS }));
     const { browser, server } = await startStack({ o5Url: o5.url });
     // 产品已发起连接、握手被桩压着：此刻就是「连接中」
+    await waitFor('产品发起 MiniCPM-o 5.5 连接', () => (o5.upgradeCount() === 1 ? true : undefined));
     if (end !== undefined) browser.send(end);
     await browser.hangUp();
     await waitFor('服务端处理完浏览器断开', () => (server.admin.interactionWss.clients.size === 0 ? true : undefined));
     expect(o5.connectionCount()).toBe(0); // 握手还压着：确实是在连接中途结束的
 
     // 握手随后完成：产品必须当场关掉这条连接（否则它一直开着，直到下一次会话重建连接层才被关）
+    await waitFor('MiniCPM-o 5.5 握手完成', () => (o5.connectionCount() === 1 ? true : undefined));
+    await waitFor('产品关掉迟到建立的 MiniCPM-o 5.5 连接', () => (o5.openConnectionCount() === 0 ? true : undefined), 2_000);
     expect(browser.firstActive()).toBeUndefined();
     await sleep(300);
     expect(o5.connectionCount()).toBe(1); // 没有重连
   }, 30_000);
 });
 
+describe('e2e 录音一回合一行（桩 MiniCPM-o 5.5 逐拍 slot_eos、末拍 turn_eos，真实录音插件落库）', () => {
   it('会话切换：占用到阈值 → 后台整理记忆 → 自然停顿处换一代连接（同一 sessionId、unit 号单调）→ 新连接 init 带记忆块；三次切换里跨代同名 tool_call 不吞不串、回填只给当代连接', async () => {
     // 压缩请求（system 带「对话记忆整理器」）回结构化记忆 JSON；委派请求照常回结论
     const MEMORY_JSON = JSON.stringify({

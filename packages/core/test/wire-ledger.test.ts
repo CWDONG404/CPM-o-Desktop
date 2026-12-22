@@ -261,6 +261,19 @@ describe('WireLedgerService', () => {
     expect(ledger.listEvents({ sessionId: 'old' })).toHaveLength(0);
   });
 
+  it('会话列表标发起界面：session.state 带过 surface=coding 的会话标 surface，?surface=coding 只列它们', async () => {
+    const ctx = await createTestContext();
+    const ledger = ctx.wireLedger;
+    ledger.record({ sessionId: 'interaction-1-1', direction: 'down', payload: { type: 'session.state', active: true, muted: false, surface: 'coding' } });
+    ledger.record({ sessionId: 'interaction-2-2', direction: 'down', payload: { type: 'session.state', active: true, muted: false } });
+    // 文本里恰好提到 surface 的别型帧不算
+    ledger.record({ sessionId: 'interaction-2-2', direction: 'down', payload: { type: 'transcript.delta', text: '"surface":"coding"' } });
+    const all = ledger.listSessions();
+    expect(all.find((item) => item.sessionId === 'interaction-1-1')?.surface).toBe('coding');
+    expect(all.find((item) => item.sessionId === 'interaction-2-2')?.surface).toBeUndefined();
+    expect(ledger.listSessions(20, 'coding').map((item) => item.sessionId)).toEqual(['interaction-1-1']);
+  });
+
   it('pinned 会话豁免环形保留且不占名额（sessions.pinned=1，v13）', async () => {
     const ctx = await createTestContext();
     ctx.configCenter.setMany('wire-ledger', { maxSessions: 2 });

@@ -253,6 +253,20 @@ describe('会话归属汇总 → onLiveChange / 管理 WS interaction.state / GE
     expect(duplex.stopped).toBeGreaterThan(0);
   });
 
+  it('coding 前台发起的会话：live 带 surface=coding（coding 前台只跟随自己的会话）；原管理界面的会话不带', async () => {
+    const h = await startHarness();
+    const coding = await h.connect();
+    coding.duplex.state(true, { sessionId: 'sess-c', startedAt: 1_000, surface: 'coding' });
+    expect(identity(h.changes.at(-1)!)).toEqual({ active: true, sessionId: 'sess-c', startedAt: 1_000, surface: 'coding' });
+    expect((await h.live()).surface).toBe('coding');
+    coding.client.close();
+    await waitFor('coding 会话断连', () => (h.changes.at(-1)?.active === false ? true : undefined));
+    const plain = await h.connect();
+    plain.duplex.state(true, { sessionId: 'sess-p', startedAt: 2_000 });
+    expect(identity(h.changes.at(-1)!)).toEqual({ active: true, sessionId: 'sess-p', startedAt: 2_000 });
+    expect((await h.live()).surface).toBeUndefined();
+  });
+
   it('会话中途报错（active:false + error）即不活跃；上行 session.end 当场算结束，不等断连；帧照常转发给浏览器', async () => {
     const h = await startHarness();
     const { duplex, client } = await h.connect();

@@ -5,11 +5,15 @@
  *   图上用白字黑底标「屏幕」「摄像头」。10-12 两轮真机 A/B（内部有记录）：
  *   0.2.21 的画中画（摄像头小窗盖在屏幕右下角）会挡住右下角——报错面板落在那里时模型只能靠猜；等高左右并排给屏幕的像素太少、
  *   不加标签还会认混；画中画上加标签反而把标签当成界面文字。侧栏 + 标签在报错落在右下角时一字不差读对，归属也说得清。
+ * - 尺寸：整帧长边封顶 1280。MiniCPM-o 5.5 每帧固定约 448² 像素 / 64 视觉 token（16:9 = 616×336），再大只是白白多编码、多上行
  *   （原生 Retina 屏幕 3456×2234 的 JPEG 每秒几百 KB）。
  * - 延迟：抓帧时直接从源 <video> 画到画布再同步编码（单跳，不经 captureStream 回环）；画布尺寸不变就不重设
  *   （重设 width/height 会重新分配底层缓冲）；alpha:false 省掉透明通道。何时抓由 utils/frameClock 锁在 unit 切点前。
  * - 预览：屏幕 + 摄像头时把同一块画布 captureStream 给预览组件（所见即所发）；页面可见时 rAF 按 PREVIEW_FPS 重画，
  *   后台不重画（没人看），抓帧照常。单路时预览直接用原流，不经画布。
+ * - 尺寸锁（grab 的 lock）：MiniCPM-o 5.5 服务端要求同一会话里帧尺寸不变（2026-12-08：拍照临时把摄像头调到 4K，帧从 4:3 变 16:9，
+ *   服务端 backend_error「同一会话的视频帧尺寸不能变」关了会话）。调用方把本通电话第一帧的尺寸传进来，之后的帧
+ *   等比缩进这个尺寸、补黑边（换摄像头 / 换屏幕 / 拍照换档都不会再变）。
  */
 
 /** 抓帧画布长边上限（像素）。 */
@@ -99,6 +103,15 @@ function drawLabel(context: CanvasRenderingContext2D, text: string, at: { x: num
   context.fillText(text, at.x + pad, at.y + pad);
 }
 
+/** 等比缩进 target、居中（补黑边的那种 contain）：返回源画面在目标画布里的位置。 */
+export function containRect(source: Size, target: Size): Rect {
+  if (source.width <= 0 || source.height <= 0) return { x: 0, y: 0, width: target.width, height: target.height };
+  const scale = Math.min(target.width / source.width, target.height / source.height);
+  const width = Math.round(source.width * scale);
+  const height = Math.round(source.height * scale);
+  return { x: Math.floor((target.width - width) / 2), y: Math.floor((target.height - height) / 2), width, height };
+}
+
 function videoSize(video: HTMLVideoElement): Size {
   return { width: video.videoWidth, height: video.videoHeight };
 }
@@ -110,6 +123,8 @@ export class FrameComposer {
   private previewRaf: number | undefined;
   private lastPreviewAt = 0;
   private stopped = false;
+  /** 尺寸锁定时用的输出画布（当前画面与锁定尺寸不同才用）。 */
+  private lockCanvas: HTMLCanvasElement | null = null;
 
   /**
    * @param main 主画面（单路 = 摄像头或屏幕；屏幕 + 摄像头 = 屏幕）
@@ -160,8 +175,27 @@ export class FrameComposer {
     if (this.canvas.height !== size.height) this.canvas.height = size.height;
   }
 
+  /**
+   * 画一帧并同步编码 JPEG（base64，不含 data: 前缀）；主画面没就绪 = undefined。
+   * lock = 本通电话锁定的帧尺寸：当前画面尺寸不同就等比缩进 lock、补黑边（见文件头「尺寸锁」）；size 是实际发出的尺寸。
+   */
+  grab(lock?: Size): { jpeg: string; size: Size } | undefined {
     if (!this.draw()) return undefined;
+    let out = this.canvas;
+    if (lock !== undefined && (lock.width !== this.canvas.width || lock.height !== this.canvas.height)) {
+      out = this.lockCanvas ??= document.createElement('canvas');
+      if (out.width !== lock.width) out.width = lock.width;
+      if (out.height !== lock.height) out.height = lock.height;
+      const context = out.getContext('2d', { alpha: false });
+      if (context === null) return undefined;
+      context.fillStyle = '#000000';
+      context.fillRect(0, 0, lock.width, lock.height);
+      const rect = containRect({ width: this.canvas.width, height: this.canvas.height }, lock);
+      context.drawImage(this.canvas, rect.x, rect.y, rect.width, rect.height);
+    }
+    const dataUrl = out.toDataURL('image/jpeg', FRAME_JPEG_QUALITY);
     const comma = dataUrl.indexOf(',');
+    return comma >= 0 && comma < dataUrl.length - 1 ? { jpeg: dataUrl.slice(comma + 1), size: { width: out.width, height: out.height } } : undefined;
   }
 
   /**
@@ -196,5 +230,9 @@ export class FrameComposer {
     this.preview = null;
     this.canvas.width = 0;
     this.canvas.height = 0;
+    if (this.lockCanvas !== null) {
+      this.lockCanvas.width = 0;
+      this.lockCanvas.height = 0;
+    }
   }
 }

@@ -66,6 +66,7 @@ curl -s -X POST $BASE/api/v1/canvas/debug-show -H 'Content-Type: application/jso
 
 | 方法与路径 | 说明 |
 |---|---|
+| \`GET /tools/foreground\` | 前台工具目录：固定内建（\`source=builtin\`）+ 热注册投影到前台的（\`dynamic\`）+ 档位 full 的前台直调（\`direct\`，带 \`brainSource\` / \`mcpServer\` / \`needsAuthorization\`；解析不到的名字 description 为空）；名称、最终启用状态、MiniCPM-o 5.5 原生开关键、description 与参数 Schema |
 | \`GET|PUT /tools/foreground-direct\` | 前台直调清单 \`{profile:"full", tools, fileLocked}\`（日常会话 = 档位 full 的 frontendTools）；PUT \`{"tools":[…]}\` 整体替换，新会话生效。名字须在任务模型工具面里、且当前权限档位下不需授权（直调不经授权卡）——不过关 400 并列出名字与原因；去重后最多 32 个；\`interaction.profiles\` 由配置文件提供时 400 |
 | \`GET /tools/brain\` | 后台 ReAct 真实工具目录与当前可用性；MCP 工具带 \`mcpServer\`（server 名原文）/ \`mcpTool\`（原始工具名），全部工具带 \`needsAuthorization\`（当前权限档位下调用前是否弹授权卡）与 \`parameters\`（模型实际看到的入参 JSON Schema，deferred 工具也带；定义里没写的缺省）；被三层开关后台层关掉时 \`availability.config\` 指向 \`tools.switchOverrides\` |
 | \`GET /tools/dynamic\` | 动态工具目录与审核状态 |
@@ -73,6 +74,7 @@ curl -s -X POST $BASE/api/v1/canvas/debug-show -H 'Content-Type: application/jso
 | \`PUT /tools/switches\` | 三层开关批量写 \`{"entries":[{"name","frontend","background","skill"}]}\`：一次配置写入、一条 config_history；\`tools.switchOverrides\` 由配置文件提供时 400 |
 | \`GET|PUT /tools/:name/switches\` | 前台 / 后台 / skill 三层独立开关 |
 | \`GET|PUT /tools/:name/description\` | 模型可见工具提示词 override；PUT \`{"description":""}\` 恢复代码默认值 |
+| \`GET /interaction/prompt-preview\` | 预览下一会话的 System Segments、任务模板、变量值、最终提示词和实际启用工具；可传 \`timezone\` / \`locale\` / \`utcOffsetMinutes\`；\`surface=coding\` 按 coding 前台会话预览（coding 专用提示词、只有 delegate_task）。\`locale\` 决定提示词语种（返回 \`promptLanguage\`：zh-* → 中文、en-* 与无对应提示词的语言 → English、命中自定义语种 → 该语种；缺省中文），任务提示词 / 委派纪律 / 固定段 / 工具描述都按它取，\`toolDescriptions\` 是最终下发的工具描述 |
 | \`GET /interaction/prompt-languages\` | 可选提示词语种 \`[{locale, label, builtin, base}]\`：内置中文（zh-CN）/ English（en-US）在前，\`interaction.customPromptLanguages\` 里合法的按配置顺序在后；开始页把所选语种的 \`locale\` 作为 \`session.start.options.locale\` 发来 |
 
 \`interaction.taskPrompt\`（以及 \`taskPromptEn\`、自定义语种的 \`taskPrompt\`）支持变量：\`{{session_id}}\`、\`{{timezone}}\`、\`{{locale}}\`、\`{{utc_offset}}\`、\`{{session_started_at}}\`、\`{{current_time_iso}}\`、\`{{enabled_tools}}\`。后台只在前台显式调用 \`delegate_task\` 后启动；\`delegate_task\` 是唯一前后台任务交互工具。

@@ -11,6 +11,7 @@
  * - ai_non_spoken← tool_call_log → kind=tool_call（created_at=检出时刻，见下；模型放弃的调用
  *                  status='aborted' → abort_trigger=放弃时刻 created_at+duration_ms，且不落回填段——
  *                  被放弃的调用协议上不要求 tool_result；参数流解析失败 status='invalid' 不是有效调用，不落段；
+ *                  后台任务自己的工具调用 close_kind='background' 不是 MiniCPM-o 5.5 发起的，不进 MiniCPM-o 5.5 轨）+
  *                  units lane=think 连续段 → kind=think（text 空——harness 不落
  *                  大脑思考原文到 units，不造假）；
  * - input_event  ← tool_call_log 里**真送达 O5** 的回填 → kind=tool_response（回填落点 =
@@ -36,6 +37,7 @@
  * 依赖方向 core ↛ admin-server，不能复用；WAV 本就不可压，STORE 最稳最小）。
  */
 import { contentLabellingEnabled, contentProvenance } from '@cpmo/protocol';
+import { readLabelledRecording } from './content-label';
 import type DatabaseType from 'better-sqlite3';
 import type {
   O5Doc,
@@ -309,6 +311,7 @@ export function buildO5Doc(
         },
       });
     } else if (row.close_kind !== null) {
+      warnings.push(`工具调用 ${row.tool_call_id}（${row.name}）的回填没有送达 MiniCPM-o 5.5（${row.close_kind}），input_event 不落回填段`);
     } else {
       warnings.push(`工具调用 ${row.tool_call_id}（${row.name}）无终态回填（status=${row.status}），input_event 不落回填段`);
     }
@@ -374,6 +377,7 @@ export function buildO5Doc(
         }
       }
       if (skippedNonText > 0) {
+        warnings.push(`system 有 ${skippedNonText} 个非 text 段（ref audio 等）未入 MiniCPM-o 5.5 doc（SystemSegment 仅 kind+text）`);
       }
       if (Array.isArray(parsed.system?.tools)) systemTools = parsed.system.tools;
     } catch {
@@ -415,6 +419,7 @@ export function buildO5Doc(
       _harness: {
         notes: [
           '各段 start_trigger 为 type=global 绝对秒（相对会话最早记录时刻 t0）',
+          'tool_response 只给真送达 MiniCPM-o 5.5 的回填（close_kind=result/ignore/cancel_notice）；会话结束收口、会话关闭后才补记的结论、语音模型连接不在时的回填不落段；后台任务自己的工具调用（close_kind=background）不进 MiniCPM-o 5.5 轨',
           '老库行（无 close_kind）沿用旧口径；其中后台任务的工具调用与前台分不开，按 created_at=开始处理（偏移 ≤ 工具耗时）',
           'think 段 text 为空：harness units 不落大脑思考原文（不造假）',
           'user_video 段为帧摘要佐证的捕获区间，无原始视频文件',

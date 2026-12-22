@@ -1,6 +1,7 @@
 /**
  * 前台语音模型的一键配置（预设）：纯函数（无 React；ModelListPane / SavedModelList / ModelEntryEditor 与单测共用）。
  *
+ * 起因（10-13 用户 0.2.25 实测，端点级设置的设计说明 §0 / §3）：v4 端点要同时改 WS 地址、协议、
  * TLS、standalone 和一整套配方（无壳、本机参考音频、unit policy 跟随部署、约束解码），手填极易漏——
  * 「把这个变成一份配置……在设置前台模型里提供一个小配置」。
  *
@@ -70,6 +71,7 @@ export interface ApplyPresetOptions {
 }
 
 /**
+ * 编辑器「从预设填入」：服务商 / 地址 / 协议 / 两项端点设置 / 整套配方全部换成预设的（选中即填，用户还能改）；
  * 名称只在空或还是某个预设的名字时换（手填的不覆盖）；Token / 备注 / id / 时间戳保留；GPT-Live 的模型名 / 音色清掉。
  */
 export function applyVoicePreset(draft: SavedVoiceEndpoint, preset: VoicePreset, options: ApplyPresetOptions): SavedVoiceEndpoint {
@@ -87,6 +89,7 @@ export function presetDraft(preset: VoicePreset, id: string, now: number, label:
 /** 同地址判定的口径与「使用中」回退比对统一，定义挪到 savedModels（这里转出，老调用方不用改）。 */
 export { endpointKey, sameEndpointUrl };
 
+/** 服务商大类（GPT-Live / MiniCPM-o 5.5）：同一个地址存了 MiniCPM-o 5.5 又存了 GPT-Live 不算重复（isActiveEntry 同口径）。 */
 const familyOf = (entry: Pick<SavedVoiceEndpoint, 'provider' | 'backendWsUrl'>): 'gpt-live' | 'o5' => (inferVoiceProvider(entry) === 'gpt-live' ? 'gpt-live' : 'o5');
 
 /** 列表里与草稿同地址、同大类的另一条（编辑器新增时的重复提示；没有 → undefined）。 */
@@ -102,6 +105,7 @@ export function entryForPreset(entries: readonly SavedEntry[], preset: VoicePres
 }
 
 /**
+ * 已存在的同地址条目按预设补齐：只补条目没存的项（协议、两项端点设置、两个音频、壳、unit policy、解码策略），存过的一项不改；
  * profile 不补（没钉 = 跟随部署，与预设的空串同义）。0.2.25 手填的 v4 条目缺这些，「直接使用」时补上才不沿用 v3 配方留下的运行键。
  */
 export function completeFromPreset(entry: SavedVoiceEndpoint, preset: VoicePreset): SavedVoiceEndpoint {
@@ -112,6 +116,7 @@ export function completeFromPreset(entry: SavedVoiceEndpoint, preset: VoicePrese
     const current = entry[key];
     const missing = current === undefined || (typeof current === 'string' && current.trim() === '');
     const value = fields[key];
+    // 预设自己就是空串的项（非 MiniCPM-o 5.5 服务商的两个音频等）没有东西可补：补了也是「没存」，只会让每次「直接使用」都白写一遍列表
     if (typeof value === 'string' && value.trim() === '') continue;
     if (missing && value !== undefined) (out as unknown as Record<string, unknown>)[key] = value;
   }

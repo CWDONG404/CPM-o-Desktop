@@ -1,6 +1,7 @@
 /**
  * 对话页跟随态横幅（桌宠 / 对话页同步的设计说明 §4.3 / §5）：
  * 桌宠持有会话、本窗口在跟随（store.followed 非空、status=idle）时，对话页不能再说「上一会话（已结束）」——
+ * 横幅要写明「会话在桌宠中进行 · 实时跟随」，「新会话」按钮禁用（单 MiniCPM-o 5.5 通道）；侧栏顶部出「会话进行中（桌宠）」。
  * 反证：没在跟随、只有回灌视图时照旧是「上一会话（已结束）」+ 可点的「新会话」。
  * 本仓前端测试没有 DOM：静态渲染（renderToStaticMarkup）读 store 初始状态，播种用 helpers/ssrStore.seedStore。
  */
@@ -77,7 +78,35 @@ beforeEach(() => {
 });
 
 describe('对话页：跟随态横幅', () => {
+  it.each([false, true])('切换时持续显示输入暂停提示，初始化成功后移除（跟随=%s）', (following) => {
+    const session = { ...liveSession('switching-session'), switching: true, backendPhase: 'preparing' as const };
+    seed({
+      status: following ? 'idle' : 'connected',
+      session,
       followed: following ? { wireSessionId: 'interaction-switch', sessionId: session.sessionId, synced: true } : null,
+    });
+    for (const generation of [2, 3]) {
+      seed({ session: { ...session, modelGeneration: generation } });
+      const html = render(<ChatPage />);
+      expect(html).toContain('data-session-switching="true"');
+      expect(html).toContain('role="status"');
+      expect(html).toContain('anticon-loading');
+      expect(html).toContain(zh.shell.voiceLink.label.switching);
+    }
+    seed({ session: { ...session, switching: false, backendPhase: 'ready' } });
+    const ready = render(<ChatPage />);
+    expect(ready).not.toContain('data-session-switching');
+    expect(ready).not.toContain(zh.shell.voiceLink.label.switching);
+  });
+
+  it('切换超时显示服务端错误，不继续显示等待提示', () => {
+    seed({ status: 'connected', session: { ...liveSession('switching-session'),
+      active: false, switching: true, errorKind: 'closed', error: '会话切换超时' } });
+    const html = render(<ChatPage />);
+    expect(html).toContain('会话切换超时');
+    expect(html).not.toContain('data-session-switching');
+  });
+
   it('跟随桌宠持有的会话：横幅写「桌宠 · 实时跟随」，不出现「上一会话（已结束）」，「新会话」禁用', () => {
     seed({
       session: liveSession('core-pet'),

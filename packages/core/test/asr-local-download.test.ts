@@ -136,6 +136,13 @@ describe('downloadModelFiles', () => {
     expect(progress.at(-1)).toBe(body.length);
   });
 
+  it('rel 带子目录（如 onnx/model_int8.onnx）：先建父目录再落 .part', async () => {
+    const body = blob(32 * 1024);
+    const file = fileOf('onnx/model_int8.onnx', body, [serve('onnx/model_int8.onnx', body, 'ok')]);
+    await downloadModelFiles({ dir, files: [file], ...FAST });
+    expect(fs.readFileSync(path.join(dir, 'onnx', 'model_int8.onnx')).equals(body)).toBe(true);
+  });
+
   it('5xx 在同源重试，次数用完换源', async () => {
     const body = blob(1024);
     const file = fileOf('t.txt', body, [serve('a/t.txt', body, 'error500'), serve('b/t.txt', body, 'ok')]);

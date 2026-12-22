@@ -4,6 +4,7 @@
  * - parse / normalize 往返不丢（omni 条目另外补上 refAudioLang 缺省）；「使用」：老条目（五项一个没存）就只写主键；MiniCPM-o 5.5 存了才写（含 false / [] / {}）；GPT-Live 只写 TLS；
  * - writableActivation：旧核心没有的键 / 配置文件提供的键不写，其余原样；
  * - 运行键读取 voiceRuntimeOf、首次迁移 importRuntimeEntry 快照 TLS 与配方（v4 另记 standalone / 解码策略）；
+ * - 编辑器的三态与收尾：tlsChoiceOf / standaloneChoiceOf、withDialect（改选 v4 定成开）、settleEntrySettings、换服务商保留 TLS 清 MiniCPM-o 5.5 四项；
  * - 回滚防线：@cpmo/protocol 的 savedVoiceEndpointSchema 声明了全部五个键（没声明的键会被 zod 静默剥掉），解码策略词表同源。
  */
 import { savedVoiceEndpointSchema, SAVED_VOICE_DECODING_POLICIES } from '@cpmo/protocol';
@@ -75,6 +76,7 @@ describe('「使用」写回', () => {
     expect(activationPayload('voice', { ...V3, refAudioLang: 'en' })).toMatchObject({ refAudioLang: 'en' });
     expect(activationPayload('voice', LIVE)).toEqual({ backendWsUrl: 'wss://gw/v1/live/sessions', dialect: 'gpt-live', liveModel: 'gpt-live-1', liveVoice: 'marin' });
   });
+  it('MiniCPM-o 5.5 存了才写（false / [] / {} 也写）；GPT-Live 只写 TLS，不写 MiniCPM-o 5.5 四项', () => {
     expect(activationPayload('voice', { ...V4, ...FULL })).toMatchObject({ dialect: 'semantic-v5', ...FULL });
     expect(activationPayload('voice', { ...V3, systemSegments: [], unitPolicy: {} })).toMatchObject({ systemSegments: [], unitPolicy: {} });
     // semantic-v5 不读两个 init 音频键（core 的 resolveAudioPlan 对它直接返回空计划）：条目存了也不写
@@ -138,6 +140,7 @@ describe('编辑器三态与收尾', () => {
     expect(settleEntrySettings({ ...LIVE, ...FULL })).toEqual({ ...LIVE, tlsInsecureSkipVerify: false });
     expect(settleEntrySettings(V4)).not.toHaveProperty('tlsInsecureSkipVerify');
   });
+  it('换服务商：MiniCPM-o 5.5 → GPT-Live 保留 TLS、清掉 MiniCPM-o 5.5 四项；留在 MiniCPM-o 5.5 原样保留', () => {
     const live = applyVoiceProviderPreset({ ...V4, ...FULL, tlsInsecureSkipVerify: true }, 'gpt-live');
     expect(live.tlsInsecureSkipVerify).toBe(true);
     for (const key of ['standaloneEnabled', 'systemSegments', 'unitPolicy', 'decodingPolicy']) expect(live, key).not.toHaveProperty(key);

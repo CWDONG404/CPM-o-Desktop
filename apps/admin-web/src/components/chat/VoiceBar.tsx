@@ -40,6 +40,7 @@ export function voiceBarMoreItems(input: { modelReady: boolean; videoSource: str
 export function VoiceBar({ onEndSession, textChannel }: { onEndSession(): void; textChannel: boolean }) {
   const t = useMessages().chat.voiceBar;
   const status = useInteractionSessionStore((state) => state.status);
+  const inputPaused = useInteractionSessionStore((state) => state.session?.switching === true || state.session?.active === false);
   // 语音模型侧还在排队 / 建会话（init 预填 system：semantic-v4 实测十几到二十几秒）；老服务端 / gpt-live 不报这项时按就绪处理
   const backendPhase = useInteractionSessionStore((state) => state.session?.backendPhase);
   const units = useInteractionSessionStore((state) => state.units);
@@ -70,6 +71,7 @@ export function VoiceBar({ onEndSession, textChannel }: { onEndSession(): void; 
     onDoubleClick: () => setLayout('timelineHeight', TIMELINE_HEIGHT.initial),
   });
   const [draft, setDraft] = useState('');
+  const connected = status === 'connected' && !inputPaused;
   /**
    * 能不能开口 / 动手：连上**且**模型侧已就绪。没就绪时语音栏除「结束会话」外全禁——
    * 这期间说话模型听不到（init 还没完成），让人以为没反应。状态条（LinkStatusBar）同时显示「模型准备中…」。
@@ -101,6 +103,7 @@ export function VoiceBar({ onEndSession, textChannel }: { onEndSession(): void; 
 
   const submitText = (): void => {
     if (!modelReady || !textChannel || draft.trim() === '') return;
+    if (sendText(draft)) setDraft('');
   };
   const moreItems = voiceBarMoreItems({ modelReady, videoSource }, t);
   const onMore = (key: string): void => {

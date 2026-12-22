@@ -101,6 +101,7 @@ export const BRAIN_SWITCH_TOOLS: Readonly<Record<string, string>> = {
   cronEnabled: 'cron_schedule',
   noteEnabled: 'note_save',
   memoryL1Enabled: 'memory_l1_update',
+  viewMemoryMediaEnabled: 'view_memory_media',
   publishContentBlockEnabled: 'publish_content_block',
   // 10-12 起的后台高德地图（地点 + 路线，卡片直接上屏）；与前台 o5-adapter.mapSearchEnabled 是两个开关
   mapSearchEnabled: 'map_search',

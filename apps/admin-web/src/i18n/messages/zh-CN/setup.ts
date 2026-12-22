@@ -5,6 +5,7 @@
 export const setup = {
   /** 体检项的标题与「为什么重要」（键 = 体检 key 的 camelCase：o5-adapter → o5Adapter，perception-kws → perceptionKws）。 */
   essentials: {
+    o5Adapter: { title: '语音模型（MiniCPM-o 5.5）', why: '语音会话的对话模型，没有它无法开始说话' },
     brain: { title: '任务模型', why: '「交给后台」的任务由它推理、调用工具并给出结论' },
     asr: { title: '语音转写（ASR）', why: '把你说的话转成文字，会话记录才能搜索、回看' },
     embedding: { title: 'Embedding（记忆检索）', why: '长期记忆按语义召回；本机模型需你点一下下载，不下载只剩关键词全文匹配' },
@@ -35,6 +36,7 @@ export const setup = {
   /** 清单一句话摘要（开始页收起态 / 引导收尾页）。 */
   summary: {
     checking: '正在检查就绪状态…',
+    /** `还不能开始：语音模型（MiniCPM-o 5.5）、任务模型未就绪`。 */
     blocked: (missing: string[]): string => `还不能开始：${missing.join('、')}未就绪`,
     /** `必需项已就绪，4/6 项可用`。 */
     ready: (ok: number, total: number): string => `必需项已就绪，${ok}/${total} 项可用`,

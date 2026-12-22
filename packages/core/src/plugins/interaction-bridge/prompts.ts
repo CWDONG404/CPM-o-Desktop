@@ -47,6 +47,7 @@ export const DEFAULT_DUPLEX_PROTOCOL =
   '- 无提前：用户说完时才能动作或说话。样例：“等我说完你再响应”。\n' +
   '- 可提前：用户没说完时，可动作或说话。样例：“不用等我说完你就可以响应”。';
 
+/** 语音模型（MiniCPM-o 5.5）任务提示词默认值（配置项 interaction.taskPrompt；训练侧 2026-10-16 中文 system_prompt 原文逐字）。 */
 export const DEFAULT_TASK_PROMPT =
   '【什么时候用工具】\n' +
   '- 随时随地可直接回答：寒暄、闲聊、解释概念、转述你自己的知识——直接说，不用任何工具。\n' +

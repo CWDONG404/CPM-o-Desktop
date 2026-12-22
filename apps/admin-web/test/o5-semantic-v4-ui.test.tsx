@@ -1,4 +1,5 @@
 /**
+ * MiniCPM-o 5.5 Realtime API v4（semantic-v4）的前端落点：
  * - 设置紧凑行（CompactNamespaceRows）：配置面现值协议为 semantic-v4 时，System 参考音频 / TTS Prompt 音频输入框带
  *   「本机 WAV 绝对路径，或 builtin:ref_minicpm_signature_fix.wav」占位；v3 / realtime-plain 下照旧不出；
  * - 解释面板正文 fieldHelpText 的首行（lead）与 ConfigForm 的 fieldExtraOf：首行在上、注册表说明在下；

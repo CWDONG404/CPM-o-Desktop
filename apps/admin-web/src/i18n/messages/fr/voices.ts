@@ -19,6 +19,7 @@ export const voices: Shape<typeof zh> = {
   section: {
     title: 'Voix',
     intro: 'La voix avec laquelle parle le modèle vocal. Importez un enregistrement ou enregistrez-en un ici pour créer votre propre voix ; elle est fixée au début de la session, donc un changement s’applique à la session suivante.',
+    paneHelp: 'La voix est la façon dont parle le modèle vocal ; elle est définie par un court enregistrement de référence envoyé au modèle au début de la session. Seuls les modèles vocaux MiniCPM-o 5.5 semantic-v4 l’utilisent ; semantic-v3, realtime-plain et GPT-Live ignorent ces voix. La voix est fixée au début de la session, donc un changement s’applique à la session suivante. Choisissez une voix prédéfinie, ou importez ou enregistrez un audio pour créer la vôtre.',
     importAction: 'Importer un audio',
     recordAction: 'Enregistrer',
     presetsTitle: 'Voix prédéfinies',

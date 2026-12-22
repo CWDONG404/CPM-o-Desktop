@@ -26,6 +26,7 @@ export const replay: Shape<typeof zh> = {
     unpinDesc: 'Le nettoyage automatique s’applique de nouveau (enregistrements audio, journal des échanges, historique des tâches)',
     pinnedToast: 'Conservée : elle ne sera plus nettoyée automatiquement',
     unpinnedToast: 'N’est plus conservée',
+    continueSession: 'Continuer la conversation',
     export: 'Exporter',
     archive: 'Archiver',
     unarchive: 'Désarchiver',

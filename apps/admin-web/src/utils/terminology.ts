@@ -14,6 +14,8 @@ export interface Term {
 }
 
 export const TERMS = {
+  /** 小脑 / 前台 MiniCPM-o 5.5 / o5-adapter */
+  voiceModel: { display: '语音模型（MiniCPM-o 5.5）', internal: 'o5-adapter' },
   /** 大脑 / brain / 后台模型 */
   taskModel: { display: '任务模型（后台 Agent）', internal: 'brain' },
   /** 规则闸 G1 */
@@ -40,6 +42,7 @@ export const TERMS = {
 
 export type TermKey = keyof typeof TERMS;
 
+/** Tooltip 对照文案：「语音模型（MiniCPM-o 5.5）· o5-adapter」。 */
 export function termWithInternal(key: TermKey): string {
   const term = TERMS[key];
   return `${term.display} · ${term.internal}`;

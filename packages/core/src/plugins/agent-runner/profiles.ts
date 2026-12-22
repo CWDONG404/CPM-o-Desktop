@@ -104,10 +104,13 @@ export function findAgentProfile(overrides: Readonly<Record<string, AgentProfile
 
 // ─── 权限策略 ─────────────────────────────────────────────
 
+/** 用户权限档位 → 子智能体策略：cautious→ask-all、standard→workspace-auto、auto→smart-auto（coding 前台）、hands-off→auto-all。 */
 export function policyForTier(tier: string | undefined): AgentPermissionPolicy {
   switch (tier) {
     case 'cautious':
       return 'ask-all';
+    case 'auto':
+      return 'smart-auto';
     case 'hands-off':
       return 'auto-all';
     default:
@@ -123,6 +126,7 @@ export function resolveAgentPolicy(profile: Pick<ResolvedAgentProfile, 'permissi
 export const POLICY_LABELS: Readonly<Record<AgentPermissionPolicy, string>> = {
   'ask-all': '谨慎（每个权限请求都问你）',
   'workspace-auto': '标准（工作区内读写自动放行，执行命令 / 联网 / 越出工作区问你）',
+  'smart-auto': '自动（日常读写 / 命令 / 联网自动放行，删除、push、越出工作区、改配置等高风险操作问你）',
   'auto-all': '放手（全部自动放行）',
 };
 

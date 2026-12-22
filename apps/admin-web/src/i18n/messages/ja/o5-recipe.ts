@@ -31,6 +31,7 @@ export const o5Recipe: Shape<typeof zh> = {
   location: (where: string): string => `取得元：${where}`,
   skippedEntries: (n: number): string => `カタログ内の ${n} 件をスキップしました`,
   notes: '備考',
+  groups: { o5: 'MiniCPM-o 5.5 レシピ', prompts: 'プロンプト', router: 'ルーター', other: '書き込み範囲外' },
   groupHints: {
     o5: 'シェルテキスト、参照音声、checkpoint、unit ポリシー、機能スイッチ',
     prompts: 'フロントのタスクプロンプト、委任ルール、バックグラウンドのシステムプロンプト',
@@ -42,6 +43,7 @@ export const o5Recipe: Shape<typeof zh> = {
   status: { write: '書き込む', same: '変更なし', 'locked-file': '設定ファイルで固定', rejected: '書き込み拒否' },
   rejectReasons: {
     'bad-path': 'キーが「名前空間.キー」の形式ではありません',
+    'out-of-scope': 'レシピが書き込めるのは MiniCPM-o 5.5 レシピ / プロンプト / ルーターの 3 グループだけです',
     'unknown-key': 'このバージョンにはこの設定項目がありません（CPM-o Desktop の更新が必要かもしれません）',
     'not-allowed': 'エンドポイント・認証情報・ソース設定はレシピから書き込めません',
     secret: 'レシピに秘密情報を含めることはできません',

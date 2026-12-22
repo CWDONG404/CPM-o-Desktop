@@ -31,6 +31,7 @@ export const o5Recipe: Shape<typeof zh> = {
   location: (where: string): string => `Lu depuis : ${where}`,
   skippedEntries: (n: number): string => `${n} entrée${n > 1 ? 's' : ''} ignorée${n > 1 ? 's' : ''} dans le catalogue`,
   notes: 'Remarques',
+  groups: { o5: 'Recette MiniCPM-o 5.5', prompts: 'Prompts', router: 'Routeur', other: 'Hors du périmètre modifiable' },
   groupHints: {
     o5: 'Texte d’enveloppe, audio de référence, checkpoint, politique d’unités et interrupteurs de capacités',
     prompts: 'Prompt de tâche du premier plan, règles de délégation, prompt système d’arrière-plan',
@@ -42,6 +43,7 @@ export const o5Recipe: Shape<typeof zh> = {
   status: { write: 'Sera écrit', same: 'Inchangé', 'locked-file': 'Verrouillé par le fichier de configuration', rejected: 'Refusé' },
   rejectReasons: {
     'bad-path': 'La clé n’est pas au format « espace.clé »',
+    'out-of-scope': 'Une recette ne peut écrire que les groupes recette MiniCPM-o 5.5 / prompts / routeur',
     'unknown-key': 'Cette version n’a pas ce réglage (CPM-o Desktop doit peut-être être mis à jour)',
     'not-allowed': 'Les points d’accès, identifiants et réglages de source ne peuvent pas être écrits par une recette',
     secret: 'Une recette ne doit pas contenir de secret',

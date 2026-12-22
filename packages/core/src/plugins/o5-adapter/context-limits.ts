@@ -62,6 +62,7 @@ export const CONTEXT_INFO_MAX_BYTES = 256 * 1024;
 
 /**
  * 上下文上限探测：读 <端点>/v1/info（v3 读 /info）。`headers` 必须带上会话用的那把 Token 的
+ * `Authorization: Bearer`（调用方走 buildAuthHeaders）——MiniCPM-o 5.5 网关的渠道池按渠道回答 /v1/info，
  * 不带 Key = 通用渠道、探渠道池一律 404，上限就只能靠本地估。探不到一律当「没探到」，不影响会话。
  */
 export async function fetchContextLimits(options: {

@@ -23,7 +23,13 @@ export interface AgentRunSpec {
   cwd: string;
   /** 任务工作区根（启动前检查危险项目配置的边界；缺省 = cwd）。 */
   workspaceRoot?: string;
+  /** 运行日志 / 一次性配置目录（缺省 <cwd>/.cpm-agent；外部工作区放到数据目录，不写进用户仓库）。 */
+  runDir?: string;
+  /** 用户登记的受信目录：跳过「自动执行的项目配置」启动前拦截。 */
+  trustedWorkspace?: boolean;
   resumeSessionId?: string;
+  /** 随任务附的图片（只有 ACP 模式会附，见 AgentRunOptions.images）。 */
+  images?: ReadonlyArray<{ path: string; mimeType: string }>;
   /** center 级回调（策略 + user-prompt）；等用户期间经 registerPause 登记的函数暂停超时。 */
   handlers: AgentBridgeHandlers;
   bridge?: AgentMcpBridge;

@@ -224,6 +224,7 @@ export const settings: Shape<typeof zh> = {
     labels: {
       sqlite: 'SQLite database',
       'config-seed': 'Settings seed',
+      'o5-adapter': 'Voice model (MiniCPM-o 5.5)',
       'o5-standalone': 'Standalone text channel',
       brain: 'Task model (background agent)',
       executor: 'Command execution · sub-agents',
@@ -351,7 +352,10 @@ export const settings: Shape<typeof zh> = {
         left_start_right_stop: 'Left-click starts, right-click ends',
         left_toggle_right_menu: 'Left-click starts / ends, right-click opens the menu',
       },
+      mode: {
+        duplex: 'Voice conversation',
         cua: 'Command control (no voice reply)',
+      },
     },
     previewOpen: 'Open',
     meta: { renderer: 'Renderer', author: 'Author', license: 'License', version: 'Version' },
@@ -413,6 +417,7 @@ export const settings: Shape<typeof zh> = {
     brainShared: 'Shared by all languages',
     segmentCondition: (condition: string, tool?: string): string => {
       const map: Record<string, string> = {
+        'o5-full': 'MiniCPM-o 5.5 daily session',
         always: 'Always',
         full: 'Default profile',
         delegate: 'delegate_task enabled',
@@ -553,6 +558,7 @@ export const settings: Shape<typeof zh> = {
       notConfigured: 'Not configured',
       empty: 'No saved models yet',
       emptyHint: {
+        voice: 'Add a real-time voice endpoint (MiniCPM-o 5.5, GPT-Live, …). It is saved on this computer and you can switch anytime',
         brain: 'Add an OpenAI-compatible or Anthropic endpoint; once the key is in, it can take on background tasks',
       },
       unsupported: 'This version cannot store several configurations; the row below is the one currently running',
@@ -591,6 +597,9 @@ export const settings: Shape<typeof zh> = {
         tokenHelp: 'Backend auth token, stored in plain text in the local single-user database (redacted on export); leave empty to keep the token already in the runtime keys when using this entry',
         dialect: 'Protocol',
         dialectHelp: 'Gateway wire protocol: semantic-v3 / semantic-v4 (local WAV or builtin:) / semantic-v5 (default; ref_audio_lang selects Chinese or English, no WAV upload) / realtime-plain; must match the deployment',
+        refAudioLang: 'Reference audio language',
+        refAudioLangHelp: 'semantic-v5 selects a Chinese or English voice with the URL parameter and does not upload local reference audio.',
+        refAudioLangOptions: { zh: 'Chinese', en: 'English' },
         recipe: 'Recipe',
         recipeHelp: 'The checkpoint profile follows the deployment by default: sessions start without a profile and the deployment uses the one it registered at launch, so switching endpoints needs no manual input. Only a profile pinned on the entry (e.g. imported earlier from "Current config") is sent, and it must match the deployment or the session is rejected — click "Follow deployment" to drop it. The TTS prompt audio and system reference audio paths are snapshots (their meaning depends on the protocol: v3 = a path on the model deployment server, v4 = a WAV file on this computer or builtin:). The shell text and unit policy (plus the decoding policy for v4) are snapshots too: the saved ones are written back on Use, the rest keep the current values. While the entry is in use, "Record current recipe" saves the running values into the entry and "Clear recipe" goes back to keeping the current values',
         note: 'Note',
@@ -653,6 +662,7 @@ export const settings: Shape<typeof zh> = {
     voice: {
       title: 'Voice model (foreground)',
       description: 'Listens and speaks. Custom voice-model endpoints are saved on this computer; click one to use it',
+      providers: { omni: 'MiniCPM-o (Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live' },
       providerHelp: 'MiniCPM-o (Omni / MiniCPM-o 5.5): full-duplex real-time voice model behind the FC duplex gateway — enter the WS address your deployment exposes; protocol and recipe apply to it only. OpenAI GPT-Live (gpt-live-1): OpenAI\'s real-time voice model with Bearer auth, via the official endpoint or a compatible gateway; sessions are billed per minute, video is not supported, and lookups / actions are still handed to the background. MOSS Live: MOSS official real-time voice, default wss://api.mosi.cn/v1/realtime, Bearer auth, fixed protocol',
       wsUrlHelp: {
         omni: 'MiniCPM-o 5.5 backend WebSocket address, must start with ws:// or wss://. Deployment ports drift — if it is unreachable, confirm the deployment is alive, then check the port. MiniCPM-o 5.5 Realtime API v4 deployments look like wss://<host>:<port>/e/<endpoint>/v1/realtime (pick the semantic-v4 protocol; with a self-signed certificate, set "Skip TLS certificate verification" below to "Skip")',

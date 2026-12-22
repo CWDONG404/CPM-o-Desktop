@@ -116,6 +116,8 @@ export interface WireSessionSummary {
   totalBytes: number;
   firstAt: number;
   lastAt: number;
+  /** 发起会话的界面（台账里 session.state 帧带过 surface 才有）：'coding' = coding 前台；原管理界面 / 桌宠 / 老台账缺省。 */
+  surface?: 'coding';
 }
 
 /** 单会话统计。 */
@@ -143,6 +145,8 @@ export interface WireLedgerGateway {
    * 旁观广播的 seq）；媒体帧按秒聚合、开关关闭、DB 异常时返回 undefined。
    */
   record(input: WireRecordInput): WireEventRecord | undefined;
+  /** surface='coding'：只要 coding 前台发起的会话（台账里 session.state 带过 surface='coding'）。 */
+  listSessions(limit?: number, surface?: 'coding'): WireSessionSummary[];
   /** 按 core 会话 id 反查交互台账会话（session.state.sessionId 落账行）；无则 undefined。 */
   findSessionByCoreId(coreSessionId: string): WireSessionSummary | undefined;
   listEvents(filter: WireEventFilter): WireEventRecord[];

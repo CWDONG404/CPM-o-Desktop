@@ -13,6 +13,7 @@
  * zip 内容：manifest.json + recordings/<uttId>.wav（该会话全部有音频的 utterance）。
  * harness 扩展段（bundle 读方可整体忽略）：transcript（会话转写）/ tasks + task_events（后台任务与其事件流）。
  */
+import type { ContentProvenance } from './content-label';
 
 /** bundle.go BundleTopic 对齐（harness 无 topic 概念：以会话为 topic）。 */
 export interface ExportTopic {
@@ -213,6 +214,8 @@ export interface ExportCompat {
 
 /** manifest.json 顶层（AgentBundle 对齐 + _compat 差异清单）。 */
 export interface SessionExportManifest {
+  /** Mixed user/AI archive; individual AI audio/messages are labelled separately. */
+  content_provenance?: ContentProvenance;
   topic: ExportTopic;
   sessions: ExportSession[];
   messages: ExportMessage[];
@@ -238,6 +241,8 @@ export interface SessionExportAudioFile {
   zipPath: string;
   /** 磁盘绝对路径（core RecordingCenter.audioFilePath 解析）。 */
   absPath: string;
+  /** Label-aware bytes (including old files), assembled by core. */
+  data?: Uint8Array;
 }
 
 export interface SessionExportResult {

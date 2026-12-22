@@ -32,6 +32,7 @@ export const savedVoiceEndpointSchema = z.object({
   /** 显示名。 */
   label: z.string().min(1).max(80),
   /**
+   * 前端服务商预设 id：omni（MiniCPM-o / MiniCPM-o 5.5）/ gpt-live（OpenAI GPT-Live，o5-adapter 的 gpt-live 方言）…。
    * 可选：旧条目没有，前端按 WS 地址反推。必须声明在这里——core 把本 schema 直接嵌进 o5-adapter 配置面，zod object 会剥掉未知键。
    */
   provider: z.string().min(1).max(32).optional(),
@@ -39,6 +40,8 @@ export const savedVoiceEndpointSchema = z.object({
   /** 明文（本地单机库；导出脱敏）。 */
   backendToken: z.string().optional(),
   dialect: z.enum(SAVED_VOICE_ENDPOINT_DIALECTS).optional(),
+  /** semantic-v5 的 URL 查询参数 ref_audio_lang，只支持中文 zh / 英文 en。 */
+  refAudioLang: z.enum(['zh', 'en']).optional(),
   checkpointProfileId: z.string().optional(),
   ttsPromptAudioPath: z.string().optional(),
   /**
@@ -56,7 +59,9 @@ export const savedVoiceEndpointSchema = z.object({
   tlsInsecureSkipVerify: z.boolean().optional(),
   /** 独立文本通道（写 o5-adapter.standaloneEnabled）：只对 O5（编辑器只对 semantic-v4 出这一行，新增 / 改选 v4 时默认开）。 */
   standaloneEnabled: z.boolean().optional(),
+  /** 壳文本段快照（写 o5-adapter.systemSegments；`[]` = 无壳，也要写——覆盖 v3 配方留下的小钢炮壳；段文本原样不 trim）；只对 MiniCPM-o 5.5。 */
   systemSegments: z.array(z.string()).optional(),
+  /** FC unit policy 快照（写 o5-adapter.unitPolicy；`{}` = 跟随部署，也要写——覆盖 F9T3 配方留下的 policy）；只对 MiniCPM-o 5.5。 */
   unitPolicy: z.record(z.unknown()).optional(),
   /** 解码策略（写 o5-adapter.decodingPolicy；semantic-v4 与 semantic-v5 读，其余协议不读）；只对 O5。 */
   decodingPolicy: z.enum(SAVED_VOICE_DECODING_POLICIES).optional(),

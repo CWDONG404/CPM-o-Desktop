@@ -304,6 +304,7 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
     labels: {
       sqlite: 'SQLite 数据库',
       configSeed: '配置中心 seed',
+      o5: '语音模型（MiniCPM-o 5.5）',
       o5Standalone: '独立文本通道（standalone）',
       brain: '任务模型（后台 Agent）',
       executor: '命令执行 · 子智能体',
@@ -490,6 +491,7 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
     labels: {
       sqlite: 'SQLite database',
       configSeed: 'Settings seed',
+      o5: 'Voice model (MiniCPM-o 5.5)',
       o5Standalone: 'Standalone text channel',
       brain: 'Task model (background agent)',
       executor: 'Command execution · sub-agents',
@@ -827,6 +829,7 @@ function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: P
   }
   const dialect = stringField(descriptor, 'dialect');
   if (dialect === 'gpt-live') {
+    // GPT-Live 不读 MiniCPM-o 5.5 专属项（TTS Prompt / 训练壳 / checkpoint / 配方），不报那类告警；端点 + Token 是必需项（Bearer 鉴权）
     const tokenSet = secretFieldSet(descriptor, 'backendToken') || (env.O5_BACKEND_TOKEN ?? '').trim() !== '';
     if (!tokenSet) {
       return {
@@ -839,6 +842,7 @@ function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: P
     const model = stringField(descriptor, 'liveModel').trim() || 'gpt-live-1';
     return { ...base, status: 'ok', detail: t.o5.liveOk(wsUrl, model), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
   }
+    // 第三方前台模型（Gemini Live / Qwen-Omni Realtime）不读 MiniCPM-o 5.5 专属项（TTS Prompt / 训练壳 / 配方），
   const generateAudio = fieldValue(descriptor, 'generateAudio') === true;
   const ttsPromptAudioPath = stringField(descriptor, 'ttsPromptAudioPath');
   // 参考音频两个键（生成音频关着时 TTS Prompt 不发、不查）

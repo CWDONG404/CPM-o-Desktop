@@ -177,6 +177,7 @@ afterAll(async () => {
   console.log(['e2e kernel-serve 证据：', ...evidence.map((line) => `  ${line}`)].join('\n'));
 });
 
+describe.skipIf(CPMRT === undefined)('e2e kernel-serve：浏览器 ⇄ admin-server ⇄ cpmrt serve ⇄ o5-realtime ⇄ 桩 MiniCPM-o 5.5 v4', () => {
   it(
     '全链冒烟：握手（含 W7 排队投影）/ 音频上下行 / 转写 / unit 时间轴 / 收尾',
     { timeout: 120_000 },
@@ -289,6 +290,7 @@ afterAll(async () => {
       stacks.push(stack);
       const browser = await openBrowser(stack.admin.port);
       try {
+        // 视频会话：session.start options.video → kernel start mode:"video" → MiniCPM-o 5.5 连接 ?mode=video
         browser.send({ type: 'session.start', options: { muteOnConnect: false, video: true } });
         const ready = await waitFor(
           'session.state ready（video）',

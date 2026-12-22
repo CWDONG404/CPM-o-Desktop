@@ -94,6 +94,11 @@ export {
   type PetPinMode,
   type PetShellState,
 } from './plugins/pet';
+export {
+  CuaCenter,
+  createCuaGateway,
+  cuaConfigSpec,
+  CUA_NAMESPACE,
   CUA_LIVE_TOOL_NAMES,
   cuaPlannerToolDefs,
   cuaPromptLanguage,
@@ -103,9 +108,17 @@ export {
   DEFAULT_CUA_O5_PROMPT_EN,
   CUA_PLANNER_TOOL_DEFS,
   CUA_PLANNER_TOOL_DEFS_EN,
+  CuaHelperClient,
+  resolveHelperBinPath,
+  CuaRunner,
+  CuaPlanStream,
+  textSimilarity,
+  type CuaStatus,
   type CuaLiveSession,
   type CuaLiveToolCall,
   type CuaLiveCallOutcome,
+} from './plugins/cua';
+// 语音模型（MiniCPM-o 5.5）部署原生配方网关（POST /o5/native-recipe：设置页「拉取部署原生配方」数据源）
 export { O5Adapter, createO5RecipeGateway, o5ConfigSpec, filterForegroundTools } from './plugins/o5-adapter';
 export {
   InteractionBridgeCenter,
@@ -188,6 +201,8 @@ export * from './services/session-push';
 export { RuleGate, createRuleGateway, ruleGateConfigSpec } from './plugins/rule-gate';
 // 记忆网关（GET /memory 实况总览 + GET /memory/search 混合检索）
 export { MemoryCenter, createMemoryGateway, memoryConfigSpec, type MemoryL1Item, type MemoryL2Item } from './plugins/memory';
+export { ForegroundMemoryCenter, foregroundMemoryConfigSpec, type TextCompressor, type CompactInput } from './plugins/foreground-memory';
+export { ForegroundArchive, restoreArchivePayload, type ArchiveRecord } from './plugins/foreground-archive';
 export { BrainCenter, createBrainGateway, brainConfigSpec, type DelegateTask, type DelegateTaskStatus } from './plugins/brain';
 export { CronCenter, createCronGateway, type CronJob, type CronJobInput } from './plugins/cron';
 export { TodoCenter, createTodoGateway, todoStatusSchema, type TodoItem, type TodoStatus } from './plugins/todo';

@@ -26,6 +26,7 @@ import { resolveExecutable } from '../../services/platform-exec';
 import { AGENT_SESSION_ID_PATTERN, AGENT_SESSION_ID_RULE } from '../agent-runner/argv-safety';
 import { resolveAgentBinary } from '../agent-runner/binaries';
 import { BRAIN_TOOLS_NAMESPACE, type BrainToolGateDecision } from './tool-config';
+import type { LlmAudio, LlmImage } from './llm-media';
 
 /** 三层开关（tool-registry 的 namespace 'tools'，键 switchOverrides）：后台层 background=false 时工具从 ReAct 剔除。 */
 export const TOOL_LAYER_NAMESPACE = 'tools';
@@ -91,6 +92,10 @@ export interface FinishSentinel {
 export interface BrainToolResult {
   /** 可口播结论（≤2048B，超限已截断）。 */
   spoken: string;
+  /** 交给模型看的图片（view_memory_media；挂在这条 tool 消息上，客户端按协议转换）。 */
+  images?: LlmImage[];
+  /** 交给模型听的音频（同上；只有支持 input_audio 的 OpenAI 兼容模型能用）。 */
+  audio?: LlmAudio[];
   /** 工件引用（大结果落 memory_l2，show_card 可引用）。 */
   artifactRef?: string;
   /** 展示卡片（后台搜索命中结构化结果时产出；无则不携带。宽松对象，渲染端再归一化）。 */
@@ -643,6 +648,8 @@ export function createFrontDynamicTool(ctx: Context): BrainTool {
         name: 'front_dynamic_tool',
         description:
           '管理动态工具的前台投影。先把工具代码与 manifest 写入 tools/dynamic/<name>/；' +
+          'list 可扫描并查看状态，publish 将已审核且 active 的工具开放给 MiniCPM-o 5.5，unpublish 仅关闭前台。' +
+          '不绕过人工审核；tool-registry.autoApprove=true 时扫描可自动审核。若 MiniCPM-o 5.5 开启会话内更新能力，发布/收回会实时同步当前前台会话。',
         parameters: {
           type: 'object',
           properties: {
@@ -662,6 +669,7 @@ export function createFrontDynamicTool(ctx: Context): BrainTool {
     },
     availability() {
       return ctx.toolRegistry
+        ? { status: 'ok', detail: 'tool-registry 已装配（当前会话是否实时同步取决于 MiniCPM-o 5.5 扩展开关）' }
         : { status: 'unavailable', detail: 'tool-registry 插件未装配' };
     },
     async execute(rawArgs) {

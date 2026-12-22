@@ -31,6 +31,7 @@ export const o5Recipe: Shape<typeof zh> = {
   location: (where: string): string => `Read from: ${where}`,
   skippedEntries: (n: number): string => `${n} ${n === 1 ? 'entry was' : 'entries were'} skipped in the catalog`,
   notes: 'Notes',
+  groups: { o5: 'MiniCPM-o 5.5 recipe', prompts: 'Prompts', router: 'Router', other: 'Outside the writable scope' },
   groupHints: {
     o5: 'Shell text, reference audio, checkpoint, unit policy and capability switches',
     prompts: 'Foreground task prompt, delegation rules, background system prompt',
@@ -42,6 +43,7 @@ export const o5Recipe: Shape<typeof zh> = {
   status: { write: 'Will write', same: 'Unchanged', 'locked-file': 'Locked by config file', rejected: 'Rejected' },
   rejectReasons: {
     'bad-path': 'The key is not in "namespace.key" form',
+    'out-of-scope': 'Recipes may only write the MiniCPM-o 5.5 recipe / prompts / router groups',
     'unknown-key': 'This version has no such setting (CPM-o Desktop may need an update)',
     'not-allowed': 'Endpoints, credentials and source settings may not be written by a recipe',
     secret: 'Recipes must not carry secrets',

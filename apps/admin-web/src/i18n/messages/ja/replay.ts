@@ -26,6 +26,7 @@ export const replay: Shape<typeof zh> = {
     unpinDesc: '自動削除の対象に戻ります（録音・通信記録・タスク記録）',
     pinnedToast: '保持しました：自動削除の対象外になります',
     unpinnedToast: '保持を解除しました',
+    continueSession: '会話を続ける',
     export: 'エクスポート',
     archive: 'アーカイブ',
     unarchive: 'アーカイブを解除',

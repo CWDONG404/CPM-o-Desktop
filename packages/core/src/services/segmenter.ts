@@ -63,6 +63,7 @@ export function segmentText(text: string): string {
 /**
  * 查询侧：query → FTS5 MATCH 表达式；空串表示无有效检索词。
  *
+ * 词间显式 AND 连接（保精度；FTS5 不接受括号组旁的隐式 AND）；复合词展开为「子词 AND-组 OR 整词」，
  * 如"会议纪要" → ("会议" "纪要" OR "会议纪要")，可命中 会议/纪要 分开出现的文档。
  * jieba 不可用时透传清洗后的 query（与未接分词前行为一致）。
  */
@@ -82,6 +83,8 @@ export function buildFtsMatchQuery(query: string): string {
         subwords.length > 0 ? `(${subwords.map(quote).join(' ')} OR ${quote(word)})` : quote(word),
       );
     }
+    // 显式 AND：FTS5 不接受括号组与相邻短语之间的隐式 AND（`(…) "b"` / `"a" (…)` 均报语法错误）
+    return groups.join(' AND ');
   } catch {
     return sanitized;
   }

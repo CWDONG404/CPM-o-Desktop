@@ -1,5 +1,6 @@
 /**
  * 记忆命名空间隔离单测（memory.namespace 配置）：
+ * - 长期记忆事件/L2 读写按命名空间隔离（列表/检索/长期记忆注入均不跨域）；
  * - 混合检索按命名空间隔离（FTS 路 + 向量路都不召回他域条目）；
  * - 切回原命名空间数据仍在（隔离不是删除）；
  * - overview 暴露 indexHealth（覆盖率/向量路/分词层状态 + 当前命名空间）。
@@ -47,11 +48,22 @@ afterEach(async () => {
 });
 
 describe('记忆命名空间隔离', () => {
+  it('长期记忆事件：不同命名空间读写互不可见，切回后数据仍在', async () => {
     const ctx = await createTestContext();
+    const fact = (summary: string) => [{ id: null, kind: 'fact' as const, title: '常住城市', summary, status: 'unknown' as const, time: null }];
+    ctx.memory.applyEvents(fact('北京'), { type: 'tool' });
+    expect(ctx.memory.events().map((event) => event.summary)).toEqual(['北京']);
 
     ctx.configCenter.set('memory', 'namespace', 'test-iso');
+    expect(ctx.memory.events()).toHaveLength(0); // 测试域看不到生产值
+    ctx.memory.applyEvents(fact('上海'), { type: 'tool' });
+    expect(ctx.memory.events()).toHaveLength(1);
+    expect(ctx.memory.buildLongTermMemory()).toContain('上海');
+    expect(ctx.memory.buildLongTermMemory()).not.toContain('北京');
+    expect(ctx.memory.searchEvents('常住城市').map((event) => event.summary)).toEqual(['上海']);
 
     ctx.configCenter.set('memory', 'namespace', 'default');
+    expect(ctx.memory.events().map((event) => event.summary)).toEqual(['北京']); // 切回不丢
   });
 
   it('L2 + 混合检索：FTS 路与向量路都只在当前命名空间内召回', async () => {
@@ -93,13 +105,20 @@ describe('记忆命名空间隔离', () => {
 });
 
 describe('请求级记忆命名空间（对外 API memoryNamespace）', () => {
+  it('l2Append/applyEvents 显式覆盖域生效；空串回落配置域', async () => {
     const ctx = await createTestContext();
+    const pref = (title: string) => [{ id: null, kind: 'preference' as const, title, summary: title, status: 'unknown' as const, time: null }];
     ctx.memory.l2Append({ kind: 'distilled', title: '独立域条目', body: '内容', namespace: 'proj-alpha' });
+    ctx.memory.applyEvents(pref('中文回答'), { type: 'tool' }, 'proj-alpha');
+    ctx.memory.applyEvents(pref('回落条目'), { type: 'tool' }, '  '); // 空白覆盖 → 回落配置域
     // 配置域（default）看不到独立域条目
     expect(ctx.memory.l2List().map((item) => item.title)).not.toContain('独立域条目');
+    expect(ctx.memory.events().map((event) => event.title)).toEqual(['回落条目']);
+    expect(ctx.memory.buildLongTermMemory('proj-alpha')).toContain('中文回答');
     // 切到该域即可见
     ctx.configCenter.set('memory', 'namespace', 'proj-alpha');
     expect(ctx.memory.l2List().map((item) => item.title)).toContain('独立域条目');
+    expect(ctx.memory.events().map((event) => event.title)).toEqual(['中文回答']);
   });
 
   it('searchMemory filter.namespace 显式覆盖配置域', async () => {

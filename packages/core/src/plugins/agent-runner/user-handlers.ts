@@ -8,6 +8,7 @@
 import type { UserPromptCenter } from '../user-prompt';
 import { clip, escalateRisk } from './drivers/common';
 import type { AgentAnswer, AgentBridgeHandlers, AgentPermissionAsk, AgentPermissionPolicy, AgentQuestion, AgentRunIdentity } from './types';
+import { approvalVoiceRisk } from './voice-approval-risk';
 
 export interface UserHandlerHost {
   userPrompt(): UserPromptCenter | undefined;
@@ -117,6 +118,7 @@ async function authorizeRequest(host: UserHandlerHost, run: AgentRunIdentity, re
   // 越界 / 配置路径二次判定用未截断的 targets；拿不到工作目录时读写一律按需问
   const risk = cwd !== undefined ? escalateRisk(request.risk, request.input, cwd, request.targets) : request.risk === 'read' || request.risk === 'write' ? 'unknown' : request.risk;
   // forceAsk（CLI 自己要求人工确认 / 代理只给「一直允许」）：不走策略自动放行，也不复用会话级授权
+  if (request.forceAsk !== true && autoDecision(run.policy, risk, request) === 'allow') return 'allow';
   const prompt = host.userPrompt();
   if (prompt === undefined || !prompt.enabled) return 'deny';
   const toolName = `run_agent:${run.profile}:${request.tool}`;
@@ -133,6 +135,7 @@ async function authorizeRequest(host: UserHandlerHost, run: AgentRunIdentity, re
         ...(run.sessionId !== undefined ? { sessionId: run.sessionId } : {}),
         toolName,
         argsRaw: request.note !== undefined ? `${request.note}\n${request.input}` : request.input,
+        risk: approvalVoiceRisk({ risk, tool: request.tool, input: request.input, ...(request.forceAsk === true ? { forceAsk: true } : {}), ...(prompt.tier !== undefined ? { tier: prompt.tier } : {}) }),
       }),
     );
     return decision === 'deny' ? 'deny' : 'allow';
@@ -151,7 +154,13 @@ const RISK_LABELS: Readonly<Record<AgentPermissionAsk['risk'], string>> = {
   unknown: '执行一项需要确认的操作',
 };
 
+/**
+ * 策略下是否不打扰用户直接放行（undefined = 需要问用户）。risk 是 escalateRisk 之后的（越界已是 unknown、配置路径已是 config）。
+ * smart-auto 要看工具名与命令原文（删除 / push 等）：没给 request 时按最保守算（问）。
+ */
+export function autoDecision(policy: AgentPermissionPolicy, risk: AgentPermissionAsk['risk'], request?: Pick<AgentPermissionAsk, 'tool' | 'input'>): 'allow' | undefined {
   if (policy === 'auto-all') return 'allow';
   if (policy === 'workspace-auto' && (risk === 'read' || risk === 'write')) return 'allow';
+  if (policy === 'smart-auto' && request !== undefined && approvalVoiceRisk({ risk, tool: request.tool, input: request.input }) !== 'high') return 'allow';
   return undefined;
 }

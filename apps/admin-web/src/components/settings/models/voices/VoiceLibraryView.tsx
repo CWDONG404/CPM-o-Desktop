@@ -1,5 +1,6 @@
 /**
  * 设置 › 音色 分组里音色库区块的视图（纯 props，单测静态渲染）：
+ * 标题行「音色」（hideTitle 时不出，分组头已写着）+ 右侧「导入音频」「录一段」→ 一句说明 → 提示（老核心 / 协议不可用 / 配置文件锁定）→ 会话中提示 →
  * 「跟随模型设置」一张 →「预置音色」小标题 + 7 张预置卡 →「我的音色」小标题 + 用户音色（空时一行引导：导入一段或录一段）。
  * 锚点 data-anchor="voices"（深链 ?ns=o5-adapter&field=voice 滚到这里并闪一下）。
  * 走查定位：.cpm-voice-library、按钮 data-action="import-voice" / "record-voice"、提示 .cpm-voice-notice[data-notice]、
@@ -32,8 +33,11 @@ export interface VoiceLibraryViewProps {
   onSelect(card: VoiceCardModel): void;
   onRename(card: VoiceCardModel, name: string): void;
   onDelete(card: VoiceCardModel): void;
+  /** semantic-v5 端点只用 ref_audio_lang，不提供参考音频导入 / 录制。 */
+  showAudioActions?: boolean;
 }
 
+export function VoiceLibraryView({ model, hideTitle = false, words, common, loading = false, loadError, playingKey = null, busyKey, onImport, onRecord, onPreview, onSelect, onRename, onDelete, showAudioActions = true }: VoiceLibraryViewProps) {
   const t = words.section;
   const renderCard = (card: VoiceCardModel) => (
     <VoiceCard
@@ -54,6 +58,16 @@ export interface VoiceLibraryViewProps {
     <section className="cpm-model-section cpm-voice-library" data-role="voices" data-anchor="voices">
       <header className="cpm-model-section-head">
         {!hideTitle && <h3 className="cpm-model-section-title">{t.title}</h3>}
+        {showAudioActions && (
+          <span className="cpm-model-section-actions">
+            <Button size="small" icon={<UploadOutlined />} data-action="import-voice" onClick={onImport}>
+              {t.importAction}
+            </Button>
+            <Button size="small" icon={<AudioOutlined />} data-action="record-voice" onClick={onRecord}>
+              {t.recordAction}
+            </Button>
+          </span>
+        )}
       </header>
       <div className="cpm-model-note cpm-voice-intro">{t.intro}</div>
       {model.notices.map((notice) => (
@@ -69,6 +83,7 @@ export interface VoiceLibraryViewProps {
       ))}
       {model.sessionHint !== undefined && <Alert className="cpm-voice-session-hint" type="warning" showIcon message={model.sessionHint} />}
       <div className="cpm-voice-cards">
+        {model.showFollow !== false && renderCard(model.follow)}
         {loadError !== undefined ? (
           <Alert className="cpm-voice-load-error" type="error" showIcon message={t.loadFailed(loadError)} />
         ) : loading ? (
@@ -79,6 +94,12 @@ export interface VoiceLibraryViewProps {
               <div className="cpm-voice-cards cpm-voice-group" data-group="presets">
                 <h4 className="cpm-voice-group-title">{t.presetsTitle}</h4>
                 {model.presets.map(renderCard)}
+              </div>
+            )}
+            {model.showMine !== false && (
+              <div className="cpm-voice-cards cpm-voice-group" data-group="mine">
+                <h4 className="cpm-voice-group-title">{t.mineTitle}</h4>
+                {model.mine.length > 0 ? model.mine.map(renderCard) : <div className="cpm-model-note cpm-voice-mine-empty">{t.mineEmpty}</div>}
               </div>
             )}
           </>

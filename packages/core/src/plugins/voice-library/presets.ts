@@ -34,6 +34,7 @@ export const VOICE_PRESETS: readonly VoicePresetEntry[] = [
     language: 'zh-CN',
     isDefault: true,
     sha256: 'b5b40ca8879bf167f357d495fac44f660d9ee0c67c71c7723745698b23415c4b',
+    source: 'MiniCPM-o 5.5 training reference audio',
     license: '',
   },
   {

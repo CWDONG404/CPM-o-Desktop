@@ -32,6 +32,7 @@
  *   --a2g-*   glass-a2.css 第 1 节的配方变量：本文件只改带颜色的。
  *
  * 多彩（aurora）/ 科技（cyber、nebula）：开始胶囊（读 --cpm-pal-accent-gradient）、开关打开态、分段选中、通道胶囊选中、勾选圆、
+ *   侧栏选中状态使用渐变；文字一律实色（可读性）。
  * 暗色（cyber、nebula）：color-scheme: dark；玻璃配方按 SPEC §6.6 深色列重配（约 6% 白雾、上下两道 .3 左右的亮沿、两侧内暗带、
  *   外圈深色暗边环、无浅色投影）；页面 / 卡片 / 表格 / 输入框 / 下拉 / 弹窗 / Tooltip / 滚动条都按暗底重配（状态色见下一条）；
  *   Mac 原生分支里 -apple-visual-effect 元素一律 color-scheme: dark（原生玻璃走暗色）。
@@ -857,6 +858,7 @@ html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta
 html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
   background-color: rgb(var(--pal-accent-rgb) / 0.14);
 }
+/* C6. CPM-o Desktop 小钢炮图标由组件直接提供，不使用侧栏底色。 */
 /* 侧栏选中：平涂圆角矩形；多彩方案叠一层极淡的渐变（仍不凸起、无投影） */
 html[data-cpm-theme='glass'][data-cpm-palette]:not([data-cpm-palette='terracotta']) :is(.cpm-side-nav.active, .cpm-side-row.is-active, .cpm-side-rail-btn.is-active:not(.is-accent), .cpm-settings-nav-on) {
   background-image: var(--pal-grad-nav, none) !important;

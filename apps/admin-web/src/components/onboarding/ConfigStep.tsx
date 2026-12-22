@@ -27,6 +27,7 @@ export interface ConfigStepProps {
   onSkip: () => void;
   /** 表单上方的追加内容（如权限档位卡）。 */
   above?: ReactNode;
+  /** 表单下方的追加内容（如 MiniCPM-o 5.5 原生配方拉取）。 */
   below?: ReactNode;
   /** 挂载后滚到并高亮的字段。 */
   focusField?: string;

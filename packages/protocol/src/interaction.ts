@@ -5,6 +5,7 @@
  * 只有真实链路：语音模型未配置或连不上时，session.state 带 error + errorKind 如实报错，不回落。
  */
 import { z } from 'zod';
+import { cuaEventSchema } from './cua';
 import { sessionRotationMessageSchema } from './rotation';
 import { OUTPUT_SAMPLE_RATE } from './constants';
 import { brainTaskMessageKindSchema, brainTaskProgressSchema, brainTaskToolRefSchema, cancelReasonSchema } from './admin-write';
@@ -82,6 +83,10 @@ export const controlMessageSchema = z.object({
 export type ControlMessage = z.infer<typeof controlMessageSchema>;
 export type ControlAction = ControlMessage['action'];
 
+/** 会话来源界面（session.start.surface）：'cua' = 桌宠「只做电脑操作」模式的 o5 路线（O5 只留 delegate_task、不出声，委派由 cua 插件直接规划执行）。 */
+export const SESSION_SURFACES = ['coding', 'desktop', 'cua'] as const;
+export type SessionSurface = (typeof SESSION_SURFACES)[number];
+
 /** 会话开始：连接建立后由浏览器主动发起（携带"连接后即静音"等选项）。 */
 export const sessionStartMessageSchema = z.object({
   type: z.literal('session.start'),
@@ -119,6 +124,21 @@ export const sessionStartMessageSchema = z.object({
     utcOffsetMinutes: z.number().int().min(-14 * 60).max(14 * 60).optional(),
     /** 完整文字是否仅通过 Fork 提供给后台；前台仍只接收配置上限内的截断文本。 */
     shareFullTextWithBackground: z.boolean().optional(),
+    /**
+     * 发起会话的界面：'coding' = coding 前台（apps/coding-web）——本会话的委派交给本机 coding agent、
+     * 低中风险授权可口头批准；'desktop' = CPM-o Desktop 前台，委派照旧走任务模型（ReAct）、授权只认点选；缺省 = 老客户端。
+     */
+    surface: z.enum(SESSION_SURFACES).optional(),
+    /**
+     * 继续已结束的通话：voiceSessionId 指向选中的通话。Desktop 读取这一通；coding 前台也沿接续链读取更早的通话，
+     * 并可用 codingSessionId 关联 coding 会话。服务端把转写和前台工具调用 / 结果按字数预算拼入新连接的任务段。
+     */
+    continueCall: z
+      .object({
+        voiceSessionId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/),
+        codingSessionId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/).optional(),
+      })
+      .optional(),
   }),
 });
 export type SessionStartMessage = z.infer<typeof sessionStartMessageSchema>;
@@ -136,6 +156,7 @@ export const sessionEndMessageSchema = z.object({
 export type SessionEndMessage = z.infer<typeof sessionEndMessageSchema>;
 
 /**
+ * 文本通道：用户打字发给语音模型（不经麦克风）。core 桥译为 MiniCPM-o 5.5 `input.standalone`
  * 注入小脑上下文——注意 semantic-v3 / realtime-plain worker 不支持该帧型（方言层静默丢弃，
  * 文字仍进 Fork 供后台任务使用）；semantic-v4 在工具调用开着（fc_duplex=true）的会话里编码成
  * `input.standalone_event`（关工具调用的普通双工会话不发）；前端据 session.state.textChannel 判断是否展示输入框。
@@ -501,6 +522,15 @@ export const sessionStateMessageSchema = z.object({
       lagging: z.boolean().optional(),
     })
     .optional(),
+  /** 单轮 init 切换期间暂停接收用户输入；客户端暂停采集和发送，不缓存回放。 */
+  switching: z.boolean().optional(),
+  modelGeneration: z.number().int().positive().optional(),
+  contextUsage: z.object({
+    tokens: z.number().int().nonnegative(),
+    source: z.enum(['server', 'local-estimate']),
+    textCounting: z.enum(['sdk', 'utf8-bytes']),
+    initialTokens: z.number().int().nonnegative(),
+  }).optional(),
   /** 网关排队位置（backendPhase=queued 且网关给了 position 时携带，从 1 数）。 */
   queuePosition: z.number().int().nonnegative().optional(),
   /** 网关队列里一共排着几个会话（含本会话；backendPhase=queued 且网关给了 queue_length 时携带）。 */
@@ -545,6 +575,11 @@ export const sessionStateMessageSchema = z.object({
    * 模型服务回报的核对结果 check（ok / replaced / unreported，见 voice.ts sessionVoiceStateSchema）。老服务端不带。
    */
   voice: sessionVoiceStateSchema.optional(),
+  /**
+   * 发起会话的界面（session.start.options.surface 原样回报）：'coding' = coding 前台（apps/coding-web）；'desktop' = CPM-o Desktop 的继续对话入口；普通管理界面 / 桌宠缺省。
+   * wire 台账据此给会话列表标界面（GET /wire/sessions 的 surface）。老服务端不带。
+   */
+  surface: z.enum(SESSION_SURFACES).optional(),
 });
 export type SessionStateMessage = z.infer<typeof sessionStateMessageSchema>;
 
@@ -570,6 +605,8 @@ export const interactionLiveStateSchema = z.object({
    * （seq 变化不触发 interaction.state 推送，只随快照 / 推送时的当前值带出）。
    */
   seq: z.number().int().nonnegative().optional(),
+  /** 持有连接的会话是哪个界面发起的（session.state.surface；原管理界面 / 桌宠 / 老服务端缺省）。 */
+  surface: z.enum(SESSION_SURFACES).optional(),
 });
 export type InteractionLiveState = z.infer<typeof interactionLiveStateSchema>;
 
@@ -650,6 +687,7 @@ export type DelegationCardMessage = z.infer<typeof delegationCardMessageSchema>;
 /**
  * 交互卡片更新下行帧（bridge → 浏览器）：后台处理 card.event 点选后下发的"新卡片"。
  * 卡片是后台动态生成的（下钻/筛选/详情、澄清反馈）——前端只负责替换容器内当前卡；
+ * cardId/eventId 与上行对齐，浏览器据此识别是"哪张卡的哪个交互"的回应。不进 MiniCPM-o 5.5。
  */
 export const cardUpdateMessageSchema = z.object({
   type: z.literal('card.update'),
@@ -659,6 +697,28 @@ export const cardUpdateMessageSchema = z.object({
   ts: z.number(),
 });
 export type CardUpdateMessage = z.infer<typeof cardUpdateMessageSchema>;
+
+/**
+ * 前台工具调用（O5 自己调的 web_search / calculate / get_current_time …，不含 delegate_task——委派走 delegation.*）。
+ * 只在 coding 前台会话（session.start.surface='coding'）下发：开始一帧 running，收尾一帧终态；同一 toolCallId 后到的覆盖先到的。
+ * recovered = 模型写坏了调用格式被语音模型服务端作废，CPM-o 照样执行并经 standalone 通知把结果补给它（只对无参数工具）。
+ */
+export const FOREGROUND_TOOL_STATUSES = ['running', 'done', 'failed', 'aborted', 'recovered'] as const;
+export type ForegroundToolStatus = (typeof FOREGROUND_TOOL_STATUSES)[number];
+export const foregroundToolMessageSchema = z.object({
+  type: z.literal('foreground.tool'),
+  toolCallId: z.string().min(1),
+  name: z.string(),
+  status: z.enum(FOREGROUND_TOOL_STATUSES),
+  /** 参数摘要（JSON 原文截断，≤200 字）。 */
+  args: z.string().optional(),
+  /** 结果摘要（≤200 字）。 */
+  result: z.string().optional(),
+  /** 失败 / 作废原因（≤200 字）。 */
+  reason: z.string().optional(),
+  ts: z.number(),
+});
+export type ForegroundToolMessage = z.infer<typeof foregroundToolMessageSchema>;
 
 export const interactionServerMessageSchema = z.discriminatedUnion('type', [
   unitTickMessageSchema,
@@ -684,6 +744,10 @@ export const interactionServerMessageSchema = z.discriminatedUnion('type', [
   contentBlockMessageSchema,
   // 会话切换状态（记忆压缩 / 换代进度）：独立帧，不塞 session.state（见 protocol/rotation.ts）。
   sessionRotationMessageSchema,
+  // 前台工具调用（只在 coding 前台会话下发）
+  foregroundToolMessageSchema,
+  // 桌宠 CUA 模式 o5 路线：委派的规划 / 逐步执行进度（与 /ws/cua 下行同一形状，见 protocol/cua.ts）
+  cuaEventSchema,
 ]);
 export type InteractionServerMessage = z.infer<typeof interactionServerMessageSchema>;
 

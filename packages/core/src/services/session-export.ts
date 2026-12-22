@@ -20,6 +20,7 @@ import type DatabaseType from 'better-sqlite3';
 import { Context } from 'cordis';
 import {
   contentLabellingEnabled,
+  contentProvenance,
   INPUT_SAMPLE_RATE,
   OUTPUT_SAMPLE_RATE,
   type ExportCompat,
@@ -36,6 +37,7 @@ import {
 } from '@cpmo/protocol';
 // 类型侧引入以激活 Context 模块增强（ctx.recording 可选：缺席时只导 manifest 无音频）
 import type {} from '../plugins/recording';
+import { readLabelledRecording } from './content-label';
 import { buildPersistExportSections, PERSIST_EXPORT_COMPAT } from './session-export-persist';
 
 /** O5 双工 unit 节拍（1s/格）——units[].dur_ms 的口径，见 _compat.notes。 */
@@ -293,6 +295,7 @@ export function buildSessionExport(
     notes: [
       '时间戳统一 ISO 8601（对齐 bundle.go time.Time 的 JSON 形状）；原始 epoch ms 在各 _harness',
       'messages 由 utterances 文字面生成（transcript）；voice_utterances[].message_id 指向 messages[].seq（harness 无 message 表自增 id）',
+      'units[].dur_ms 恒 1000：MiniCPM-o 5.5 双工 1s unit 节拍',
       'model_protocol_history 为 wire_events 全量（含 sp_tokens 行——红线 §14.3 只存不用）；媒体字段已摘要化为 __media/__mediaSummary 占位，event_json 绝不含原始音视频 base64',
       ...PERSIST_EXPORT_COMPAT.notes,
     ],

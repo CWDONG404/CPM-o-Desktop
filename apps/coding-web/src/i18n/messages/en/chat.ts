@@ -1,3 +1,79 @@
+/** "chat" surface strings (must mirror zh-CN/chat.ts). */
+import type { chat as zh } from '../zh-CN/chat';
+import type { Shape } from '../zh-CN';
+
+export const chat: Shape<typeof zh> = {
+  /** Sub-agent runs (third-party CLIs dispatched by run_agent; components/agent-runs). Distinct from subtasks (run_subtask, cyan). */
+  agentRuns: {
+    title: 'Sub-agents',
+    hint: 'Third-party CLIs the background dispatched with run_agent',
+    row: (label: string): string => `${label} sub-agent`,
+    delegatedRound: (n: number): string => `delegated in round ${n}`,
+    delegatedBy: (task: string): string => `delegated by “${task}”`,
+    status: {
+      queued: 'Queued',
+      running: 'Running',
+      succeeded: 'Done',
+      failed: 'Failed',
+      cancelled: 'Stopped',
+      timeout: 'Timed out',
+      interrupted: 'Interrupted',
+    },
+    queueAhead: (n: number): string => `Queued: ${n} ahead`,
+    toolCalls: (n: number): string => `${n} tool ${n === 1 ? 'call' : 'calls'}`,
+    toolErrors: (n: number): string => `${n} failed`,
+    current: (tool: string): string => `Now: ${tool}`,
+    waiting: {
+      question: (q: string): string => `Waiting for your answer: ${q}`,
+      approval: (t: string): string => `Waiting for your approval: ${t}`,
+    },
+    count: (done: number, total: number): string => `${done}/${total} finished`,
+    runningBadge: (n: number, total: number): string => `Sub-agents ${n} running / ${total}`,
+    expand: 'Show progress',
+    collapse: 'Hide progress',
+    open: 'View run',
+    noProgress: 'No progress yet',
+    stop: 'Stop this sub-agent',
+    stopConfirm: 'Only this sub-agent stops; the background task keeps going.',
+    stopped: 'Stop requested',
+    stopFailed: (r: string): string => `Stop failed: ${r}`,
+    otherInstance: 'Running in another CPM-o Desktop instance; cannot be stopped from here',
+    legacy: 'Legacy record',
+    resumeHint: 'Resumable via run_agent resume_session_id',
+    fields: {
+      profile: 'Profile',
+      mode: 'Mode',
+      policy: 'Permission policy',
+      workdir: 'Working directory',
+      session: 'CLI session',
+      log: 'Run log',
+      usage: 'Usage',
+      cancelBy: 'Stopped by',
+      timeline: 'Progress',
+      result: 'Result',
+      task: 'Task text',
+    },
+  },
+  endSession: {
+    title: 'End this session?',
+    okContinue: 'Let background finish, end session',
+    okStop: 'Stop background tasks and end',
+    okPlain: 'End session',
+    body: 'The voice session disconnects immediately; recordings and the conversation are kept.',
+    stillRunningPrefix: 'There are still ',
+    runningTasks: (n: number): string => `${n} background ${n === 1 ? 'task' : 'tasks'}`,
+    stillRunningSuffix: (list: string): string => ` running: ${list}.`,
+    listSeparator: '; ',
+    continueTitle: 'Let background finish',
+    continueDetail: 'Tasks keep running in the background; finished results go to Artifacts and Tasks. It will mention them once before the next session starts, but will not speak them again.',
+    stopTitle: 'Stop background tasks',
+    stopDetail: 'Interrupts reasoning and tool execution right away; completed steps stay in the trace for review.',
+  },
+  /** 视频来源提示（store 弹的 toast：屏幕+摄像头退化 / 摄像头打不开）。 */
+  videoToast: {
+    screenEndedCameraOnly: 'Screen sharing stopped; sending the camera only',
+    cameraEndedScreenOnly: 'Camera disconnected; sending the screen only',
+    cameraFailedScreenOnly: (reason: string): string => `Couldn't open the camera: ${reason}. Sharing the screen only for now`,
   },
   cameraTrouble: {
     title: {
@@ -32,6 +108,7 @@
       constraint: 'the device you picked is gone',
       failed: "the system couldn't start it",
     },
+  },
   micTrouble: {
     title: {
       denied: 'Microphone permission denied',
@@ -64,3 +141,27 @@
       failed: "the system couldn't start it",
     },
   },
+  connection: {
+    micFailed: (reason: string): string => `Couldn't open the microphone: ${reason}. Check the browser permission and try again`,
+    socketFailed: "Couldn't connect to the session — make sure admin-server is running (default port 46300) and try again",
+    leaveWarning: 'Reloading will end the current session',
+  },
+  promptCard: {
+    authorizeTitle: 'Background needs your permission',
+    questionTitle: 'The background has a question',
+    countdown: (seconds: number): string => `${seconds} s left`,
+    authorizeTimeout: 'denied on timeout',
+    questionTimeout: 'no answer → default; it asks again for anything required',
+    authorizeHint: 'choose here on the card',
+    allowOnce: 'Allow once',
+    allowSession: 'Allow for this session',
+    deny: 'Deny',
+    multiple: 'Multiple choice',
+    single: 'Single choice',
+    answerHint: 'choose here, or just say the answer',
+    freeTextPlaceholder: 'Or type your own answer',
+    submit: 'Send to background',
+    defer: 'Let it decide',
+    next: (preview: string): string => `Next: ${preview} · shows after this one`,
+  },
+};

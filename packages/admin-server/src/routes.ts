@@ -36,6 +36,7 @@ import {
   type O5RecipeGateway,
   type FaceRegisterRequest,
   type PerceptionGateway,
+  type CuaGateway,
   type CuaPermission,
   CUA_PERMISSIONS,
   type RecordingGateway,
@@ -109,6 +110,7 @@ import { adminApiDocsMarkdown, renderAdminDocsHtml } from './api-docs';
 import type { ConfigUpdateRequest, DashboardSummary } from './models';
 import { registerHealthRoutes, type HealthRouteOptions } from './routes-health';
 import { registerAgentRoutes } from './routes-agents';
+import { registerCodingRoutes, type CodingGateway } from './routes-coding';
 import { registerAsrRoutes } from './routes-asr';
 import { registerSearchEmbeddingRoutes } from './routes-search-embedding';
 import { registerSpeakerLockRoutes } from './routes-speaker-lock';
@@ -119,6 +121,7 @@ import { registerSessionRotationRoutes } from './routes-session-rotation';
 import { registerSessionAdminRoutes } from './routes-session-admin';
 import { registerSystemAudioRoutes, type SystemAudioDevicesService } from './system-audio';
 import { buildStoredZip, type ZipEntry } from './zip';
+import { sendRecordingBytes } from './recording-response';
 
 export interface ApiRouterOptions {
   /** 配置中心网关（由 core 注入；缺省时配置路由返回 503）。 */
@@ -131,6 +134,8 @@ export interface ApiRouterOptions {
   executor?: ExecutorGateway;
   /** 子智能体网关（各 CLI 检测；由 core 注入；缺省时 /agents 返回 503、体检按配置粗查）。 */
   agents?: AgentRunnerGateway;
+  /** Coding 前台（O5 → 本地 coding agent：工作区 / agent 会话；插件未装载时 /coding/* 回 503）。 */
+  coding?: CodingGateway;
   /** wire 台账网关（由 core 注入；缺省时 /wire 路由返回 503）。 */
   wire?: WireLedgerGateway;
   /** 交互桥网关（由 core 注入；缺省时 /sessions 路由返回 503）。 */
@@ -152,6 +157,8 @@ export interface ApiRouterOptions {
   sessionRotation?: SessionRotationGateway;
   /** 感知网关（由 core 注入；缺省时 /perception 路由返回 503）。 */
   perception?: PerceptionGateway;
+  /** 桌宠「只操作电脑」网关（由 core 注入；缺省时 GET /cua/status 返回 503、/ws/cua 回 error 帧）。 */
+  cua?: CuaGateway;
   /** 会话外感知通道（/ws/perception）此刻有没有一路在喂（index.ts 接 perception-feed armedCount；缺省时 /perception/status 不带 wakeFeed）。 */
   perceptionFeedArmed?: () => boolean;
   /** 语音转写网关（本机模型下载 / 状态；由 core 注入；缺省时 /asr 路由返回 503，体检按配置粗查）。 */
@@ -323,6 +330,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       tasksRunning: brain
         .list()
         .filter((task) => task.parentTaskId === undefined && DASHBOARD_RUNNING_TASK_STATUSES.includes(task.status)).length,
+      memoryL1Count: overview.events.length,
       memoryL2Count: overview.l2.length,
       memoryL2AtLeast: overview.l2.length >= DASHBOARD_MEMORY_L2_CAP,
       rulesEnabled: rules.list().filter((rule) => rule.enabled).length,
@@ -482,6 +490,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
     ...options.health,
   });
   registerAgentRoutes(router, options.agents);
+  registerCodingRoutes(router, options.coding);
   registerMetricsRoutes(router, options.metrics);
   registerTurnTraceRoutes(router, options.traces);
   registerExecutorRoutes(router, options.executor);
@@ -495,7 +504,12 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
   registerSessionReplayRoutes(router, options.replay);
   registerSessionRotationRoutes(router, options.sessionRotation);
   registerPerceptionRoutes(router, options.perception, options.perceptionFeedArmed);
+  // 桌宠「只操作电脑」可用性：路线、辅助进程 / 辅助功能权限、后台模型 key、本机语音模型
+  router.get('/cua/status', (_req, res) => {
+    if (options.cua === undefined) {
       res.status(HTTP_SERVICE_UNAVAILABLE).json(fail('指令操作插件未装载', API_CODE.INTERNAL));
+      return;
+    }
     void Promise.resolve(options.cua.status())
       .then((status) => res.json(ok(status)))
       .catch((error: unknown) => res.status(500).json(fail(error instanceof Error ? error.message : String(error), API_CODE.INTERNAL)));
@@ -530,6 +544,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       .openPermissionPane(pane as CuaPermission)
       .then((opened) => res.json(ok({ opened, pane })))
       .catch((error: unknown) => res.status(500).json(fail(error instanceof Error ? error.message : String(error), API_CODE.INTERNAL)));
+  });
   registerAsrRoutes(router, options.asr);
   registerSearchEmbeddingRoutes(router, options.searchEmbedding);
   registerSpeakerLockRoutes(router, options.speakerLock);
@@ -1474,6 +1489,7 @@ function registerSessionRoutes(router: Router, gateway?: InteractionBridgeGatewa
       ...(typeof req.query.timezone === 'string' && req.query.timezone.trim() !== '' ? { timezone: req.query.timezone } : {}),
       ...(typeof req.query.locale === 'string' && req.query.locale.trim() !== '' ? { locale: req.query.locale } : {}),
       ...(utcOffsetMinutes !== undefined ? { utcOffsetMinutes } : {}),
+      ...(req.query.surface === 'coding' ? { surface: 'coding' as const } : {}),
     })));
   });
 
@@ -1583,7 +1599,21 @@ function registerRecordingRoutes(router: Router, gateway?: RecordingGateway): vo
       res.status(HTTP_NOT_FOUND).json(fail(`recording not found: ${uttId}`, API_CODE.NOT_FOUND));
       return;
     }
+    // Fail closed for old gateway implementations: never serve an unlabelled AI recording.
+    if (recording.audioFileBytes === undefined) {
+      res.status(HTTP_SERVICE_UNAVAILABLE).json(fail('recording label support unavailable; restart the server', API_CODE.INTERNAL));
+      return;
+    }
+    try {
+      const bytes = recording.audioFileBytes(uttId);
+      if (bytes === undefined) {
+        res.status(HTTP_NOT_FOUND).json(fail(`recording not found: ${uttId}`, API_CODE.NOT_FOUND));
+        return;
       }
+      sendRecordingBytes(req, res, Buffer.from(bytes));
+    } catch (error) {
+      sendWriteError(res, error);
+    }
   });
 }
 
@@ -1612,6 +1642,8 @@ function registerSessionExportRoutes(router: Router, gateway?: SessionExportGate
       let skipped = 0;
       for (const audio of result.audioFiles) {
         try {
+          if (audio.data === undefined) throw new Error('label-aware export unavailable');
+          entries.push({ name: audio.zipPath, data: Buffer.from(audio.data) });
         } catch {
           skipped += 1; // 竞态删除/清理：跳过该音频，manifest 仍完整
         }
@@ -1697,6 +1729,9 @@ function registerWireRoutes(router: Router, gateway?: WireLedgerGateway): void {
     const wire = requireGateway(res);
     if (!wire) return;
     const limit = nonNegativeInt(req.query.limit);
+    // ?surface=coding：只要 coding 前台发起的会话（coding-web 回灌上一会话用）；其它取值忽略
+    const surface = req.query.surface === 'coding' ? ('coding' as const) : undefined;
+    res.json(ok(wire.listSessions(limit !== undefined && limit > 0 ? Math.min(limit, WIRE_SESSIONS_MAX_LIMIT) : undefined, surface)));
   });
 
   router.get('/wire/sessions/lookup', (req, res) => {

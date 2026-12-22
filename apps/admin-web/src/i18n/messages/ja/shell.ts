@@ -5,6 +5,8 @@ import type { Shape } from '../zh-CN';
 export const shell: Shape<typeof zh> = {
   sidebar: {
     newSession: '新しいセッション',
+    openCoding: 'コーディング窓口',
+    openCodingHint: 'コーディング窓口を開く：音声の依頼をローカルのコーディングエージェントに任せます',
     searchSessionsAndArtifacts: 'セッションと成果物を検索',
     collapse: 'サイドバーを折りたたむ',
     expand: 'サイドバーを展開',
@@ -143,6 +145,7 @@ export const shell: Shape<typeof zh> = {
         const parts = [where, wait !== undefined ? `あと${wait}` : undefined].filter((part): part is string => part !== undefined);
         return parts.length > 0 ? `順番待ち（${parts.join('、')}）` : '順番待ち…';
       },
+      switching: 'コンテキストが上限に達しました。処理中のため入力を一時停止…',
       preparing: 'モデルを準備しています…',
       preparingCatchUp: ({ units, seconds }: { units: number; seconds?: number }): string =>
         seconds !== undefined ? `モデルを準備しています…（あと約 ${seconds} 秒）` : `モデルを準備しています…（未処理の音声があと ${units} 秒分）`,
@@ -161,6 +164,7 @@ export const shell: Shape<typeof zh> = {
       failed: '接続失敗',
       connecting: '接続中',
       queued: (position?: number): string => (position !== undefined ? `順番待ち · ${position} 番目` : '順番待ち'),
+      switching: '処理中',
       preparing: '準備中',
     },
     queue: {
@@ -175,6 +179,7 @@ export const shell: Shape<typeof zh> = {
     toolCalls: 'ツール呼び出し',
   },
   linkStatus: {
+    unconfiguredHint: '「設定 › モデルとエンドポイント › 音声モデル（前面）」でモデルエンドポイント（MiniCPM-o 5.5 backend の WebSocket URL）を入力してから、音声セッションを開始してください。',
     misconfiguredHint: '「設定を開く」から示された項目を修正し、セッションを開始し直してください。',
     modelEndpoint: 'モデルエンドポイント：',
     queueHint: '順番が来ると自動で音声モデルに接続されます。最初からやり直す必要はありません。',

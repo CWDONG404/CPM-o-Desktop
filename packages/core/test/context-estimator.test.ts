@@ -1,3 +1,49 @@
+import { describe, expect, it, vi } from 'vitest';
+import { LocalContextEstimator, reportedContextTokens } from '../src/plugins/o5-adapter/context-estimator';
+import { SdkTokenCounter, type TextTokenCounter } from '../src/plugins/o5-adapter/token-counter';
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+const counter: TextTokenCounter = { count: async ({ texts }) => ({ tokens: texts.join('').length, method: 'sdk' }) };
+const init = { type: 'session.init', payload: { system: { segments: [{ kind: 'text', text: 'hello' }], tools: [] } } };
+const audio = (video = false) => ({ type: 'input.append', input: {
+  audio: Buffer.alloc(64000).toString('base64'), ...(video ? { video_frames: ['image'] } : {}),
+} });
+
+describe('local context estimate', () => {
+  it('counts v4 standalone, PCM and string tool results across standby promotion', async () => {
+    const e = new LocalContextEstimator(counter, () => {});
+    e.input(init);
+    e.input({ type: 'input.standalone_event', content: 'hello' });
+    e.input({ type: 'input.tool_result', content: 'done' });
+    e.input({ type: 'input.append', input: { audio_base64: Buffer.alloc(64000).toString('base64'), sample_rate: 16000 } });
+    await e.settle();
+    expect(e.usage?.tokens).toBe(Math.ceil((14 + 9 + 10 + 20) * 1.1));
+    const onChange = vi.fn(); e.onChange(onChange);
+    e.input({ type: 'input.standalone_event', content: 'next' });
+    await e.settle();
+    expect(onChange).toHaveBeenCalled();
+    expect(e.usage?.initialTokens).toBe(Math.ceil(14 * 1.1));
+  });
+  it('counts sent audio/video, leaves new sessions independent and ignores ASR payloads', async () => {
+    const e = new LocalContextEstimator(counter, () => {});
+    e.input(init); await tick();
+    expect(e.usage?.tokens).toBe(Math.ceil(14 * 1.1));
+    e.input(audio()); e.input(audio(true)); e.input({ type: 'transcript.delta', text: 'not sent to model' });
+    await tick();
+    expect(e.usage?.tokens).toBe(Math.ceil((14 + 20 + 88) * 1.1));
+    const next = new LocalContextEstimator(counter, () => {});
+    next.input(init); await tick();
+    expect(next.usage?.tokens).toBe(Math.ceil(14 * 1.1));
+  });
+
+  it('does not expose provisional bytes while SDK is pending', async () => {
+    let release!: (value: { tokens: number; method: 'sdk' }) => void;
+    const e = new LocalContextEstimator({ count: () => new Promise((resolve) => { release = resolve; }) }, () => {});
+    e.input(init); await tick(); expect(e.usage).toBeUndefined();
+    release({ tokens: 5, method: 'sdk' }); await tick();
+    expect(e.usage?.tokens).toBe(8);
+  });
+
   it.each([
     {}, { model: { llm_static_cache: 32768 } }, { context_usage: { llm_cache_len: 32768 } },
   ])('keeps pending SDK usage unavailable after a legacy/cap-only created frame: %j', async (created) => {
@@ -10,6 +56,18 @@
     expect(e.usage).toBeUndefined();
     release({ tokens: 5, method: 'sdk' }); await e.settle();
     expect(e.usage).toMatchObject({ tokens: 8, initialTokens: 8, contextTokens: 32768, textCounting: 'sdk' });
+  });
+
+  it('anchors to server occupancy and estimates only subsequent growth', async () => {
+    const e = new LocalContextEstimator(counter, () => {});
+    e.input(init); e.input(audio());
+    e.output({ type: 'response.unit.committed', unit_index: 1, metrics: { context_tokens: 100 } });
+    await tick(); expect(e.usage).toMatchObject({ tokens: 100, source: 'server' });
+    e.input(audio()); await tick();
+    expect(e.usage).toMatchObject({ tokens: 122, source: 'local-estimate' });
+    e.output({ type: 'response.unit.committed', unit_index: 2, metrics: { kv_cache_length: 105 } });
+    await tick(); expect(e.usage).toMatchObject({ tokens: 105, source: 'server' });
+    expect(reportedContextTokens({ kv_cache_length: -1, context_tokens: 3 })).toBe(3);
   });
 
   it('exposes created/committed actuals immediately despite pending SDK work', async () => {
@@ -113,6 +171,20 @@
     expect(e.usage).toMatchObject({ reportedTokens: 80, tokens: 80, contextTokens: 80 });
   });
 
+  it('counts tool output once and estimates audio-only spoken output without tokenizing base64', async () => {
+    const count = vi.fn(counter.count);
+    const e = new LocalContextEstimator({ count }, () => {});
+    e.input(init); e.input(audio());
+    e.output({ type: 'response.tool_call.delta', tool_call_id: 't', args_delta: 'abc' });
+    e.output({ type: 'response.tool_call.done', tool_call_id: 't', name: 'tool', args_raw: 'abc' });
+    e.output({ type: 'response.spoken.delta', text: '', audio: Buffer.alloc(96000).toString('base64') });
+    e.output({ type: 'response.unit.committed', unit_index: 1 });
+    e.output({ type: 'response.unit.committed', unit_index: 1 });
+    await tick();
+    expect(e.usage?.tokens).toBe(Math.ceil((14 + 20 + 3 + 2 + 10) * 1.1));
+    expect(count).toHaveBeenCalledTimes(2);
+  });
+
   it('counts the semantic-v4 wire shapes: audio_base64 / standalone_event.content / string tool_result.content', async () => {
     const e = new LocalContextEstimator(counter, () => {});
     const wav = { kind: 'audio', audio: { source: 'base64', format: 'wav', data: Buffer.alloc(1000).toString('base64') } };
@@ -135,3 +207,13 @@
     expect(e.usage?.tokens).toBe(Math.ceil(270 * 1.1));
   });
 
+  it('supports plain init and exposes tokenizer failures as byte estimates', async () => {
+    const warn = vi.fn();
+    const sdk = new SdkTokenCounter('/nonexistent/o5-python', warn);
+    const e = new LocalContextEstimator(sdk, () => {});
+    e.input({ type: 'session.init', payload: { system_prompt: 'hello' } });
+    await vi.waitFor(() => expect(e.usage).toMatchObject({ tokens: 16, textCounting: 'utf8-bytes' }));
+    expect(warn).toHaveBeenCalledTimes(1);
+    sdk.stop();
+  });
+});

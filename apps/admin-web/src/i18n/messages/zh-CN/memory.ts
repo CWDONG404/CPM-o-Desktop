@@ -13,8 +13,10 @@ export const memory = {
     fact: '事实',
     run: '命令输出',
   },
+  description: '它记得什么：长期记忆（偏好 / 事实 / 约定 / 待办）与 L2 可检索资料；前台会话的压缩状态在最后',
   /** 记忆接口读失败时的标题（LoadError）。 */
   loadErrorTitle: '记忆数据',
+  /** 卡片标题旁问号的读屏名：`长期记忆是什么`。 */
   hintAria: (title: string): string => `${title}是什么`,
   namespace: {
     label: '当前命名空间',
@@ -29,14 +31,25 @@ export const memory = {
   },
   search: {
     placeholder: '搜记忆：关键词或语义描述（FTS5 + 向量混合检索）',
+    idleHint: 'L2 走服务端混合检索（BM25+向量+RRF）；长期记忆本地过滤',
     hits: (n: number): string => `L2 服务端召回 ${n} 条`,
     unavailableTitle: '混合检索接口不可用',
     unavailableDetail: '检索走 /api/v1/memory/search——接通 core memory/search 网关后可用；列表数据不受影响。',
     degraded: (notice: string): string => `检索降级：${notice}`,
   },
   l1: {
+    title: '长期记忆',
+    extra: '跨会话记住的偏好、事实、约定、待办和经历，含语音对话压缩出的',
+    empty: '还没有长期记忆——语音对话压缩、任务收尾提炼或任务模型主动记下后会出现在这里',
+    /** 由语音对话压缩出的事件旁的标签；悬停显示会话 id。 */
+    fromConversation: '对话',
+    conversationHint: (sessionId: string) => `来自语音会话 ${sessionId}`,
+    /** 不注入语音模型的条目（已完成待办 / 经历 / 被取代）在 ~tokens 列的说明。 */
+    notInjected: '不注入',
     columns: {
       kind: '类别',
+      content: '内容',
+      status: '状态',
       /** 估算 token 数列（符号不译）。 */
       tokens: '~tokens',
     },
@@ -55,6 +68,7 @@ export const memory = {
       time: '时间',
     },
   },
+  /** 长期记忆注入 token 预算条（memoryParts.TokenBudgetBar）。 */
   budget: {
     label: '注入预算（system.segments 内）',
     adjust: '调预算',
@@ -64,6 +78,7 @@ export const memory = {
     usageUnknown: (used: number, reason: string): string => `~${used} tokens · ${reason}`,
     unavailable: '预算读不到（配置接口不可用）',
     loading: '预算读取中…',
+    meterAria: '长期记忆注入 token 预算占用',
   },
   /** 前台会话记忆卡（MemoryForegroundCard）。 */
   foreground: {
@@ -143,6 +158,7 @@ export const memory = {
   },
   /** 术语就地释义（tooltip；术语本身保留不改名）。 */
   terms: {
+    l1: '长期记忆：任务收尾时提炼、或任务模型用 memory_l1_update 记下的偏好、事实、约定和待办，按标题归并、可更新状态。每次语音会话开始和每个后台任务开始时注入（只注入偏好 / 事实 / 约定与未完成待办），所以受条数与 token 预算约束；search_memory 也能检到。',
     l2: 'L2 提炼层：每个后台任务收尾时提炼的完整记录与资料。不直接注入语音模型，只有任务模型和搜索能查到。',
     fts: 'FTS：SQLite FTS5 全文索引，按关键词召回（BM25 排序）。数字是已入索引条数 / L2 总条数。',
     vector: '向量：embedding 语义索引，按意思相近召回（KNN），再和 FTS 的结果用 RRF 融合排序。没配 embedding 时只走 FTS。',

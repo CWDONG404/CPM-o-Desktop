@@ -4,11 +4,14 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import type { ContentProvenance } from '@cpmo/protocol';
+import { labelWav } from '../../services/content-label';
 
 const WAV_HEADER_BYTES = 44;
 const BYTES_PER_SAMPLE = 2;
 
 /** PCM16 s16le mono → 完整 WAV 字节（44 字节头 + data）。 */
+export function pcm16WavBytes(pcm: Uint8Array, sampleRate: number, provenance?: ContentProvenance): Buffer {
   const channels = 1;
   const blockAlign = channels * BYTES_PER_SAMPLE;
   const byteRate = sampleRate * blockAlign;
@@ -26,15 +29,19 @@ const BYTES_PER_SAMPLE = 2;
   header.writeUInt16LE(BYTES_PER_SAMPLE * 8, 34); // BitsPerSample
   header.write('data', 36, 'ascii');
   header.writeUInt32LE(pcm.length, 40); // Subchunk2Size
+  const bytes = Buffer.concat([header, Buffer.from(pcm)]);
+  return provenance === undefined ? bytes : labelWav(bytes, provenance);
 }
 
 /**
  * 落盘（目录自动创建）。先写同目录临时文件再改名（同一文件系统内原子替换）：助手段接上 TTS 音频尾巴时会重写已落库的 WAV，
  * 正在被 GET /recordings/:id.wav 读的文件不会读到写了一半的内容。
  */
+export function writePcm16Wav(filePath: string, pcm: Uint8Array, sampleRate: number, provenance?: ContentProvenance): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const temp = `${filePath}.${process.pid}.${Date.now().toString(36)}.tmp`;
   try {
+    fs.writeFileSync(temp, pcm16WavBytes(pcm, sampleRate, provenance));
     fs.renameSync(temp, filePath);
   } catch (error) {
     fs.rmSync(temp, { force: true });

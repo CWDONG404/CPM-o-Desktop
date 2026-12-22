@@ -6,6 +6,7 @@
  * - semantic-v3：真机/网关直连（`{type,payload}` init 信封 + `{type,input}` 容器，
  *   见 SemanticV3Codec 注释；下行摊平帧原样透传；会话级关工具调用时部署回的
  *   realtime-plain 下行帧委托 RealtimePlainCodec 解码）；
+ * - semantic-v4：MiniCPM-o 5.5 Realtime API v4（`/e/<端点>/v1/realtime` 部署；init 音频 base64 WAV、append 改文档形、
  *   standalone_event 可用，见 SemanticV4Codec；下行与 v3 完全一致，解码继承 v3）；
  * - realtime-plain：MiniCPM-o-Demo examples/realtime 简单实时协议（见 RealtimePlainCodec）；
  *
@@ -253,6 +254,21 @@ export class SemanticV3Codec implements WireCodec {
   }
 
   decode(raw: unknown): WireDecodeResult {
+    const result = this.decodeFrame(raw);
+    const metrics = (raw as { metrics?: unknown } | null)?.metrics;
+    if (metrics !== null && typeof metrics === 'object' && !Array.isArray(metrics) &&
+        !result.events.some((event) => 'metrics' in event)) {
+      if (result.events.length) {
+        const index = result.events.length - 1;
+        result.events[index] = { ...result.events[index]!, metrics } as O5ServerEvent;
+      } else if (!result.lifecycle) {
+        result.events.push({ type: 'response.context.usage', metrics: metrics as Record<string, unknown>, boundary: false });
+      }
+    }
+    return result;
+  }
+
+  private decodeFrame(raw: unknown): WireDecodeResult {
     const frame = raw as { type?: unknown; [key: string]: unknown };
     if (frame === null || typeof frame !== 'object') {
       return { events: [raw as O5ServerEvent] };
@@ -301,6 +317,9 @@ export class SemanticV3Codec implements WireCodec {
                 type: String(entry.type ?? ''),
                 tool_call_id: String(entry.tool_call_id ?? ''),
               })),
+              ...(Array.isArray(frame.standalone_events) ? { standalone_events: frame.standalone_events
+                .filter((entry): entry is { event_id: string } => entry !== null && typeof entry === 'object' && typeof entry.event_id === 'string')
+                .map((entry) => ({ event_id: entry.event_id })) } : {}),
             },
           ],
         };
@@ -498,6 +517,7 @@ export function typedStandaloneContent(text: string): string {
 }
 
 /**
+ * semantic-v4 方言：MiniCPM-o 5.5 Realtime API v4（部署形如 `https://<主机>:<端口>/e/<端点>/v1/realtime?mode=audio`；
  * 规格见 O5 v4 spec §3，口径由真端点实测固化）。
  * 下行帧（unit 四件套 / think / tool_call / spoken / 排队帧 / error 帧）与 v3 完全一致——解码整个继承 v3；
  * 上行在 v3 基础上改这几处：
@@ -553,6 +573,7 @@ export class SemanticV4Codec extends SemanticV3Codec {
         this.standaloneSeq += 1;
         const origin = event.origin ?? 'typed';
         const content = this.standaloneContent(event.text, origin);
+        return { type: 'input.standalone_event', content, event_id: event.event_id ?? `${origin}-${this.standaloneSeq}` };
       }
       default:
         return super.encode(event);
@@ -725,6 +746,21 @@ export class RealtimePlainCodec implements WireCodec {
   }
 
   decode(raw: unknown): WireDecodeResult {
+    const result = this.decodeFrame(raw);
+    const frame = raw as WireFrame;
+    const metrics = frame?.metrics;
+    if ((frame?.type === 'response.output.delta' || frame?.type === 'response.done') &&
+        (frame.kind === 'listen' || frame.type === 'response.done' ||
+          (metrics !== null && typeof metrics === 'object' && !Array.isArray(metrics)))) {
+      result.events.push({ type: 'response.context.usage', metrics: metrics !== null && typeof metrics === 'object' && !Array.isArray(metrics)
+        ? metrics as Record<string, unknown> : {},
+        ...(typeof frame.input_id === 'string' ? { input_id: frame.input_id } : {}),
+        boundary: frame.kind === 'listen' || frame.type === 'response.done' });
+    }
+    return result;
+  }
+
+  private decodeFrame(raw: unknown): WireDecodeResult {
     const frame = raw as WireFrame;
     switch (frame.type) {
       case 'session.created':
@@ -892,6 +928,7 @@ export interface WireCodecOptions extends MossLiveCodecOptions {
 
 export function createWireCodec(dialect: WireDialect, options: WireCodecOptions = {}): WireCodec {
   if (dialect === 'semantic-v5') return new SemanticV5Codec();
+  if (dialect === 'semantic-v4') return new SemanticV4Codec();
   if (dialect === 'realtime-plain') return new RealtimePlainCodec();
   if (dialect === 'gpt-live') {
     return new GptLiveCodec({

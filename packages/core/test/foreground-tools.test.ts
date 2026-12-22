@@ -19,6 +19,15 @@ function functionOf(name: string) {
 }
 
 describe('foreground tool definitions', () => {
+  it('retrieve_memory accepts only query and has an independent enabled-by-default switch', () => {
+    const definition = functionOf('retrieve_memory')!;
+    expect(definition.function.parameters).toMatchObject({ required: ['query'], additionalProperties: false });
+    expect(Object.keys(asRecord(asRecord(definition.function.parameters).properties))).toEqual(['query']);
+    expect(o5ConfigSpec.defaults.memoryRetrieveEnabled).toBe(true);
+    expect(filterForegroundTools(FOREGROUND_TOOLS, { ...o5ConfigSpec.defaults, memoryRetrieveEnabled: false })
+      .some((tool) => tool.function.name === 'retrieve_memory')).toBe(false);
+  });
+
   it('open_url 只收一个可选 url（留空=用户最近发的那条）、默认开着、关了就从工具面剔除', () => {
     const definition = functionOf('open_url')!;
     // url 刻意不 required：v4 的工具调用走 XML，参数里带 & 会被服务端打回，用户发的链接由 harness 自己认
@@ -201,6 +210,7 @@ describe('filterForegroundTools（工具面钳制）', () => {
     expect(namesOn).toContain('get_current_time');
   });
 
+  it('card_event 可由 MiniCPM-o 5.5 主动调用，并有独立开关', () => {
     expect(functionOf('card_event')?.function.description).toContain('主动调用');
     expect(filterForegroundTools(FOREGROUND_TOOLS, on).map((tool) => tool.function.name)).toContain('card_event');
     expect(filterForegroundTools(FOREGROUND_TOOLS, { ...on, cardEventEnabled: false }).map((tool) => tool.function.name))

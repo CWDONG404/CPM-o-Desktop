@@ -73,6 +73,7 @@ function feed(codec: GptLiveCodec, frames: unknown[]): O5ServerEvent[] {
 }
 
 describe('GptLiveCodec 上行编码', () => {
+  it('session.init → session.start：模型 / 音色 / 24k PCM / client 委派；只取文本段，工具与 MiniCPM-o 5.5 配方不上 wire', () => {
     const wire = new GptLiveCodec().encode(init(['你是语音助手。'])) as Record<string, any>;
     expect(wire.type).toBe('session.start');
     expect(typeof wire.event_id).toBe('string');

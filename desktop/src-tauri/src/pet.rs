@@ -1811,6 +1811,8 @@ struct MenuArgs {
     scale: f64,
     role: String,
     roles: Vec<PetRole>,
+    /// 桌宠模式（pet.mode：duplex / cua）；老页面不带 = 不出「模式」子菜单。
+    mode: Option<String>,
 }
 
 /// 主线程：按契约 §5 建原生菜单，在光标处弹出（阻塞到菜单关掉；点了哪项由菜单事件 → main.rs on_menu → on_menu_command 处理）。
@@ -1855,7 +1857,28 @@ fn popup_menu(app: &AppHandle, a: MenuArgs) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
         ],
     )?;
+    // 「模式」子菜单（mode:duplex / mode:cua，由页面处理）：页面带了 mode 才出
+    if let Some(mode) = a.mode.as_deref() {
+        let modes = Submenu::with_items(
+            app,
+            "模式",
+            true,
+            &[
+                &check("mode:duplex", "语音对话", true, mode == "duplex")?,
                 &check("mode:cua", "指令操作", true, mode == "cua")?,
+            ],
+        )?;
+        menu.append(&modes)?;
+    }
+    menu.append_items(&[
+        &roles,
+        &size,
+        &pin,
+        &item("pin:hidden", "隐藏桌宠", true)?,
+        &PredefinedMenuItem::separator(app)?,
+        &item("open-settings", "桌宠设置…", true)?,
+        &item("quit", "退出 CPM-o Desktop", true)?,
+    ])?;
     w.popup_menu(&menu)
 }
 
@@ -2035,6 +2058,7 @@ pub async fn pet_popup_menu(
     scale: f64,
     role: String,
     roles: Option<Vec<PetRole>>,
+    mode: Option<String>,
 ) -> Result<(), String> {
     let args = MenuArgs {
         active,
@@ -2045,6 +2069,7 @@ pub async fn pet_popup_menu(
         scale,
         role,
         roles: roles.unwrap_or_default(),
+        mode,
     };
     let h = app.clone();
     let (tx, rx) = std::sync::mpsc::channel();

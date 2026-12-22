@@ -51,6 +51,7 @@ import { EndSessionModal, runningDelegations } from '../chat/EndSessionModal';
 import { QueueDockLine } from './QueueDockLine';
 import { RotationDockLine } from './RotationDockLine';
 import { VuMeter } from '../VuMeter';
+import { LinkStatusBar } from '../workspace/LinkStatusBar';
 import { useRefraction } from '../../theme/GlassLayer';
 import {
   ACCENT,
@@ -765,7 +766,9 @@ export function SessionDock() {
           <Tag color={linkTag.color ?? 'cyan'} title={link.reason ?? voiceLinkLabel(link)} style={{ marginInlineEnd: 0, fontSize: 10, lineHeight: '16px' }}>
             {linkTag.text}
           </Tag>
+          {!link.switching && <RecordingBadge muted={muted} />}
         </div>
+        {link.switching && <LinkStatusBar compact problemsOnly />}
         {/* 网关排队：排队进度 +「取消排队」；不在排队时整行不出 */}
         <QueueDockLine link={link} />
         <DockVideoLine onOpen={() => navigate('/chat')} />

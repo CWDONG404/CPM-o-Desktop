@@ -14,6 +14,7 @@ import { MIC_CHUNK_SAMPLES, MIC_TARGET_SAMPLE_RATE } from './audio';
 
 export interface UplinkCapture {
   readLevel(): number;
+  setPaused?(paused: boolean): void;
   close(): void;
   readonly label: string;
   readonly deviceId: string | undefined;
@@ -86,6 +87,7 @@ export class MicUplink {
   private waitedLateTick = false;
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
+  private paused = false;
   /** 补过的零块数（诊断 / 测试）。 */
   filledChunks = 0;
 
@@ -114,7 +116,20 @@ export class MicUplink {
   }
 
   readLevel(): number {
+    if (this.paused) return 0;
     return this.capture?.readLevel() ?? 0;
+  }
+
+  /** Session handoff stops the audio clock; resuming never fills the paused interval. */
+  setPaused(paused: boolean): void {
+    if (this.closed || this.paused === paused) return;
+    this.paused = paused;
+    this.stopFilling();
+    this.lastEmitAt = paused ? undefined : this.timers.now();
+    this.lastTickAt = undefined;
+    this.waitedLateTick = false;
+    this.capture?.setPaused?.(paused);
+    if (!paused && this.capture === null) this.startFilling();
   }
 
   /** 开第一路采集；失败原样抛给调用方（会话还没建起来）。 */
@@ -172,12 +187,14 @@ export class MicUplink {
   private commit(gen: number, capture: UplinkCapture, deviceId: string | undefined): void {
     this.currentGen = gen;
     this.capture = capture;
+    capture.setPaused?.(this.paused);
     this.requested = deviceId;
   }
 
   private handlersFor(gen: number): UplinkCaptureHandlers {
     return {
       onChunk: (pcm16) => {
+        if (gen === this.currentGen && !this.closed && !this.paused) this.onRealChunk(pcm16);
       },
       onEnded: () => {
         if (gen === this.currentGen && !this.closed) this.onTrackEnded();
@@ -207,6 +224,7 @@ export class MicUplink {
   }
 
   private tick(): void {
+    if (this.paused) return;
     const now = this.timers.now();
     const late = this.lastTickAt !== undefined && now - this.lastTickAt > WATCHDOG_MS * LATE_TICK_FACTOR;
     this.lastTickAt = now;
@@ -225,6 +243,7 @@ export class MicUplink {
   }
 
   private startFilling(): void {
+    if (this.filling || this.closed || this.paused) return;
     this.filling = true;
     const now = this.timers.now();
     this.lastEmitAt ??= now;

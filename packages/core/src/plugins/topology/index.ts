@@ -54,6 +54,7 @@ declare module 'cordis' {
 const NODE_LABELS: ReadonlyArray<readonly [string, string]> = [
   ['interaction', '会话接入'],
   ['fork', '数据分发'],
+  ['o5-adapter', '语音模型（MiniCPM-o 5.5）'],
   ['perception', '唤醒与人脸检测'],
   ['rule-gate', '输入过滤与自动触发'],
   ['brain', '任务模型（后台 Agent）'],

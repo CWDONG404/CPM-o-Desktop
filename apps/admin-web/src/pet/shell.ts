@@ -44,6 +44,16 @@ export interface PetMenuArgs {
   scale: number;
   role: string;
   roles: Array<{ id: string; name: string }>;
+  /** 桌宠模式（pet.mode）：带了才出「模式」子菜单（老壳不认这个参数时忽略，菜单照旧）。 */
+  mode?: PetMode;
+}
+
+/** 桌宠模式（= core PET_MODES）：duplex = 语音对话；cua = 只操作电脑。 */
+export type PetMode = 'duplex' | 'cua';
+export const PET_MODES: readonly PetMode[] = ['duplex', 'cua'];
+
+export function isPetMode(value: unknown): value is PetMode {
+  return typeof value === 'string' && (PET_MODES as readonly string[]).includes(value);
 }
 
 /** 页面 → 壳命令名（契约 §4）。 */
@@ -72,6 +82,8 @@ export const PET_MENU_ID = {
 export const PET_MENU_ROLE_PREFIX = 'role:';
 export const PET_MENU_SCALE_PREFIX = 'scale:';
 export const PET_MENU_PIN_PREFIX = 'pin:';
+/** 「模式」子菜单：mode:duplex / mode:cua（页面处理：写 pet.mode，进行中的对话先结束）。 */
+export const PET_MENU_MODE_PREFIX = 'mode:';
 
 /** 「大小」子菜单的档位（契约 §5）。 */
 export const PET_MENU_SCALES: ReadonlyArray<{ value: number; label: string }> = [
@@ -111,7 +123,18 @@ export function buildPetMenu(args: PetMenuArgs, options: { native: boolean }): P
     },
     { kind: 'item', id: PET_MENU_ID.openChat, label: '打开对话页', enabled: true },
     { kind: 'separator' },
+    ...(args.mode !== undefined
+      ? [
+          {
+            kind: 'submenu' as const,
+            label: '模式',
+            items: [
+              { kind: 'item' as const, id: `${PET_MENU_MODE_PREFIX}duplex`, label: '语音对话', enabled: true, type: 'radio' as const, checked: args.mode === 'duplex' },
               { kind: 'item' as const, id: `${PET_MENU_MODE_PREFIX}cua`, label: '指令操作', enabled: true, type: 'radio' as const, checked: args.mode === 'cua' },
+            ],
+          },
+        ]
+      : []),
     {
       kind: 'submenu',
       label: '角色',
@@ -405,6 +428,7 @@ export function createPetShell(host: PetShellHost): PetShell {
           scale: args.scale,
           role: args.role,
           roles: args.roles.map((role) => ({ id: role.id, name: role.name })),
+          ...(args.mode !== undefined ? { mode: args.mode } : {}),
         });
         return;
       }

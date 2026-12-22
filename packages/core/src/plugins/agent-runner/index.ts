@@ -133,6 +133,21 @@ export interface AgentRunOptions {
   displayTask?: string;
   /** 委派上下文（大脑第几轮、run_agent 的 tool_call id、父任务）：进运行身份与入库 meta，界面据此说「第 N 轮委派」。 */
   origin?: AgentRunOrigin;
+  /**
+   * 外部工作区（coding 前台：用户登记的真实目录 / 它的 worktree）：取代任务工作区作为工作目录根。
+   * runDir = 运行日志与一次性配置目录（放在 CPM-o Desktop 数据目录里，不写进用户仓库）。
+   * 用户登记的目录视为受信：不做「工作区里有自动执行的项目配置」启动前拦截（那是给沙盒工作区防子智能体互相投毒的）。
+   * 同一目录已有子智能体在跑时直接拒绝（不像任务工作区那样自动分子目录）；shared=true 时不拒：调用方自己排过队、
+   * 明确允许同目录并行（coding 前台：同一文件夹里不同 agent 各做各的，2026-12-08 用户决定）。
+   */
+  workspace?: { root: string; runDir: string; shared?: boolean };
+  /** 覆盖用户权限档位（coding 工作区可单独设档；缺省跟随「设置 › 权限」）。 */
+  permissionTier?: string;
+  /**
+   * 随任务附的图片（本机文件，coding 前台：用户拍的照片）：ACP 模式下 agent 声明支持图片时作为 image 块跟在任务正文后面；
+   * 原生 CLI 模式 / 不支持图片的 agent 不附（调用方要在任务正文里写上路径，agent 自己打开）。
+   */
+  images?: Array<{ path: string; mimeType: string }>;
 }
 
 /** 档位视图（设置页 / 就绪清单 / run_agent 描述用）。 */
@@ -185,6 +200,8 @@ function cancelledText(cancel: AgentRunCancelInfo, started: boolean): string {
 export class AgentRunnerCenter extends ConfigurablePlugin<typeof agentRunnerConfigSpec.schema> {
   private readonly slots = new RunSlots(() => this.config.maxConcurrent);
   private readonly active = new Map<string, ActiveRun>();
+  /** 在用的工作目录 → 正在用它的运行数（coding 前台的 shared 工作区可能同时有几个）。 */
+  private readonly busyDirs = new Map<string, number>();
   /** 运行生命周期事件的订阅者（admin-server 广播 agent_run.event）。 */
   private readonly runListeners = new Set<(event: AgentRunEvent) => void>();
   /** 已关停（库随后关闭）：之后进程收尾时的进度 / 结束状态不再写库。 */
@@ -342,6 +359,7 @@ export class AgentRunnerCenter extends ConfigurablePlugin<typeof agentRunnerConf
     if (profile.binPath.trim() === '') return fail(`agent 档位 ${name} 没有配置 binPath`, { driver: profile.driver });
     const executor = this.ctx.executor;
     if (!executor) return fail('executor service 未装配，无法运行 agent');
+    const policy = resolveAgentPolicy(profile, options.permissionTier ?? this.permissionTier());
     const resolution = resolveAgentMode(profile, policy);
     const base = { driver: profile.driver, mode: resolution.mode, policy };
     if (resolution.refuse !== undefined) return fail(resolution.refuse, base);
@@ -350,12 +368,18 @@ export class AgentRunnerCenter extends ConfigurablePlugin<typeof agentRunnerConf
       return fail(`resume_session_id 不合法（${AGENT_SESSION_ID_RULE}）：${clip(JSON.stringify(options.resumeSessionId), 80)}`, base);
     }
 
+    const external = options.workspace;
+    const workspace = external?.root ?? executor.workspaceDir(taskId);
     const workdir = resolveWorkdir(workspace, options.workdir);
     if (!workdir.ok) return fail(workdir.error, base);
     const runId = `ar_${randomUUID().slice(0, 8)}`;
     const notes = [...resolution.notes];
     let cwd = workdir.dir;
     let rel = workdir.rel;
+    if (external !== undefined && external.shared !== true && this.busyDirs.has(cwd)) {
+      return fail(`这个目录里已经有一个子智能体在跑（${cwd}），等它结束再来，或给工作区开 worktree 隔离。`, base);
+    }
+    if (external === undefined && options.workdir === undefined && this.busyDirs.has(cwd)) {
       // 同一工作区已有子智能体在跑：自动分开目录，免得互相改同一批文件
       const isolated = resolveWorkdir(workspace, `agent-${runId.slice(3)}`);
       if (isolated.ok) {
@@ -365,6 +389,7 @@ export class AgentRunnerCenter extends ConfigurablePlugin<typeof agentRunnerConf
       }
     }
     // 同步占住工作目录（排队中也算），免得并发的下一个运行在 await 间隙里挑中同一目录
+    this.busyDirs.set(cwd, (this.busyDirs.get(cwd) ?? 0) + 1);
     const identity: AgentRunIdentity = {
       runId,
       taskId,
@@ -387,6 +412,7 @@ export class AgentRunnerCenter extends ConfigurablePlugin<typeof agentRunnerConf
       task: Array.from(secrets.redact(options.displayTask ?? task)).slice(0, RUN_TASK_TEXT_MAX_CHARS).join(''),
       workdir: rel,
       cwd,
+      logPath: path.join(external?.runDir ?? path.join(cwd, '.cpm-agent'), `${runId}.jsonl`),
       ...(options.resumeSessionId !== undefined ? { resumedFrom: options.resumeSessionId } : {}),
       timeline: [],
       waiting: new Map(),
@@ -440,6 +466,7 @@ export class AgentRunnerCenter extends ConfigurablePlugin<typeof agentRunnerConf
         task,
         cwd,
         workspaceRoot: workspace,
+        ...(external !== undefined ? { runDir: external.runDir, trustedWorkspace: true } : {}),
         handlers: this.handlers,
         onEvent: (event) => this.onRunEvent(runId, event),
         registerPause: (pause) => {
@@ -449,6 +476,7 @@ export class AgentRunnerCenter extends ConfigurablePlugin<typeof agentRunnerConf
         secrets: run.secrets,
         bridge: this.mcpBridge(),
         ...(options.resumeSessionId !== undefined ? { resumeSessionId: options.resumeSessionId } : {}),
+        ...(options.images !== undefined && options.images.length > 0 ? { images: options.images } : {}),
       });
       result = {
         ...base,
@@ -477,6 +505,9 @@ export class AgentRunnerCenter extends ConfigurablePlugin<typeof agentRunnerConf
     } finally {
       merged.dispose();
       release?.();
+      const users = (this.busyDirs.get(cwd) ?? 1) - 1;
+      if (users > 0) this.busyDirs.set(cwd, users);
+      else this.busyDirs.delete(cwd);
       if (run.timer !== undefined) clearTimeout(run.timer);
       // 子智能体主动上报的最后一句进度不丢（工具调用之类的过程摘要到这里已过时，直接丢）
       if (run.pendingNote !== undefined && run.pendingExplicit === true) this.publishProgress(run.identity, run.pendingNote);

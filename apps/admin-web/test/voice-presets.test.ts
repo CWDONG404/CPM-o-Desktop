@@ -5,6 +5,7 @@
  *   注册一条就全都认得（同 id 重复注册以最后一次为准）；
  * - 填入：presetDraft（新增草稿）/ applyVoicePreset（编辑器「从预设填入」：全部字段换成预设，名称只在空或还是预设名时换，Token / 备注保留，
  *   GPT-Live 的模型名 / 音色清掉）；数组 / 对象不与预设共享引用；
+ * - 同地址判定 sameEndpointUrl（忽略查询串 / 末尾斜杠 / 大小写）、duplicateVoiceEntry（排除自己、按 MiniCPM-o 5.5 / GPT-Live 大类）、entryForPreset；
  * - 「已存在，直接使用」：completeFromPreset 只补没存的项、existingEntryActivation 有变化才连列表一起写，载荷带上补齐后的端点设置；
  * - 六语：与具体预设无关的那几句文案都在、非中文语言不串中文。
  *
@@ -101,6 +102,7 @@ describe('填入编辑器', () => {
       createdAt: 9,
     });
     expect(draft).not.toHaveProperty('words');
+    // 「保存并使用」时写进运行键的只有该服务商读的几项（配方类键对非 MiniCPM-o 5.5 服务商不生效，不写、保留现值）
     expect(activationPayload('voice', draft)).toEqual({
       backendWsUrl: PRESET_URL,
       dialect: 'moss-live',
@@ -130,6 +132,7 @@ describe('同地址 / 重复提示', () => {
     expect(sameEndpointUrl('', '')).toBe(false);
     expect(endpointKey('not a url/?q=1')).toBe('not a url');
   });
+  it('duplicateVoiceEntry：排除自己；同地址的 MiniCPM-o 5.5 与 GPT-Live 不算重复；空地址不提示', () => {
     const live: SavedVoiceEndpoint = { id: 've_l', label: 'Live', provider: 'gpt-live', backendWsUrl: 'wss://gw/v1/live/sessions', createdAt: 1, updatedAt: 1 };
     const entries = [OLD_SAME, live];
     const draft = presetDraft(preset, 've_new', 1, 'x');
@@ -147,6 +150,7 @@ describe('已存在，直接使用', () => {
     const completed = completeFromPreset(OLD_SAME, preset);
     expect(completed).toMatchObject({ tlsInsecureSkipVerify: false, standaloneEnabled: false, systemSegments: [], unitPolicy: {}, decodingPolicy: 'constrained_decoding' });
     expect(completed).not.toHaveProperty('checkpointProfileId');
+    // 预设的两个音频是空串（非 MiniCPM-o 5.5 服务商不读配方）：补了也等于没存，所以干脆不写进条目
     expect(completed).not.toHaveProperty('systemRefAudioPath');
     expect(completed).not.toHaveProperty('ttsPromptAudioPath');
     const customized: SavedVoiceEndpoint = { ...OLD_SAME, tlsInsecureSkipVerify: true, standaloneEnabled: true, systemSegments: ['壳\n'], unitPolicy: { a: 1 }, ttsPromptAudioPath: '/me.wav' };

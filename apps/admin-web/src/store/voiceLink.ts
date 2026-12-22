@@ -39,6 +39,7 @@ export interface VoiceLinkInfo {
   state: VoiceLinkState;
   /** o5-adapter.backendWsUrl 已配置（非空）。 */
   endpointConfigured: boolean;
+  /** 端点描述（含协议）；未配置 / 读不到配置时为空串。 */
   target: string;
   /** failed / unconfigured 时服务端给的原因原文（session.state.error）。 */
   reason?: string;
@@ -52,6 +53,7 @@ export interface VoiceLinkInfo {
   phase?: VoiceLinkPhase;
   /** phase=queued 时网关给的排队位置（从 1 数）。 */
   queuePosition?: number;
+  switching?: boolean;
   /** phase=queued 时网关给的队列总长度（含本会话）。 */
   queueLength?: number;
   /** phase=queued 时网关估计还要等的秒数（0 = 网关估不出，措辞里不写）。 */
@@ -126,6 +128,7 @@ export function deriveVoiceLink(input: VoiceLinkInput): VoiceLinkInfo {
   }
   if (status === 'connected' && session?.active === true) {
     // WS 已连上、语音模型侧还在排队 / 准备（session.created 之前）：仍算连接中，措辞细分；缺省（老服务端）= 已连接
+    if (session.switching) return { ...base, state: 'connecting', phase: 'preparing', switching: true };
     const phase = session.backendPhase;
     // 冷启动追帧：会话已建好、模型还在消化积压——服务端照报 preparing（语音栏照旧禁着），措辞带进度
     if (phase === 'preparing') return { ...base, state: 'connecting', phase, ...(session.catchUp !== undefined ? { catchUp: session.catchUp } : {}) };
@@ -228,6 +231,7 @@ function labelFor(link: VoiceLinkWording, words: Messages['shell']['voiceLink'])
     case 'ready':
       return label.ready;
     case 'connecting':
+      if (link.switching) return label.switching;
       if (link.phase === 'queued') {
         // 位置从 1 数（0 = 网关已分配，不会出现在排队阶段——出现了也不写「第 0 位」）
         const position = link.queuePosition !== undefined && link.queuePosition >= 1 ? link.queuePosition : undefined;
@@ -288,6 +292,7 @@ export function voiceLinkTag(
     case 'failed':
       return { text: tag.failed, color: 'red' };
     default:
+      if (state === 'connecting' && detail.switching) return { text: tag.switching, color: 'blue' };
       if (state === 'connecting' && detail.phase === 'queued') return { text: tag.queued(detail.queuePosition), color: 'blue' };
       if (state === 'connecting' && detail.phase === 'preparing') return { text: tag.preparing, color: 'blue' };
       return { text: tag.connecting, color: 'blue' };

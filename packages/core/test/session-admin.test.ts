@@ -419,10 +419,14 @@ describe('删除会话：级联', () => {
       const search = db.prepare(`INSERT INTO foreground_memory_event_search (session_id, event_id, title) VALUES (?, 'e1', ?)`).run(id, `标题 ${id}`).lastInsertRowid;
       db.prepare('INSERT INTO foreground_memory_event_fts (rowid, title) VALUES (?, ?)').run(search, `标题 ${id}`);
     }
+    expect(ctx.configCenter.get('foreground-archive', 'enabled', false)).toBe(true); // 默认开
+    ctx.configCenter.set('foreground-archive', 'enabled', false);
+    ctx.foregroundArchive.record('sess_del', 'model', 'in', { type: 'text.input', text: '关着不记' });
     await ctx.foregroundArchive.flush();
     expect(fs.existsSync(path.join(archiveRoot, 'sess_del'))).toBe(false);
     ctx.configCenter.set('foreground-archive', 'enabled', true);
     for (const id of ['sess_del', 'sess_keep']) {
+      ctx.foregroundArchive.record(id, 'model', 'in', { type: 'audio.chunk', pcm16: Buffer.alloc(64).toString('base64') });
     }
     await ctx.foregroundArchive.flush();
     ctx.configCenter.set('foreground-archive', 'enabled', false);

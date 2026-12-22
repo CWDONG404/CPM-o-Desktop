@@ -101,12 +101,33 @@ describe('brain 八中心工具面', () => {
     expect(badJson.spoken).toContain('[参数错误]');
   });
 
+  it('memory_l1_update 写长期记忆事件（新参数 + 旧 L1 参数兼容）；服务缺席的工具折叠为"缺席"说明', async () => {
     const ctx = await buildCtx();
     const ok = await ctx.brain.toolExecutor.execute(
+      'memory_l1_update',
+      JSON.stringify({ kind: 'task', title: '提交周报', summary: '周五前把周报发给主管。' }),
+      TOOL_CONTEXT,
+    );
+    expect(ok.spoken).toContain('长期记忆已记下');
+    expect(ok.spoken).toContain('提交周报');
+    expect(ok.spoken).toContain('（open）'); // task 默认 open
+    // 同标题再记一次 = 原地更新
+    await ctx.brain.toolExecutor.execute(
+      'memory_l1_update',
+      JSON.stringify({ kind: 'task', title: '提交周报', summary: '周报已发。', status: 'completed' }),
+      TOOL_CONTEXT,
+    );
+    // 旧 L1 参数形状映射成事实
+    const legacy = await ctx.brain.toolExecutor.execute(
       'memory_l1_update',
       JSON.stringify({ kind: 'user_profile', key: '称呼', value: '水苏' }),
       TOOL_CONTEXT,
     );
+    expect(legacy.spoken).toContain('长期记忆已记下');
+    const events = ctx.memory.events();
+    expect(events).toHaveLength(2);
+    expect(events.find((event) => event.title === '提交周报')).toMatchObject({ status: 'completed', summary: '周报已发。' });
+    expect(events.find((event) => event.title === '称呼')).toMatchObject({ kind: 'fact', summary: '水苏' });
     // todo / cron / notes / search 插件未装配 → 缺席折叠（不抛错）
     for (const [name, args] of [
       ['todo_list', '{}'],

@@ -61,6 +61,20 @@ body {
   justify-content: flex-end;
 }
 
+/* 圆球和字幕同属舞台，贴顶翻转只移动确认卡片。 */
+.pet-root[data-renderer='orb'] {
+  padding-block: 0;
+  gap: 0;
+}
+
+.pet-root[data-renderer='orb'] .pet-overlay {
+  overflow-y: auto;
+}
+
+.pet-root[data-renderer='orb'] .pet-card {
+  flex: none;
+}
+
 /* 水平翻转布局：UI 跟随角色所在侧（窗口右缘越过工作区 / 角色贴左缘）——标签 / 气泡 / 按钮改为左对齐 */
 .pet-root[data-h-flipped='true'] .pet-overlay {
   align-items: flex-start;
@@ -101,6 +115,37 @@ body {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.orb-shift {
+  position: absolute;
+  inset: 0;
+}
+
+.orb-target {
+  position: relative;
+  margin: 8px auto 0;
+  cursor: grab;
+  border-radius: 50%;
+}
+
+.orb-target:active {
+  cursor: grabbing;
+}
+
+.orb-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 6px rgba(35, 74, 155, 0.15));
+  transform: var(--orb-look, none);
+  transition: transform 150ms ease-out;
+}
+
+/* 静帧只含待机 WebP 的 418px 内容区，补回原 504px 画布的透明留白。 */
+.orb-art[data-still='true'] {
+  padding: 8.53%;
 }
 
 [data-interactive] {
@@ -181,6 +226,88 @@ body {
   gap: 5px;
   flex-wrap: wrap;
   max-width: 100%;
+}
+
+/* 字幕随球居中，拖到屏幕边缘时只将字幕钳在窗口内。 */
+.orb-subtitle {
+  position: absolute;
+  left: 50%;
+  width: max-content;
+  max-width: min(20em, 100%);
+  transform: translateX(clamp(calc(8px - 50vw), calc(var(--orb-shift) - 50%), calc(50vw - 8px - 100%)));
+}
+
+.orb-message-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 7em;
+  padding: 0.42em 1.1em;
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  border-radius: 1.25em;
+  background: rgba(250, 252, 255, 0.55);
+  color: #1b2333;
+  box-shadow: 0 1px 3px rgba(15, 30, 56, 0.1), 0 4px 12px rgba(15, 30, 56, 0.08);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+  line-height: 1.3;
+  font-weight: 500;
+  text-align: center;
+}
+
+.orb-caption {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.orb-reply {
+  display: block;
+  max-height: 2.6em;
+  overflow-y: auto;
+  scrollbar-width: none;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.orb-reply::-webkit-scrollbar {
+  display: none;
+}
+
+.orb-activity {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.orb-caption:has(.orb-activity) .orb-reply { max-height: 1.3em; }
+.orb-reply + .orb-activity { font-size: 0.9em; opacity: 0.75; }
+.orb-caption[role='button'] { cursor: pointer; }
+.orb-message-frame[data-error='true'] { color: var(--danger-ink); }
+
+.orb-message-frame input {
+  min-width: 0;
+  width: 16em;
+  border: 0;
+  padding: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.orb-message-frame:focus-within {
+  border-color: #649bff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .orb-message-frame {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: rgba(30, 36, 50, 0.55);
+    color: #f7faff;
+  }
 }
 
 .chip,
@@ -321,6 +448,74 @@ body {
   color: var(--caption);
   font-size: 10px;
   vertical-align: 1px;
+}
+
+/* 「只操作电脑」进度气泡：一行一步，图标 + 描述；失败原因小字跟在后面 */
+.cua-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.cua-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.cua-command {
+  font-weight: 600;
+}
+
+.cua-partial {
+  color: var(--caption);
+  opacity: 0.7;
+  font-style: italic;
+}
+
+.cua-icon {
+  flex: none;
+  width: 12px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--caption);
+}
+
+.cua-label {
+  min-width: 0;
+}
+
+.cua-step-running .cua-icon {
+  color: var(--accent);
+}
+
+.cua-step-done .cua-icon,
+.cua-done .cua-icon {
+  color: #30a14e;
+}
+
+.cua-step-failed .cua-icon,
+.cua-done-failed .cua-icon,
+.cua-error,
+.cua-error .cua-icon {
+  color: var(--danger-ink);
+}
+
+.cua-step-skipped {
+  color: var(--caption);
+}
+
+.cua-reason {
+  display: block;
+  color: var(--caption);
+  font-size: 11px;
+}
+
+.cua-ask .cua-icon {
+  color: var(--accent);
 }
 
 /* Markdown 气泡（助手回复）：紧凑排版 */

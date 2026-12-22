@@ -32,6 +32,7 @@ export function useVoiceLink(): VoiceLinkInfo {
     configLoaded: data !== undefined,
     backendWsUrl: text('backendWsUrl'),
     dialect: text('dialect'),
+    // A following window has no local socket, but displays the owner's live model state.
     status: following ? 'connected' : status,
     session,
   });

@@ -1,4 +1,5 @@
 /**
+ * 黑帧维持判定单测（MiniCPM-o 5.5 视频槽会话级语义：video 模式每 unit 必须带帧——
  * 本地视频源关闭时 store 按此判定持续代发 1×1 黑帧）。
  */
 import { describe, expect, it } from 'vitest';

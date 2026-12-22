@@ -1,5 +1,6 @@
 /**
  * Realtime API v4 部署（semantic-v4 方言，2026-10-13 接入）的自报面：GET <端点>/v1/info（配了 Token 就带
+ * `Authorization: Bearer`——MiniCPM-o 5.5 网关的渠道池按渠道回答 /v1/info，判据与建连一致：不带 Key = 通用渠道，
  * 带渠道 Key 只探得到该渠道的池，看不到的一律 404）。
  *
  * v4 部署没有 agent_tools_v2 / fc_board defaults 面（实测全 404），/v1/info 报 checkpoint profile / SDK /

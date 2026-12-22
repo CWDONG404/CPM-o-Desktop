@@ -26,6 +26,7 @@ async function listen(router: express.Router): Promise<string> {
 
 const detail: MemoryL2DetailView = { id: 'l2_1', taskId: 'task_1', kind: 'artifact', title: '网页正文', preview: '正文'.repeat(10), createdAt: 1, body: '正文'.repeat(500), bytes: 3000 };
 const gateway: MemoryGateway = {
+  overview: () => ({ l1: [], events: [], l2: [] }),
   l2Detail: (id) => (id === 'l2_1' ? detail : undefined),
   search: async (query) => ({ query, hits: [] }),
 };
@@ -74,6 +75,8 @@ describe('没有演示数据：缺 core 网关即 503，接通后全是真实数
     const memory: MemoryGateway = {
       ...gateway,
       overview: () => ({
+        l1: [],
+        events: [{ id: 'mev_1', kind: 'fact', title: '称呼', summary: '水苏', status: 'unknown', time: null, sources: [], createdAt: 1, updatedAt: 1 }],
         l2: Array.from({ length: 100 }, (_, index) => ({
           id: `l2_${index}`,
           taskId: null,

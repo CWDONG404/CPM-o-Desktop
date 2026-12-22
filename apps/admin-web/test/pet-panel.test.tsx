@@ -6,6 +6,7 @@
  * - 写入动作：chooseRole / showPet 的时序（待定 → 写 → 重拉 → 撤待定）、只读 / 忙 / 同值不动、失败回退；容器写入走 updateConfigNamespace('pet')；
  * - 视图：静态渲染（角色一行名称在前下拉在后、说明不在行里、只读 / 写入中 / 清单三态 / 未知角色 / 状态行 + 显示桌宠、六语无串味）
  *   + 元素树上直接触发下拉 onChange / 按钮 onClick；预览页脚一行；
+ * - 文案：六语都有完整的 pet 面板文案，枚举显示名与契约取值一一对应，非中文语言不串中文；配置覆盖层五语都有 pet 的 namespace 与 15 个字段
  *  （不依赖 docs/config.example.json 是否已重新生成——那份对照在 config-overlay.test.ts）；提示里引用的字段名 = 同一语言表单里显示的标签
  *  （zh 取 docs/config-reference.md 的注册表原文「标签：说明」，其余取覆盖层）。
  * 本仓库前端测试不带 DOM 环境：交互用「展开元素树 + 调 onChange / onClick」的方式，不渲染 antd 内部。
@@ -67,6 +68,8 @@ import { seedStore } from './helpers/ssrStore';
 const zh = getMessages('zh-CN').settings.pet;
 const en = getMessages('en').settings.pet;
 const CJK = /[぀-ヿ一-鿿]/;
+/** 契约 §2 的 15 个键（顺序即契约表顺序）。 */
+const PET_KEYS = ['enabled', 'role', 'scale', 'uiScale', 'pinMode', 'mouseScheme', 'animationStrength', 'followMouse', 'followRange', 'bubbleSeconds', 'reduceMotion', 'startWithMainHidden', 'allWorkspaces', 'wakeToTalk', 'mode'];
 const INDEX_FILE = path.resolve(__dirname, '../public/pet/role-packages/index.json');
 /** 真实角色清单（契约 §6：内置角色由这份清单决定，测试不另写一份名单——换一份清单测试照样成立）。 */
 const INDEX_JSON = JSON.parse(fs.readFileSync(INDEX_FILE, 'utf8')) as { roles: Array<Record<string, unknown>> };
@@ -107,7 +110,9 @@ const ROLES: PetRoleEntry[] = [
   { id: 'orb', name: 'Orb', renderer: 'orb', author: 'CPM-o Desktop' },
 ];
 
+const KINDS: Record<string, ConfigFieldDescriptor['kind']> = { enabled: 'boolean', followMouse: 'boolean', reduceMotion: 'boolean', startWithMainHidden: 'boolean', role: 'string', pinMode: 'enum', mouseScheme: 'enum', mode: 'enum' };
 // role 的缺省是空串（core 侧 pet.role 缺省 '' + blankMeansUnset）：留空 = 「按角色清单的默认角色」
+const DEFAULTS: Record<string, unknown> = { enabled: true, role: '', scale: 100, uiScale: 100, pinMode: 'always_on_top', mouseScheme: 'left_start_right_menu', animationStrength: 70, followMouse: true, followRange: 500, bubbleSeconds: 8, reduceMotion: false, startWithMainHidden: false, mode: 'duplex' };
 const COMMON = new Set(['enabled', 'role', 'scale', 'pinMode', 'startWithMainHidden']);
 const LABELS: Record<string, string> = { enabled: '显示桌宠', role: '角色', pinMode: '置顶方式', scale: '角色大小' };
 
@@ -120,10 +125,12 @@ function field(key: string, value: unknown, extra: Partial<ConfigFieldDescriptor
     source: 'db',
     uiHint: { label: LABELS[key] ?? key, tier: COMMON.has(key) ? 'common' : 'advanced' },
     ...(key === 'pinMode' ? { enumOptions: ['always_on_top', 'desktop', 'hidden'] } : {}),
+    ...(key === 'mode' ? { enumOptions: ['duplex', 'cua'] } : {}),
     ...extra,
   };
 }
 
+/** 全量 15 个字段的 pet 描述；values 覆盖取值，files 把对应键标成配置文件提供。 */
 function descriptor(values: Record<string, unknown> = {}, files: Record<string, string> = {}, version = 2): ConfigNamespaceDescriptor {
   const fields = PET_KEYS.map((key) => field(key, key in values ? values[key] : DEFAULTS[key], files[key] !== undefined ? { source: 'file', sourceFile: files[key] } : {}));
   return { namespace: 'pet', label: '桌宠', version, fields, ...(Object.keys(files).length > 0 ? { fileOverrides: true } : {}) };
@@ -550,8 +557,11 @@ describe('桌宠文案（六语）', () => {
     for (const locale of LOCALES) {
       const text = getMessages(locale).settings.pet;
       expect(Object.keys(text.renderers).sort(), locale).toEqual(['live2d', 'orb']);
+      expect(Object.keys(text.options).sort(), locale).toEqual(['mode', 'mouseScheme', 'pinMode']);
       expect(Object.keys(text.options.pinMode), locale).toEqual(['always_on_top', 'desktop', 'hidden']);
       expect(Object.keys(text.options.mouseScheme), locale).toEqual(['left_start_right_menu', 'left_start_right_stop', 'left_toggle_right_menu']);
+      expect(Object.keys(text.options.mode), locale).toEqual(['duplex', 'cua']);
+      for (const label of [...Object.values(text.options.pinMode), ...Object.values(text.options.mouseScheme), ...Object.values(text.options.mode), ...Object.values(text.renderers), text.previewOpen, ...Object.values(text.meta)]) {
         expect(label.trim() !== '', locale).toBe(true);
       }
       expect(Object.keys(text.meta), locale).toEqual(['renderer', 'author', 'license', 'version']);
@@ -575,6 +585,7 @@ describe('桌宠文案（六语）', () => {
     }
   });
 
+  it('配置覆盖层：五语都有 namespace pet（含说明）与契约 §2 的 15 个字段；en 每个字段都有说明', () => {
     for (const [name, overlay] of Object.entries(OVERLAYS)) {
       const namespace = overlay.namespaces.pet;
       expect(namespace?.label.trim() !== '' && typeof namespace?.description === 'string' && namespace.description.trim() !== '', name).toBe(true);

@@ -3,6 +3,7 @@
  *
  * 这类串最危险的地方是：改了它前台不会报错、类型不会红、人也看不出来，只有模型拿到的东西悄悄变了。
  * 0.2.60 就吃过一次（`0e9cb217` 为后台网关兼容删掉 `WEB_SEARCH_TOOL_DEFINITION` 的 `strict: true`，
+ * 而这同一个常量被交互桥放进了前台工具面，等于顺带改了 MiniCPM-o 5.5 `session.init` 的 `system.tools`，
  * 见 docs/multiplatform.md 0.2.60 章「`c0bc7b4e`」）。
  *
  * 所以这里钉的是**耦合本身**（「这个串会流到模型输入里」「这两份共用同一个来源」），不是文案内容：
@@ -65,6 +66,7 @@ describe('共用的 *_TOOL_DEFINITION 常量：改它就等于同时改了前台
     expect(foreground).toEqual(WEB_SEARCH_TOOL_DEFINITION);
   });
 
+  it('前台那份必须带 strict（MiniCPM-o 5.5 按带 strict 的训练侧 tool_description 训的；0.2.60 删掉过一次）', async () => {
     const ctx = await createLocaleHarness(contexts);
     const composed = ctx.interactionBridge.composeForegroundPrompt(RUNTIME);
     const foreground = composed.toolDefinitions.find((tool: ToolDefinition) => tool.function.name === 'web_search')!;

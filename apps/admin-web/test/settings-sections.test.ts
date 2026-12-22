@@ -83,6 +83,7 @@ const NAMESPACES = [
   'tool-registry',
   'reading-companion',
   'tools',
+  'foreground-memory',
   'foreground-archive',
   'wire-ledger',
   'experimental-x',

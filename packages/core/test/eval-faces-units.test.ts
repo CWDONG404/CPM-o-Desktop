@@ -136,6 +136,7 @@ const V3_INIT: WireFrame = {
   },
 };
 
+describe('eval-faces · MiniCPM-o 5.5 v3 服务端 face', () => {
   it('queue_done → init（最后一个 text 段作任务提示词、tools 记 warning）→ 就绪才发 created；unit 收到即 ACK 并整段一块喂回路（不切 100 ms 突发：forkHub 队列容量 8 会丢块）', () => {
     const r = rig();
     const face = new O5V3ServerFace(r.deps);

@@ -28,6 +28,7 @@ export type ServerFaceProtocol = Exclude<EvalProtocol, 'eval_bridge_v1'>;
 export const evalServeConfigSpec = defineConfigSpec({
   namespace: EVAL_SERVE_NAMESPACE,
   label: '评测前门（本机监听）',
+  description: '让外部评测 harness 的 MiniCPM-o 5.5 v3 / GPT-Live 适配器直连本机 /eval/<profile>/… 把 CPM-o Desktop 当成一个模型评测。默认关闭。',
   blankMeansUnset: ['token'],
   schema: z.object({
     enabled: z.boolean(),
@@ -37,6 +38,7 @@ export const evalServeConfigSpec = defineConfigSpec({
   uiHints: {
     enabled: {
       label: '启用',
+      help: '开启后管理面额外监听 /eval/<profile>/v1/realtime（MiniCPM-o 5.5 v3）、/eval/<profile>/v1/live/sessions（GPT-Live）与 GET /eval/<profile>/status。CLI eval-bridge 模式不起管理面，此开关无效。',
       tier: 'advanced',
     },
     token: {

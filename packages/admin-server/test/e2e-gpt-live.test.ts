@@ -125,6 +125,7 @@ async function startStack(options: { liveUrl: string; token?: string; llmEndpoin
       standaloneEnabled: true, // 键入文字 → instructions.append 用例：总开关打开（默认关）
       ...(options.token !== undefined ? { backendToken: options.token } : {}),
       // 残留的 O5 配方（切到 gpt-live 前用过 O5）：不得混进 session.start
+      systemSegments: ['<MiniCPM-o 5.5 训练壳原文>'],
       ttsPromptAudioPath: '/stub/ref.wav',
     },
     brain: { endpoint: options.llmEndpoint ?? 'http://127.0.0.1:9/v1', model: 'stub-model', apiKey: API_KEY, warmupEnabled: false },
@@ -167,6 +168,7 @@ describe('e2e GPT-Live 前台（桩 GPT-Live + 桩 LLM，产品适配器全走�
     expect(session.audio).toEqual({ format: { type: 'audio/pcm', rate: 24000 }, output: { voice: 'marin' } });
     expect(session.delegation).toEqual({ type: 'client' });
     expect(session.instructions).toContain('交给后台');
+    expect(session.instructions).not.toContain('MiniCPM-o 5.5 训练壳');
     expect(session.instructions).not.toContain('[委派协议');
     expect(JSON.stringify(start)).not.toContain('ref.wav');
     expect(start).not.toHaveProperty('tools');

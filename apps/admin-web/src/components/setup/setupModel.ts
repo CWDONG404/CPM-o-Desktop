@@ -7,6 +7,7 @@
  *
  * 文案不在这里写死：SETUP_ESSENTIALS 只留纯数据（key / required / fallbackHref / 文案键），
  * 标题、说明、状态词、摘要都由调用方把当前语言的文案包（m.setup / m.common）显式传进来，纯函数不碰 hook。
+ * 语音模型行按前台运行协议换标题 / 说明：dialect=gpt-live 时用 m.setup.o5AdapterGptLive（「语音模型（GPT-Live）」），其余仍是「语音模型（MiniCPM-o 5.5）」。
  */
 import type { Messages } from '../../i18n/messages';
 import type { AgentCliStatus, HealthPrecheckItem, StalePromptFinding } from '../../types/api';
@@ -115,6 +116,7 @@ function rowState(item: HealthPrecheckItem | undefined): SetupRowState {
 }
 
 export interface SetupSummaryOptions {
+  /** 前台运行协议（o5-adapter.dialect）：gpt-live 时语音模型行写「语音模型（GPT-Live）」；缺省 / 其它按 MiniCPM-o 5.5。 */
   voiceDialect?: string;
 }
 

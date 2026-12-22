@@ -84,6 +84,8 @@ interface ConnectionLive {
   sessionId?: string;
   title?: string;
   startedAt?: number;
+  /** 发起界面（session.state.surface；coding 前台据此只跟随自己的会话）。 */
+  surface?: SessionStateMessage['surface'];
   /** 连接建立的时刻（帧里没带 startedAt 时的兜底）。 */
   readonly connectedAt: number;
   /** 进入 active 的先后（单调递增；汇总取最近一次进入 active 的连接）。 */
@@ -101,6 +103,8 @@ function sameLiveState(a: InteractionLiveState, b: InteractionLiveState): boolea
     a.sessionId === b.sessionId &&
     a.title === b.title &&
     a.startedAt === b.startedAt &&
+    a.wireSessionId === b.wireSessionId &&
+    a.surface === b.surface
   );
 }
 
@@ -122,6 +126,7 @@ function aggregateLiveState(connections: Iterable<ConnectionLive>): InteractionL
     ...(latest.sessionId !== undefined ? { sessionId: latest.sessionId } : {}),
     ...(latest.title !== undefined ? { title: latest.title } : {}),
     ...(latest.startedAt !== undefined ? { startedAt: latest.startedAt } : {}),
+    ...(latest.surface !== undefined ? { surface: latest.surface } : {}),
     wireSessionId: latest.wireSessionId,
     seq: latest.lastSeq,
   };
@@ -184,6 +189,7 @@ export function createSessionBridge(options: SessionBridgeOptions = {}): Session
   /** 某连接的归属变了（下行 session.state / 上行 session.end）：更新投影并重新汇总；已离场的连接不再计入。 */
   const noteConnectionLive = (
     entry: ConnectionLive,
+    message: Pick<SessionStateMessage, 'active' | 'sessionId' | 'title' | 'startedAt' | 'surface'>,
   ): void => {
     if (!liveConnections.has(entry)) return;
     if (message.active) {
@@ -192,11 +198,13 @@ export function createSessionBridge(options: SessionBridgeOptions = {}): Session
       entry.sessionId = message.sessionId;
       entry.title = message.title;
       entry.startedAt = message.startedAt ?? entry.connectedAt;
+      entry.surface = message.surface;
     } else {
       entry.active = false;
       entry.sessionId = undefined;
       entry.title = undefined;
       entry.startedAt = undefined;
+      entry.surface = undefined;
     }
     refreshLiveState();
   };

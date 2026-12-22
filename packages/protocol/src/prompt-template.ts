@@ -9,6 +9,10 @@ export interface SessionRuntimeContext {
   sessionStartedAt: string;
   currentTimeIso: string;
   enabledTools: string[];
+  /** 发起会话的界面（session.start.surface；不进提示词，只供执行器分流）。 */
+  surface?: 'coding' | 'cua';
+  /** 这一代连接的媒体模式（video = O5 每个单元收一帧画面；不进模板变量，只供 coding 前台加「你能看到画面」一段）。 */
+  mediaMode?: 'audio' | 'video';
 }
 
 export const PROMPT_TEMPLATE_VARIABLES = [

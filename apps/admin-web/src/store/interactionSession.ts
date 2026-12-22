@@ -32,6 +32,7 @@ import { create } from 'zustand';
 import type {
   ClientPhotoRequestMessage,
   ClientPhotoResultMessage,
+  CuaEvent,
   InteractionClientMessage,
   InteractionFrameMessage,
   InteractionLiveState,
@@ -39,6 +40,7 @@ import type {
   InteractionServerMessage,
   SessionStartMessage,
   SessionStateMessage,
+  SessionSurface,
   SystemAudioDevicesResult,
   VideoSource,
   WireEventRecord,
@@ -136,6 +138,7 @@ import {
   type FollowedLive,
   type FollowedSession,
 } from './liveFollow';
+import { DEFAULT_BLACK_FRAME_SIZE, getBlackFrameJpeg, shouldHoldVideoSlot } from './videoSlot';
 import { apiGet } from '../api/http';
 import { DEFAULT_SESSION_GROUP_ID } from '../api/sessions';
 import { usePrompts } from './prompts';
@@ -170,6 +173,8 @@ export interface ConnectOptions {
   muteOnConnect: boolean;
   /** 会话级视频意图（mode=video）。 */
   video: boolean;
+  /** 接着某一通已结束的会话继续；服务端会把上一通原文带进新连接。 */
+  continueCall?: { voiceSessionId: string };
   /** 工具调用开关（FC Duplex；缺省开）。 */
   fc?: boolean;
   /** 会话级记忆空间（缺省=共同记忆）。 */
@@ -178,6 +183,8 @@ export interface ConnectOptions {
   groupId?: string;
   /** 完整用户文字经 Fork 提供给后台；前台只接收服务端配置的截断文本。 */
   shareFullTextWithBackground?: boolean;
+  /** 发起会话的界面（session.start.surface）；缺省不带（接续通话时按 desktop 带）。桌宠「只操作电脑」o5 路线带 'cua'。 */
+  surface?: SessionSurface;
 }
 
 /** session.start 时现取的浏览器环境（时区 / 语言 / UTC 偏移）。 */
@@ -194,6 +201,7 @@ export function sessionStartOptions(options: ConnectOptions, env: SessionStartEn
   return {
     muteOnConnect: options.muteOnConnect,
     video: options.video,
+    ...(options.continueCall !== undefined ? { continueCall: options.continueCall } : {}),
     ...(options.fc !== undefined ? { fc: options.fc } : {}),
     ...(options.memoryNamespace !== undefined ? { memoryNamespace: options.memoryNamespace } : {}),
     ...(options.groupId !== undefined && options.groupId !== DEFAULT_SESSION_GROUP_ID ? { groupId: options.groupId } : {}),
@@ -201,6 +209,7 @@ export function sessionStartOptions(options: ConnectOptions, env: SessionStartEn
     locale: env.locale,
     utcOffsetMinutes: env.utcOffsetMinutes,
     shareFullTextWithBackground: options.shareFullTextWithBackground ?? true,
+    ...(options.surface !== undefined ? { surface: options.surface } : options.continueCall !== undefined ? { surface: 'desktop' as const } : {}),
   };
 }
 
@@ -299,8 +308,12 @@ export interface InteractionSessionState extends SessionFrameView {
   disconnect(options?: { keepBackground?: boolean }): void;
   /**
    * 文本通道：打字发给语音模型（text.input → core 译 input.standalone；semantic-v4 编成 input.standalone_event）。
+   * 协议不支持时服务端静默丢弃——输入框是否可用看 session.textChannel（后端按协议 + 本会话工具调用开关给出），这里不判协议。
    */
+  sendText(text: string): boolean;
   /** 静态图片输入：进入统一 Fork；当前后台仅保留轨道能力，不送给文本模型。 */
+  sendImage(image: { data: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; source?: 'upload' | 'camera' | 'screen' }): boolean;
+  /** 可交互卡片点选：元素带 actionId 时点选上报（card.event；绕过 MiniCPM-o 5.5 worker）。 */
   sendCardEvent(event: { cardId?: string; eventId?: string; actionId: string; payload?: unknown }): void;
   setMuted(muted: boolean): void;
   interrupt(): void;
@@ -402,6 +415,7 @@ let micPlanRunning = false;
 let micPlanAgain = false;
 /** 采集回调 8Hz 读静音位——refs 避免每帧走 store getter 的语义歧义。 */
 let mutedFlag = false;
+let inputPaused = false;
 let seq = 0;
 let levelTimer: number | undefined;
 /** 本地视频源在采集（refs：黑帧维持每拍读，避免走 store getter）。 */
@@ -440,8 +454,24 @@ let photoAbort: AbortController | null = null;
 let photoCapturing: Promise<void> = Promise.resolve();
 /** 重连启用视频期间保留本地采集（teardown 默认连视频一起停，与麦克风对称）。 */
 let preserveVideoOnTeardown = false;
+/**
+ * 本通电话锁定的帧尺寸（第一帧发出时定下，connect 时清空）：之后的帧等比缩进它、补黑边，黑帧也用它。
+ * MiniCPM-o 5.5 服务端要求同一会话帧尺寸不变——拍照换档 / 换摄像头 / 换屏幕都会改画面尺寸（见 utils/videoCompositor「尺寸锁」）。
+ */
+let frameGeometry: { width: number; height: number } | null = null;
 /** 上一次 connect 的选项（reconnect 开新会话时沿用调用方没带的项，见 reconnectOptions）。 */
 let lastConnectOptions: ConnectOptions | undefined;
+
+/** cua.event 订阅者（桌宠「只操作电脑」o5 路线：委派的规划 / 逐步执行进度随本窗口持有的交互 WS 下发；不进 store 视图）。 */
+const cuaEventListeners = new Set<(event: CuaEvent) => void>();
+
+/** 订阅本窗口交互会话下行的 cua.event（返回退订函数）。 */
+export function subscribeCuaEvents(listener: (event: CuaEvent) => void): () => void {
+  cuaEventListeners.add(listener);
+  return () => {
+    cuaEventListeners.delete(listener);
+  };
+}
 
 /** 当前本地视频流（预览 <video> 绑定用；配合 state.videoStreamNonce 变化时重绑）。 */
 export function getVideoStream(): MediaStream | null {
@@ -514,6 +544,11 @@ function prefOf(deviceId: string | undefined, label: string | undefined): AudioD
 
 const initialAudioPrefs = loadAudioDevicePrefs();
 
+function send(message: InteractionClientMessage): boolean {
+  if (inputPaused && ['audio.chunk', 'video.frame', 'image.input', 'text.input'].includes(message.type)) return false;
+  if (ws === null || ws.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify(message));
+  return true;
 }
 
 /** 会话激活期间的刷新拦截（beforeunload：刷新将结束当前会话）。 */
@@ -660,6 +695,10 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
       case 'prompt.request':
         usePrompts.getState().enqueue(message.prompt);
         return;
+      case 'cua.event':
+        // 桌宠「只操作电脑」进度：只转给订阅者（桌宠页），不进转写 / 时间轴
+        for (const listener of cuaEventListeners) listener(message);
+        return;
       case 'prompt.closed':
         usePrompts.getState().remove(message.promptId);
         return;
@@ -686,6 +725,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
     // 打断（用户点打断 / 模型被插话让位）：先清播放队列（毫秒级），是否还在出声决定要不要给早已说完的回合标「已打断」
     const wasPlaying = message.type === 'session.state' && message.interrupted === true ? (player?.clear() ?? false) : false;
     const patch = reduceFrame(message, { now: Date.now(), unitExtras: holderUnitExtras(), wasPlaying });
+    if (message.type === 'session.state') setInputPaused(message.switching === true || !message.active);
     if (patch !== null) set(patch);
   };
 
@@ -841,6 +881,21 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
     }
   };
 
+  const syncVideoTrackState = (): void => {
+    for (const stream of new Set([mainStream, pipStream, videoStream])) {
+      for (const track of stream?.getTracks() ?? []) track.enabled = !inputPaused;
+    }
+  };
+
+  const setInputPaused = (paused: boolean): void => {
+    if (inputPaused === paused) return;
+    inputPaused = paused;
+    uplink?.setPaused(paused);
+    syncVideoTrackState();
+    if (paused) set({ micLevel: 0 });
+    else frameClock.reset();
+  };
+
   /** 离屏 <video> 绑流并起播（复用同一个元素）。 */
   const bindOffscreenVideo = (existing: HTMLVideoElement | null, stream: MediaStream): HTMLVideoElement => {
     const el = existing ?? document.createElement('video');
@@ -882,6 +937,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
     videoStream = sources.pip !== undefined ? (next.startPreview() ?? sources.main) : sources.main;
     videoLiveFlag = true;
     frameClock.requestFrame();
+    syncVideoTrackState();
     set((state) => ({ videoSource: source, videoStreamNonce: state.videoStreamNonce + 1 }));
   };
 
@@ -897,6 +953,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
    * 帧在切点时只旧一次合成+编码的耗时。本地没有画面而会话是 video 模式时，同一节奏发黑帧占住视频槽。
    */
   const sendUnitAlignedFrame = (chunkSeq: number, samples: number): void => {
+    if (inputPaused) return;
     // 桌宠「指令操作」O5 路线（surface=cua）：屏幕画面由 core 的 cua 视频帧泵经 cua-helper 截屏供给（每秒一帧、随 unit 附给 O5）。
     // 本页没有本地视频源，若照常走「video 模式发黑帧占位」，黑帧会赶在每个 unit 切点前发出、把 core 刚截到的真画面顶掉，
     // 模型看到的就全是黑屏——所以 cua surface 浏览器侧一帧视频都不发（session.state 到之前先按 connect 选项判）。
@@ -906,11 +963,17 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
     if (state.status !== 'connected') return;
     const source = state.videoSource;
     if (videoLiveFlag && composer !== null && source !== null) {
+      const frame = composer.grab(frameGeometry ?? undefined);
+      if (frame === undefined) return; // 画面还没出帧：保持到期，下一块再试
+      frameGeometry ??= frame.size;
+      send({ type: 'video.frame', jpeg: frame.jpeg, source });
       frameClock.markCaptured();
       return;
     }
     if (!shouldHoldVideoSlot(state.status, state.session?.mediaMode, videoLiveFlag)) return;
+    const jpeg = getBlackFrameJpeg(frameGeometry ?? undefined);
     if (jpeg === undefined) return;
+    frameGeometry ??= { ...DEFAULT_BLACK_FRAME_SIZE };
     send({ type: 'video.frame', jpeg, source: 'camera' });
     frameClock.markCaptured();
   };
@@ -1023,6 +1086,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
     }
     const previous = pipStream;
     pipStream = next;
+    syncVideoTrackState();
     pipVideoEl.srcObject = next;
     void pipVideoEl.play().catch(() => undefined);
     watchCameraEnd(next);
@@ -1095,6 +1159,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
       open: (deviceId, handlers) =>
         createMicCapture((pcm16) => handlers.onChunk(echo !== null ? echo.processMic(pcm16) : pcm16), { ...(deviceId !== undefined ? { deviceId } : {}), onEnded: handlers.onEnded }),
       emit: (pcm16) => {
+        if (inputPaused) return;
         // 静音≠停止：静音期间发等长全零帧，时钟不许停（换设备 / 设备拔掉的间隙由 MicUplink 补零块）
         const payload = mutedFlag ? new Int16Array(pcm16.length) : pcm16;
         // 画面锁在 unit 切点前：这一块会凑满下一个 unit 就先发帧（帧先于块上行，core 按序消费）
@@ -1257,6 +1322,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
     appliedSinkId = '';
     const socket = ws;
     ws = null;
+    setInputPaused(false);
     if (socket !== null && socket.readyState !== WebSocket.CLOSED) socket.close();
     void queryClient.invalidateQueries({ queryKey: ['sessions'] });
     useThinkStream.getState().finalize(); // 思考流兜底收口（折叠块不再显示「思考中…」）
@@ -1332,6 +1398,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
       lastConnectOptions = options;
       seq = 0;
       frameClock.reset();
+      frameGeometry = null;
       mutedFlag = options.muteOnConnect;
       hydrateToken += 1; // 使进行中的回灌 / 跟随快照失效（连接优先，结果丢弃）
       frameCtx = initialFrameContext();
@@ -1444,9 +1511,13 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
 
     sendText(text) {
       const trimmed = text.trim();
+      if (trimmed === '' || get().status !== 'connected') return false;
+      return send({ type: 'text.input', text: trimmed });
     },
 
     sendImage(image) {
+      if (get().status !== 'connected') return false;
+      return send({
         type: 'image.input',
         data: image.data,
         mimeType: image.mimeType,
@@ -1457,6 +1528,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
     /**
      * 可交互卡片点选：卡片上的元素带 actionId 时，点选经 card.event 上行到 brain 处理，
      * 回应是后续下发的 card.update（新卡）——这里不留任何本地状态，只发送事件。
+     * 绕过 MiniCPM-o 5.5 模型（semantic-v3 / realtime-plain 部署不支持 input.standalone；semantic-v4 虽支持，点选仍直达后台），点选不进模型上下文。
      */
     sendCardEvent({ cardId, eventId, actionId, payload }) {
       if (get().status !== 'connected') return;
@@ -1626,6 +1698,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
     },
 
     switchToVideo() {
+      // MiniCPM-o 5.5 视频槽在一条连接的 init 定死：中途启用视频不是重开会话，而是请服务端经会话切换换一代 video 连接
       // （同 sessionId、记忆带过去、后台任务照跑）。进度 / 结果随 session.rotation 帧（trigger=media）回来，这里不留本地状态
       const state = get();
       if (state.status !== 'connected' || state.session?.mediaMode !== 'audio') return;

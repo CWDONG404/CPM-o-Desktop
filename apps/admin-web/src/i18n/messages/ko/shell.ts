@@ -5,6 +5,8 @@ import type { Shape } from '../zh-CN';
 export const shell: Shape<typeof zh> = {
   sidebar: {
     newSession: '새 세션',
+    openCoding: '코딩 프런트 도어',
+    openCodingHint: '코딩 프런트 도어를 엽니다: 음성 작업을 로컬 코딩 에이전트에 맡깁니다',
     searchSessionsAndArtifacts: '세션과 산출물 검색',
     collapse: '사이드바 접기',
     expand: '사이드바 펼치기',
@@ -143,6 +145,7 @@ export const shell: Shape<typeof zh> = {
         const parts = [where, wait !== undefined ? `${wait} 남음` : undefined].filter((part): part is string => part !== undefined);
         return parts.length > 0 ? `대기 중 (${parts.join(', ')})` : '대기 중…';
       },
+      switching: '컨텍스트 한도에 도달했습니다. 처리 중이며 입력이 일시 중지됩니다…',
       preparing: '모델 준비 중…',
       preparingCatchUp: ({ units, seconds }: { units: number; seconds?: number }): string =>
         seconds !== undefined ? `모델 준비 중… (약 ${seconds}초 남음)` : `모델 준비 중… (처리 대기 중인 음성 ${units}초)`,
@@ -161,6 +164,7 @@ export const shell: Shape<typeof zh> = {
       failed: '연결 실패',
       connecting: '연결 중',
       queued: (position?: number): string => (position !== undefined ? `대기 중 · ${position}번째` : '대기 중'),
+      switching: '처리 중',
       preparing: '준비 중',
     },
     queue: {
@@ -175,6 +179,7 @@ export const shell: Shape<typeof zh> = {
     toolCalls: '도구 호출',
   },
   linkStatus: {
+    unconfiguredHint: '"설정 › 모델 및 엔드포인트 › 음성 모델(전면)"에서 모델 엔드포인트(MiniCPM-o 5.5 backend WebSocket 주소)를 입력한 뒤 음성 세션을 시작하세요.',
     misconfiguredHint: '"설정으로 이동"에서 표시된 항목을 고친 뒤 세션을 다시 시작하세요.',
     modelEndpoint: '모델 엔드포인트: ',
     queueHint: '차례가 되면 음성 모델에 자동으로 연결됩니다. 처음부터 다시 시작할 필요는 없습니다.',

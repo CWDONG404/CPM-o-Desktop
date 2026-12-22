@@ -95,6 +95,7 @@ describe('semantic v5 compatibility', () => {
     ctx.plugin(AgentBusService);
     ctx.plugin(configCenterPlugin);
     await ctx.start();
+    for (const [key,value] of Object.entries({dialect:'semantic-v5',refAudioLang:'zh',generateAudio:true,
       backendWsUrl:`ws://127.0.0.1:${address.port}/e/eval/v1/realtime`,queueGate:false,
       systemRefAudioPath:'builtin:ref_minicpm_signature_fix.wav',
       ttsPromptAudioPath:'builtin:ref_minicpm_signature_fix.wav',standaloneEnabled:true})) {
@@ -108,7 +109,11 @@ describe('semantic v5 compatibility', () => {
     await ctx.o5.connect();
     const wire = await received;
     const expectedMode = mediaMode === 'video' ? 'omni' : 'audio';
+    expect(requestUrl).toBe(`/e/eval/v1/realtime?mode=${expectedMode}&ref_audio_lang=zh`);
     expect(wire).toMatchObject({type:'session.init',payload:{protocol_version:'5',input_mode:expectedMode}});
+    expect(wire.payload.tts_prompt_audio).toBeUndefined();
+    expect(wire.payload.system.segments).toEqual([{ kind: 'text', text: 'test' }]);
+    expect(ctx.o5.sessionAudioSha256).toEqual({});
     expect(ctx.o5.textChannelSupported).toBe(true);
   });
 });

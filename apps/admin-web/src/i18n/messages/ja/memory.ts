@@ -10,6 +10,7 @@ export const memory: Shape<typeof zh> = {
     fact: '事実',
     run: 'コマンド出力',
   },
+  description: '何を覚えているか：長期記憶（好み・事実・取り決め・ToDo）と L2 の検索できる資料。フォアグラウンドの圧縮状態は最後にあります',
   loadErrorTitle: 'メモリのデータ',
   hintAria: (title: string): string => `${title}とは`,
   namespace: {
@@ -24,14 +25,26 @@ export const memory: Shape<typeof zh> = {
   },
   search: {
     placeholder: 'メモリを検索：キーワードまたは意味の説明（FTS5 + ベクトルのハイブリッド検索）',
+    idleHint: 'L2 はサーバー側のハイブリッド検索（BM25 + ベクトル + RRF）。長期記憶はローカルで絞り込みます',
     hits: (n: number): string => `サーバーから L2 を ${n} 件取得`,
     unavailableTitle: 'ハイブリッド検索が使えません',
     unavailableDetail: '検索は /api/v1/memory/search を使います。core の memory/search ゲートウェイをつなげば使えます。一覧のデータには影響しません。',
     degraded: (notice: string): string => `検索が縮退しています：${notice}`,
   },
   l1: {
+    title: '長期記憶',
+    extra: 'セッションをまたいで覚えている好み・事実・取り決め・ToDo・出来事（音声会話から要約したものを含む）',
+    empty: '長期記憶はまだありません。音声会話の要約、タスクの締めくくりでの抽出、またはバックグラウンドのモデルによる記録のあとにここに表示されます',
+    /** 由语音对话压缩出的事件旁的标签；悬停显示会话 id。 */
+    fromConversation: '会話',
+    conversationHint: (sessionId: string) => `音声セッション ${sessionId} から`,
+    /** 不注入语音模型的条目（已完成待办 / 经历 / 被取代）在 ~tokens 列的说明。 */
+    notInjected: '注入しない',
     columns: {
       kind: '種別',
+      content: '内容',
+      status: '状態',
+      /** 估算 token 数列（符号不译）。 */
       tokens: '~tokens',
     },
   },
@@ -57,6 +70,7 @@ export const memory: Shape<typeof zh> = {
     usageUnknown: (used: number, reason: string): string => `~${used} tokens · ${reason}`,
     unavailable: '予算を読めません（設定 API が応答しません）',
     loading: '予算を読み込み中…',
+    meterAria: '長期記憶の注入 token 予算の使用量',
   },
   foreground: {
     title: 'フォアグラウンドのセッション記憶（圧縮状態）',
@@ -128,6 +142,7 @@ export const memory: Shape<typeof zh> = {
     unknown: '圧縮に失敗しました',
   },
   terms: {
+    l1: '長期記憶：タスクの締めくくりで抽出された、またはバックグラウンドのモデルが memory_l1_update で記録した好み・事実・取り決め・ToDo。タイトルで統合され、状態を更新できます。音声セッションとバックグラウンドタスクの開始時に毎回注入される（好み・事実・取り決めと未完了の ToDo のみ）ため、件数と token 予算の制約を受けます。search_memory でも検索できます。',
     l2: 'L2 要約層：バックグラウンドの各タスクの締めくくりに作られる詳しい記録と資料。音声モデルには注入されず、バックグラウンドのモデルと検索だけが参照できます。',
     fts: 'FTS：SQLite FTS5 の全文インデックス。キーワードで再現します（BM25 順）。数字はインデックス済み件数 / L2 の総件数です。',
     vector: 'ベクトル：embedding による意味インデックス。意味の近さで再現し（KNN）、FTS の結果と RRF で融合して並べます。embedding 未設定なら FTS のみです。',

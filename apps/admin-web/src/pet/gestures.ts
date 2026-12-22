@@ -193,6 +193,7 @@ export function usePetContextMenu(pointer: MutableRefObject<PetPointerBridge>, h
 export interface PetDragOptions {
   shell: PetShell;
   pointer: MutableRefObject<PetPointerBridge>;
+  canvasRef: RefObject<HTMLElement>;
   wrapRef: RefObject<HTMLDivElement>;
   targetRef: MutableRefObject<PetDragTarget | null>;
   /** 气泡区翻转（角色贴顶时气泡在下方）。 */

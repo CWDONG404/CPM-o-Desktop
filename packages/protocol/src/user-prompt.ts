@@ -15,6 +15,10 @@ import { z } from 'zod';
 
 export const USER_PROMPT_KINDS = ['authorize', 'question'] as const;
 
+/** 授权卡风险档：low / medium 可口头批准，high 只能点击。 */
+export const AUTHORIZE_RISKS = ['low', 'medium', 'high'] as const;
+export type AuthorizeRisk = (typeof AUTHORIZE_RISKS)[number];
+
 /**
  * 后台提问工具名（单一事实源）：user-prompt 注册该工具；brain 据此识别「在等用户回答」——
  * 进度 phase=awaiting_user、等待期间暂停任务总超时、该轮不计入轮数预算。
@@ -56,6 +60,11 @@ export const authorizePromptSchema = z.object({
   notice: z.string().min(1).max(400).optional(),
   /** 为什么问（档位说明）。 */
   reason: z.string().max(200),
+  /**
+   * 风险档（子智能体审批才有）：low / medium 可在语音里口头批准（只给单次允许）；high（删除、push、越出工作区、
+   * 改写配置、谨慎档下的联网、CLI 自己要求人工确认）只能在屏幕上点。缺省按 high。
+   */
+  risk: z.enum(AUTHORIZE_RISKS).optional(),
 });
 export const questionPromptSchema = z.object({
   kind: z.literal('question'),

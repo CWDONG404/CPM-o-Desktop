@@ -12,6 +12,9 @@
  * 结构约束（玻璃样式按直接子元素挂）：新会话按钮 `.cpm-glass-sidebar > .ant-btn.ant-btn-block`、搜索 `> .cpm-side-search`、导航 `> nav`。
  */
 import { useEffect, type ReactNode } from 'react';
+import { CodeOutlined, ExportOutlined, MenuFoldOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { Button, Tooltip, Typography } from 'antd';
+import { CODING_FRONT_IN_NEW_TAB, openCodingFront, useCodingFrontAvailable } from '../codingFront';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SIDEBAR_WIDTH, useUiLayout } from '../store/uiLayout';
 import { useDragResize } from '../hooks/useDragResize';
@@ -29,6 +32,7 @@ import { SidebarNav, SidebarStatus } from '../components/sidebar/SidebarNav';
 import { AccountSidebarRow } from '../ext/account';
 import { useRunningTasks } from '../components/sidebar/useSidebarLive';
 import { ModelBestLogo } from '../components/brand/ModelBestLogo';
+import { AiContentNotice, ComplianceFooter } from '../components/compliance/ComplianceNotice';
 
 // 拆分前从这里导出的几样（测试与外部引用照旧可用）
 export { SIDEBAR_BG } from '../components/sidebar/sidebarShared';
@@ -38,6 +42,7 @@ export { currentSidebarSession } from '../components/sidebar/sidebarGroups';
 /** 收起态宽度：左右 12px 留白让 36×36 的图标按钮正好居中。 */
 export const COLLAPSED_WIDTH = 60;
 
+/** 主 logo = CPM-o Desktop 小钢炮图标，收起态图标栏同一个。 */
 function SidebarLogo() {
   return (
     <span aria-hidden className="cpm-side-logo" style={{ width: 20, height: 20, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -50,6 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const m = useMessages();
+  const codingFront = useCodingFrontAvailable();
   const sidebarWidth = useUiLayout((state) => state.sidebarWidth);
   const collapsed = useUiLayout((state) => state.sidebarCollapsed);
   // 全屏放大演示：整窗只留画面 + 黑边，左侧会话列表与顶部让出区一起收起来（components/chat/VideoPresentOverlay）
@@ -123,6 +129,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {m.shell.sidebar.newSession}
             </Button>
+            {codingFront && (
+              <Tooltip title={m.shell.sidebar.openCodingHint} placement="right" mouseEnterDelay={0.4}>
+                <Button type="text" icon={<CodeOutlined />} block onClick={openCodingFront} style={{ justifyContent: 'flex-start', display: 'flex', alignItems: 'center', marginTop: 6, color: TEXT_SECONDARY }}>
+                  <span style={{ flex: 1, textAlign: 'left' }}>{m.shell.sidebar.openCoding}</span>
+                  {CODING_FRONT_IN_NEW_TAB && <ExportOutlined style={{ fontSize: 11 }} />}
+                </Button>
+              </Tooltip>
+            )}
             <div
               role="button"
               tabIndex={0}
@@ -151,6 +165,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </aside>
       <main className="cpm-shell-main" style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', background: BG_LAYOUT }}>
+        <AiContentNotice />
+        <div className="cpm-shell-content" style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>{children}</div>
+        <ComplianceFooter />
       </main>
       {/* 设置弹窗：全局一次，侧栏「设置」/ Cmd+, / /settings 深链都开它 */}
       <SettingsModal />

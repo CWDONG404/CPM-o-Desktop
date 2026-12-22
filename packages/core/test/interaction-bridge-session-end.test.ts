@@ -245,6 +245,7 @@ describe('结束会话 · 让后台做完（session.end keepBackground=true）',
     expect(cancelled).toHaveLength(0);
   });
 
+  it('紧接着开下一个会话：上一会话的任务收尾不会回填进新会话的 MiniCPM-o 5.5 连接，也不发给新会话的浏览器', async () => {
     const llm = new GatedLlm();
     const ctx = await createCtx(llm);
     const first = await openSession(ctx);
@@ -405,6 +406,8 @@ describe('结束会话 · 停止（session.end keepBackground=false / 直接断�
   });
 });
 
+describe('结束会话 · 连接中途结束（MiniCPM-o 5.5 握手还没完成就 stop）', () => {
+  it('连接中点结束 / 断网 / 刷新：握手完成后关掉本会话那条 MiniCPM-o 5.5 连接，不置 backendUp，不发任何下行帧', async () => {
     const gate = new GatedConnect();
     const ctx = await createCtx(new GatedLlm(), gate.connect);
     const messages: InteractionServerMessage[] = [];

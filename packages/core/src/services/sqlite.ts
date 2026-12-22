@@ -18,8 +18,14 @@ import { PROMPT_FRESHNESS_FIELDS, stalePromptReasons, type StalePromptReason } f
 import { DEFAULT_BRAIN_SYSTEM_PROMPT } from '../plugins/brain/prompts';
 import { DEFAULT_DELEGATION_CONTRACT, DEFAULT_TASK_PROMPT } from '../plugins/interaction-bridge/prompts';
 import { migrateV25Persist, SCHEMA_V25_PERSIST, v25PersistMissed } from './sqlite-v25-persist';
+import { migrateV30ForegroundEvents, v30ForegroundEventsMissed } from './sqlite-v30-foreground-events';
+import { migrateV31MemoryWindows, v31MemoryWindowsMissed } from './sqlite-v31-memory-windows';
+import { migrateV32ForegroundRetrieval, v32ForegroundRetrievalMissed } from './sqlite-v32-foreground-retrieval';
 import { migrateV33Voices, v33VoicesMissed } from './sqlite-v33-voices';
 import { migrateV34Photos, v34PhotosMissed } from './sqlite-v34-photos';
+import { migrateV35MemoryEvents, v35MemoryEventsMissed } from './sqlite-v35-memory-events';
+import { migrateV36UnifiedEvents, v36UnifiedEventsMissed } from './sqlite-v36-unified-events';
+import { migrateV29ForegroundMemory, v29ForegroundMemoryMissed } from './sqlite-v29-foreground-memory';
 
 declare module 'cordis' {
   interface Context {
@@ -879,8 +885,14 @@ const GUARDED_MIGRATIONS: readonly GuardedMigration[] = [
   { version: 26, up: migrateV26PromptDefaults },
   { version: 27, up: migrateV27PromptDefaults },
   { version: 28, up: migrateV28StalePrompts },
+  { version: 29, up: migrateV29ForegroundMemory, missed: v29ForegroundMemoryMissed },
+  { version: 30, up: migrateV30ForegroundEvents, missed: v30ForegroundEventsMissed },
+  { version: 31, up: migrateV31MemoryWindows, missed: v31MemoryWindowsMissed },
+  { version: 32, up: migrateV32ForegroundRetrieval, missed: v32ForegroundRetrievalMissed },
   { version: 33, up: migrateV33Voices, missed: v33VoicesMissed },
   { version: 34, up: migrateV34Photos, missed: v34PhotosMissed },
+  { version: 35, up: migrateV35MemoryEvents, missed: v35MemoryEventsMissed },
+  { version: 36, up: migrateV36UnifiedEvents, missed: v36UnifiedEventsMissed },
 ];
 
 export class SqliteService extends Service {

@@ -83,6 +83,35 @@ function buttonTag(card: string, action: string): string | undefined {
 const textOf = (html: string): string => html.replace(/<[^>]+>/g, '');
 
 describe('卡片', () => {
+  it('semantic-v5 只显示中文 / 英文语言入口，并隐藏跟随、导入和录音', () => {
+    const model = voiceSectionModel({ ...BASE, dialect: 'semantic-v5', refAudioLang: 'zh', setting: { value: '', locked: false, missing: false } }, zh.voices);
+    const html = renderToStaticMarkup(
+      <VoiceLibraryView
+        model={model}
+        words={zh.voices}
+        common={zh.common}
+        showAudioActions={false}
+        onImport={noop}
+        onRecord={noop}
+        onPreview={noop}
+        onSelect={noop}
+        onRename={noop}
+        onDelete={noop}
+      />,
+    );
+    expect(model.showFollow).toBe(false);
+    expect(model.presets).toHaveLength(2);
+    expect(model.presets.map((card) => card.name)).toEqual(['中文', '英文']);
+    expect(model.mine).toEqual([]);
+    expect(html).not.toContain('data-voice="follow"');
+    expect(html).not.toContain('data-action="import-voice"');
+    expect(html).not.toContain('data-action="record-voice"');
+    expect(html).not.toContain('data-group="mine"');
+    expect(textOf(html)).not.toContain('来源');
+    expect(textOf(html)).toContain('中文');
+    expect(textOf(html)).toContain('英文');
+  });
+
   it('分段与顺序：跟随模型设置 → 预置 7 张（服务端顺序）→ 我的音色；不再有单独的默认音色卡', () => {
     const html = render();
     const keys = [...html.matchAll(/data-voice="([^"]+)"/g)].map((match) => match[1]);
@@ -107,6 +136,7 @@ describe('卡片', () => {
     expect(def).toContain('cpm-voice-default-tag');
     expect(textOf(def)).toContain('女声 · 中文');
     // 项目自有、没有许可：只写来源
+    expect(textOf(def)).toContain('来源：MiniCPM-o 5.5 training reference audio');
     const bright = cardHtml(html, BRIGHT.id);
     expect(textOf(bright)).toContain('清亮女声');
     expect(bright).not.toContain('cpm-voice-default-tag');

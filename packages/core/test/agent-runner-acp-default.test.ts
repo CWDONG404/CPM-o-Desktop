@@ -25,7 +25,9 @@ import * as agentRunnerPlugin from '../src/plugins/agent-runner';
 import {
   ACP_ADAPTERS,
   ADAPTER_PROCESS_DIR,
+  ADAPTER_INSTALL_QUIET_MS,
   adapterCacheStatus,
+  clearIncompleteAdapterCache,
   adapterFailureText,
   adapterLoginText,
   explainAdapterFailure,
@@ -306,6 +308,24 @@ describe('适配器缓存：位置 / 目录 / 完整性 / 启动方式', () => {
     const lock = JSON.parse(fs.readFileSync(path.join(npxInstallDir(ACP_ADAPTERS.claude.spec, linked), 'node_modules', '.package-lock.json'), 'utf8')) as { packages: Record<string, unknown> };
     expect(Object.keys(lock.packages)[0]).toMatch(/^\.\.\//);
     expect(adapterCacheStatus('claude', { HOME: linked, npm_config_cache: linked }).cached).toBe(true);
+  });
+
+  it('装到一半的目录（下载被杀）：静默超过阈值才删（另一次运行可能正在下）；完整缓存 / 没目录不动', () => {
+    const cache = tmp();
+    const env = { HOME: cache, npm_config_cache: cache };
+    const { dir } = installFakeAdapter(cache, 'claude', { complete: false });
+    const status = adapterCacheStatus('claude', env);
+    expect(status.problem).toBeDefined();
+    expect(clearIncompleteAdapterCache(status, Date.now())).toBe(false); // 刚写过：可能正在下载
+    expect(fs.existsSync(dir)).toBe(true);
+    expect(clearIncompleteAdapterCache(status, Date.now() + ADAPTER_INSTALL_QUIET_MS + 1_000)).toBe(true);
+    expect(fs.existsSync(dir)).toBe(false);
+    expect(clearIncompleteAdapterCache(adapterCacheStatus('claude', env), Date.now() + ADAPTER_INSTALL_QUIET_MS + 1_000)).toBe(false);
+    const full = tmp();
+    installFakeAdapter(full, 'codex');
+    const ok = adapterCacheStatus('codex', { HOME: full, npm_config_cache: full });
+    expect(clearIncompleteAdapterCache(ok, Date.now() + ADAPTER_INSTALL_QUIET_MS + 1_000)).toBe(false);
+    expect(fs.existsSync(ok.dir)).toBe(true);
   });
 
   it('启动方式：已缓存 → 宿主 node 直接起入口（不透传 npm 变量）；未缓存 / 宿主 node 太旧 → npx -y 钉版本（透传 npm 源与缓存位置）', () => {

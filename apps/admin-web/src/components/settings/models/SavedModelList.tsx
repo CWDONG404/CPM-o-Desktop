@@ -22,6 +22,7 @@
  * - 前台卡（ModelListPane 传进来）：底栏的「⚡ 一键添加（预设）」（presetAction，VoicePresetEntry）与「拉取原生配方」（headerExtra；底栏没工具就不出）、
  *   标题下方「应用推荐配方」提示（notice）；
  * - 标题行「高级设置（N）›」（「添加模型」之前）：整面二级弹窗（tier=all），扣掉条目自己管的键（savedModels.ROLE_ENTRY_MANAGED_FIELDS）与归能力页的工具开关；
+ *   前台再按当前运行协议扣掉不生效的那组（savedModels.advancedExcludeOf），N 跟着变；unsupported 态不出（虚拟行的 [编辑] 已经打开整面）。
  * 卡片模型由纯函数 savedListModelOf 算出（entries 已按 orderEntries 排好），视图 SavedModelListView 纯 props（单测静态渲染）；
  * 取数与写入在 ModelListPane。
  */
@@ -67,6 +68,7 @@ import {
   savedListState,
   voiceProviderOfEntry,
   voiceRuntimeOf,
+  entryWireDialect,
   type ModelRole,
   type SavedEntry,
   type SavedListState,
@@ -91,7 +93,9 @@ export interface SavedListModel {
   runtimeConfigured: boolean;
   /** locked 时：由哪个文件提供。 */
   fileHint?: string;
+  /** 「高级设置（N）」要扣掉的键（缺省 ROLE_ENTRY_MANAGED_FIELDS[role]；前台按运行协议再扣一组，见 advancedExcludeOf）。 */
   advancedExclude?: readonly string[];
+  /** 前台运行协议（o5-adapter.dialect；gpt-live 时标题行不出「拉取原生配方」）；后台没有。 */
   dialect?: string;
 }
 
@@ -129,6 +133,7 @@ export function savedListModelOf(input: SavedListModelInput, m: Messages): Saved
   if (configured) {
     if (role === 'voice') {
       const runtime = voiceRuntimeOf(descriptor);
+      // 虚拟行的服务商按运行协议：gpt-live → GPT-Live，其余都是 MiniCPM-o 5.5 协议（omni）
       runtimeSummary = `${m.settings.modelsPanel.voice.providers[voiceProviderOfDialect(runtime.dialect)]} · ${runtime.backendWsUrl}${runtime.dialect !== '' ? ` · ${runtime.dialect}` : ''}`;
     } else {
       const runtime = brainRuntimeOf(descriptor);
@@ -153,6 +158,7 @@ export function savedListModelOf(input: SavedListModelInput, m: Messages): Saved
 }
 
 /**
+ * 条目一行里的摘要：前台 MiniCPM-o 5.5「服务商 · wss://…」（如 `MiniCPM-o（Omni / MiniCPM-o 5.5） · wss://…`，端口会漂，给全地址）；
  * GPT-Live「OpenAI GPT-Live · gw.example.com」（路径恒为 /v1/live/sessions，只给 host）；后台「deepseek-chat · api.deepseek.com」。
  */
 export function entrySummary(entry: SavedEntry, m: Messages): string {
@@ -165,6 +171,8 @@ export function entrySummary(entry: SavedEntry, m: Messages): string {
 }
 
 /**
+ * 右侧解释面板的小条目（服务商 / 端点 / 模型 / 音色 / 协议 / 配方 / TLS / standalone / 凭据 / 备注 / 创建 / 更新 [+ 状态]）：
+ * 模型 / 音色只对 GPT-Live 列出；协议只对能选协议的服务商（MiniCPM-o 5.5）列出；配方只对支持配方的服务商列出；
  * TLS 只在条目存了时列出（两种服务商都有）；standalone 只在 v4 条目存了时列出。
  */
 export function entryHelpMeta(entry: SavedEntry, m: Messages, state?: ModelCardState): Array<{ label: string; value: string }> {
@@ -203,6 +211,7 @@ export function entryHelpMeta(entry: SavedEntry, m: Messages, state?: ModelCardS
 }
 
 /**
+ * 行第二行的地址摘要（服务商已在第一行的短名里，这里不重复）：MiniCPM-o 5.5「wss://… · semantic-v4」（端口会漂，给全地址；存了协议才带）；
  * GPT-Live「host · gpt-live-1 · cedar」（路径恒为 /v1/live/sessions）；MOSS「host」；后台「deepseek-chat · api.deepseek.com」。
  */
 export function entryWhere(entry: SavedEntry): string {
@@ -210,6 +219,7 @@ export function entryWhere(entry: SavedEntry): string {
     const providerId = voiceProviderOfEntry(entry);
     if (providerId === 'gpt-live') return [endpointHost(entry.backendWsUrl), entryLiveModel(entry), entryLiveVoice(entry)].join(' · ');
     if (providerId === 'moss-live') return endpointHost(entry.backendWsUrl);
+    return `${entry.backendWsUrl} · ${entryWireDialect(entry)}`;
   }
   return `${entry.model} · ${endpointHost(entry.endpoint)}`;
 }
@@ -242,6 +252,7 @@ export interface SavedModelListViewProps {
   presetAction?: ReactNode;
   /** 空列表引导里「添加模型」后面追加的入口（目前没人传：一键预设 12-01 起只放底栏）。 */
   emptyExtra?: ReactNode;
+  /** 标题下方、条目之前的一条提示（前台：协议变了又没存全配方时的「应用推荐配方」）。 */
   notice?: ReactNode;
   /** 正在「使用」中的条目 id（「使用」按钮转圈）。 */
   busyId?: string;

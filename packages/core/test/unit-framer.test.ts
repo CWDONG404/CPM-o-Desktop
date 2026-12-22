@@ -123,5 +123,6 @@ describe('UnitFramer', () => {
   it('rejects input after stop', () => {
     const framer = new UnitFramer();
     framer.stop();
+    expect(() => framer.push({ pcm16: HALF_UNIT })).toThrow('MiniCPM-o 5.5 input is closing');
   });
 });

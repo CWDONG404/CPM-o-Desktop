@@ -266,6 +266,10 @@ export interface RetiredConfigValue {
 }
 
 export const RETIRED_CONFIG_KEYS: readonly RetiredConfigKey[] = [
+  { namespace: 'foreground-memory', key: 'endpoint', reason: '前台压缩复用 brain.endpoint' },
+  { namespace: 'foreground-memory', key: 'model', reason: '前台压缩复用 brain.model' },
+  { namespace: 'foreground-memory', key: 'apiKey', secret: true, reason: '前台压缩复用 brain.apiKey / BRAIN_API_KEY' },
+  { namespace: 'foreground-memory', key: 'minChars', reason: '改为固定压缩周期，不按字符量提前触发' },
   { namespace: 'interaction', key: 'mode', reason: '「链路模式」已移除，会话一律走真实链路' },
   {
     namespace: 'brain-tools',

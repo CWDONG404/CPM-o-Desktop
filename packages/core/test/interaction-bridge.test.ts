@@ -32,6 +32,8 @@ import * as perceptionPlugin from '../src/plugins/perception';
 import * as recordingPlugin from '../src/plugins/recording';
 import * as asrPlugin from '../src/plugins/asr';
 import * as photoAlbumPlugin from '../src/plugins/photo-album';
+import * as sessionTranscriptPlugin from '../src/plugins/session-transcript';
+import * as foregroundMemoryPlugin from '../src/plugins/foreground-memory';
 import { fakeEngine, fakeStreamingEngine, installFakeModel } from './fixtures/asr-harness';
 import { pcm16ToFloat32Base64 } from '../src/plugins/o5-adapter/pcm';
 import { VIDEO_SLOT_PLACEHOLDER_JPEG } from '../src/plugins/o5-adapter/unit-framer';
@@ -108,6 +110,8 @@ async function createHarness(
     photoRoot?: string;
     /** o5-adapter.photoEnabled（take_photo 开关，缺省用配置默认值 = 关）。 */
     photoEnabled?: boolean;
+    /** 提供时装配 session-transcript + foreground-memory（照片进入记忆测试用；不启动压缩时钟）。 */
+    foregroundMemory?: foregroundMemoryPlugin.ForegroundMemoryOptions;
   } = {},
 ): Promise<TestHarness> {
   const ctx = new Context();
@@ -149,6 +153,10 @@ async function createHarness(
   if (options.asr !== undefined) ctx.plugin(asrPlugin, options.asr);
   if (options.recording !== undefined) ctx.plugin(recordingPlugin, options.recording);
   if (options.photoRoot !== undefined) ctx.plugin(photoAlbumPlugin, { root: options.photoRoot });
+  if (options.foregroundMemory !== undefined) {
+    ctx.plugin(sessionTranscriptPlugin);
+    ctx.plugin(foregroundMemoryPlugin, { autoStart: false, ...options.foregroundMemory });
+  }
   ctx.plugin(bridgePlugin, {
     connect: options.connectFails
       ? async () => {
@@ -377,6 +385,8 @@ describe('interaction-bridge', () => {
     await tick();
 
     // 前台只拿截断文本（semantic-v3 不支持 standalone：不上 wire，但截断口径不变）；完整原文只随 Fork 给后台
+    expect(forkTexts[0]).toEqual(expect.objectContaining({ fullText }));
+    expect(forkTexts[0]).not.toHaveProperty('text');
     expect(outbound.some((event) => event.type === 'input.standalone')).toBe(false);
     expect(chats).toHaveLength(0);
 
@@ -453,6 +463,7 @@ describe('interaction-bridge', () => {
     expect(toolRow.args_raw).toContain('CloudX');
   });
 
+  it('关闭完整文字共享后，后台只能取得与 MiniCPM-o 5.5 相同的截断文本', async () => {
     const chats: Parameters<LlmClient['chat']>[0][] = [];
     const llm: LlmClient = {
       chat: async (messages) => {
@@ -1428,6 +1439,7 @@ describe('回填落在垫场口播中途（9-03 真机现场形状）', () => {
         spoken: `auto:${String(args.query)}:${String(args.maxResults)}`,
       args_raw: '{"query":"Python docs","maxResults":3}',
 describe('前台卡片事件工具', () => {
+  it('card_event 默认关闭，显式开启后 MiniCPM-o 5.5 可主动调用并收到工具回填', async () => {
     const { ctx, outbound } = await createHarness({ cardEventEnabled: true });
     ctx.brain.setCardInteractHandler(({ actionId }) =>
       actionId === 'pick_a'
@@ -1449,6 +1461,7 @@ describe('前台卡片事件工具', () => {
 });
 
 describe('前台位置与时间工具', () => {
+  it('get_current_time 使用会话时区并把结构化结果回填给 MiniCPM-o 5.5', async () => {
     const { ctx, outbound } = await createHarness({
       timeEnabled: true,
       timezone: 'Asia/Shanghai',
@@ -1645,6 +1658,53 @@ describe('前台拍照工具（take_photo → 持有窗口抓高清一帧 → �
     const result = toolResult(outbound, 'tc_photo')!;
     expect(JSON.parse(result.result)).toMatchObject({ status: 'taken', width: 1920, height: 1080 });
     expect(result.result).not.toContain(TINY_JPEG.toString('base64'));
+  });
+
+  it('照片进入记忆：任务模型看图描述 → vision 转写行（meta.photoId）；描述失败落「内容未识别」，开关关闭不发模型', async () => {
+    const seen: Buffer[] = [];
+    let fail = false;
+    const describer = { describe: async (jpeg: Buffer) => {
+      seen.push(jpeg);
+      if (fail) throw new Error('caption_http_400');
+      return '一张写着 G7512 的火车票';
+    } };
+    const { ctx, messages, outbound, duplex } = await createHarness({ photoRoot: photoRoot(), photoEnabled: true, foregroundMemory: { describer } });
+    const shoot = async (id: string): Promise<string> => {
+      const before = messages.filter((message) => message.type === 'client.photo.request').length;
+      ctx.o5.handleServerEvent({ type: 'response.tool_call.done', tool_call_id: id, name: 'take_photo', args_raw: '{}' });
+      await waitFor(() => messages.filter((message) => message.type === 'client.photo.request').length > before);
+      const request = messages.filter((message) => message.type === 'client.photo.request').at(-1) as Extract<
+        InteractionServerMessage,
+        { type: 'client.photo.request' }
+      >;
+      duplex.handleClientMessage({
+        type: 'client.photo.result', requestId: request.requestId, status: 'taken',
+        jpeg: TINY_JPEG.toString('base64'), mimeType: 'image/jpeg', width: 640, height: 480,
+      });
+      await waitFor(() => toolResult(outbound, id) !== undefined);
+      const taken = messages.filter((message) => message.type === 'photo.taken').at(-1) as Extract<InteractionServerMessage, { type: 'photo.taken' }>;
+      return taken.photo.id;
+    };
+    const vision = (sessionId: string) => ctx.sessionTranscript.list(sessionId).filter((row) => row.source === 'vision');
+
+    const first = await shoot('tc_photo_mem_1');
+    const sessionId = ctx.photoAlbum.list({}).find((photo) => photo.id === first)!.sessionId!;
+    await waitFor(() => vision(sessionId).length === 1);
+    expect(seen[0]!.equals(TINY_JPEG)).toBe(true);
+    expect(vision(sessionId)[0]).toMatchObject({ role: 'system', text: '【照片】一张写着 G7512 的火车票', meta: { photoId: first } });
+    // 回填给前台模型的仍只有状态与尺寸
+    expect(toolResult(outbound, 'tc_photo_mem_1')!.result).not.toContain('G7512');
+
+    fail = true;
+    const second = await shoot('tc_photo_mem_2');
+    await waitFor(() => vision(sessionId).length === 2);
+    expect(vision(sessionId)[1]).toMatchObject({ text: '【照片】用户拍了一张照片（内容未识别）', meta: { photoId: second, captionError: 'caption_http_400' } });
+
+    ctx.configCenter.set('foreground-memory', 'photoCaptionEnabled', false);
+    await shoot('tc_photo_mem_3');
+    await tick();
+    expect(seen).toHaveLength(2);
+    expect(vision(sessionId)).toHaveLength(2);
   });
 
   it('摄像头没开：回填 camera_off + 请用户先开摄像头，不存照片', async () => {

@@ -46,7 +46,11 @@ describe('VOICE_PROVIDERS 纯数据', () => {
     expect(DEFAULT_VOICE_PROVIDER_ID).toBe('omni');
     for (const preset of VOICE_PROVIDERS) for (const dialect of preset.dialects) expect(VOICE_DIALECTS).toContain(dialect);
   });
+  it('omni：不预填地址，只保留 semantic-v5，支持配方、不强制 Token、没有模型名 / 音色', () => {
     const omni = voiceProviderById('omni');
+    expect(omni).toEqual({ id: 'omni', endpoint: '', dialects: ['semantic-v5'], supportsRecipe: true, needsToken: false, models: [], voices: [] });
+    expect(defaultDialectOf(omni)).toBe('semantic-v5');
+    expect(dialectSelectable(omni)).toBe(false);
   });
   it('gpt-live：官方 wss 地址（/v1/live/sessions）、固定协议 gpt-live（不可选）、不支持配方、要 Token、模型名 / 音色预设；不内置任何自建网关', () => {
     const live = voiceProviderById('gpt-live');
@@ -60,6 +64,7 @@ describe('VOICE_PROVIDERS 纯数据', () => {
     expect(live.voices).toEqual(['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse']);
     expect(live.voices).toBe(GPT_LIVE_VOICES);
     expect(new Set(live.voices).size).toBe(live.voices.length);
+    // MiniCPM-o 5.5 / GPT-Live 不内置任何自建网关；MOSS Live 的官方地址本身就是一个自建网关，单独断言。
     for (const preset of VOICE_PROVIDERS) {
       if (preset.id === 'moss-live') continue;
       expect(preset.endpoint).not.toMatch(/modelbest|\.ea\.|10\.\d+\.\d+\.\d+/);
@@ -93,8 +98,10 @@ describe('VOICE_PROVIDERS 纯数据', () => {
   });
 });
 
+describe('semantic-v4（MiniCPM-o 5.5 Realtime API v4）', () => {
   const text = { placeholder: (builtin: string) => `占位:${builtin}`, help: (builtin: string) => `说明:${builtin}` };
 
+  it('isSemanticV4Dialect：只认 semantic-v4（容忍首尾空白）；v4 仍算 MiniCPM-o 5.5（不是 GPT-Live）', () => {
     expect(SEMANTIC_V4_DIALECT).toBe('semantic-v4');
     expect(VOICE_DIALECTS).toContain(SEMANTIC_V4_DIALECT);
     expect(isSemanticV4Dialect('semantic-v4')).toBe(true);
@@ -109,6 +116,7 @@ describe('VOICE_PROVIDERS 纯数据', () => {
     expect(BUILTIN_REF_AUDIO).toBe('builtin:ref_minicpm_signature_fix.wav');
     for (const key of O5_AUDIO_PATH_FIELDS) {
       expect(readsLocalAudioFile(key, 'semantic-v4'), key).toBe(true);
+      for (const dialect of ['semantic-v3', 'semantic-v5', 'realtime-plain', 'gpt-live', '']) expect(readsLocalAudioFile(key, dialect), `${key}@${dialect}`).toBe(false);
     }
     expect(readsLocalAudioFile('checkpointProfileId', 'semantic-v4')).toBe(false);
     expect(readsLocalAudioFile('backendWsUrl', 'semantic-v4')).toBe(false);
@@ -117,6 +125,7 @@ describe('VOICE_PROVIDERS 纯数据', () => {
     expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', 'semantic-v4', text)).toEqual({ placeholder: `占位:${BUILTIN_REF_AUDIO}`, help: `说明:${BUILTIN_REF_AUDIO}` });
     expect(localAudioHintOf('o5-adapter', 'systemRefAudioPath', ' semantic-v4', text)?.placeholder).toBe(`占位:${BUILTIN_REF_AUDIO}`);
     expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', 'semantic-v3', text)).toBeUndefined();
+    expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', 'semantic-v5', text)).toBeUndefined();
     expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', '', text)).toBeUndefined();
     expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', undefined, text)).toBeUndefined();
     expect(localAudioHintOf('o5-adapter', 'voice', 'semantic-v4', text)).toBeUndefined();

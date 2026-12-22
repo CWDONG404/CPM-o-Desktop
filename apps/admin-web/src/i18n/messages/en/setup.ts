@@ -7,6 +7,7 @@ const verb = (count: number, singular: string, plural: string): string => (count
 
 export const setup: Shape<typeof zh> = {
   essentials: {
+    o5Adapter: { title: 'Voice model (MiniCPM-o 5.5)', why: 'The conversational model behind voice sessions; without it you cannot start talking' },
     brain: { title: 'Task model', why: 'Reasons over tasks handed to the background, calls tools and reports back' },
     asr: { title: 'Speech-to-text (ASR)', why: 'Turns what you say into text so session logs can be searched and reviewed' },
     embedding: { title: 'Embedding (memory retrieval)', why: 'Recalls long-term memory by meaning; the on-device model needs one click to download, without it only keyword full-text matching remains' },

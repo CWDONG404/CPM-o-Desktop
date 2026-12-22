@@ -41,6 +41,7 @@ import { seedStore } from './helpers/ssrStore';
 const CJK = /[぀-ヿ一-鿿]/;
 const zh = getMessages('zh-CN');
 /** 前台 omni 服务商的中文显示名。 */
+const OMNI = 'MiniCPM-o（Omni / MiniCPM-o 5.5）';
 
 function field(key: string, value: unknown, extra: Partial<ConfigFieldDescriptor> & { label?: string; tier?: ConfigFieldDescriptor['uiHint']['tier'] } = {}): ConfigFieldDescriptor {
   const { label, tier, ...rest } = extra;

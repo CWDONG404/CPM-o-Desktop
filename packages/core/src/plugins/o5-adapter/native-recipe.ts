@@ -331,6 +331,7 @@ export async function fetchNativeRecipe(options: FetchNativeRecipeOptions): Prom
       tlsInsecureSkipVerify: options.tlsInsecureSkipVerify === true,
       timeoutMs: options.timeoutMs ?? DEFAULTS_FETCH_TIMEOUT_MS,
     });
+  // v4 部署：读 <端点>/v1/info（配了 Token 就带 Bearer——MiniCPM-o 5.5 网关的渠道池按渠道回答 /v1/info，不带 Key = 通用渠道、
   // 探渠道池一律 404；自签证书同样尊重 tlsInsecureSkipVerify）
   const v4 = detectV4Endpoint(options.backendWsUrl, options.dialect);
   let v4Note = '';
@@ -381,6 +382,7 @@ export async function fetchNativeRecipe(options: FetchNativeRecipeOptions): Prom
     detail =
       `该部署无 defaults 自报面（agent_tools_v2：${agentToolsFailure ?? '未知原因'}；fc_board：${fcBoardFailure ?? '未知原因'}）` +
       '——常见于 MiniCPM-o5-runtime 直起的网关或旧版部署；配方（壳文本 / ref 与 TTS 音频路径 / checkpointProfileId / unitPolicy）需手填：' +
+      '与完整配置模板同一 checkpoint 时直接沿用模板里的 MiniCPM-o 5.5 配方，否则向模型侧索要';
   }
   const unreachable = recipe === undefined && fcBoard === undefined && (agentTools.network === true || fcBoardProbe.network === true);
   return {

@@ -10,6 +10,8 @@
  *     followMouse / reduceMotion / startWithMainHidden / allWorkspaces / wakeToTalk = 开关；
  *   - wakeToTalk = 喊名字开始对话（默认 false）：桌宠可见、此刻没有语音会话时，桌宠页开一路裸采集麦克风经 /ws/perception 只喂唤醒词引擎，
  *     听到唤醒词（复用 perception.keywords，不另设词表）就开始一次会话（契约 §11）；
+ *   - mode = 桌宠模式（默认 duplex）：duplex = 语音对话（原有行为）；cua = 只做电脑操作——点一下说一句桌面指令，
+ *     cua 插件规划并由本机辅助进程执行，不出声，只用短气泡显示每步进度（路线 asr / o5 由 cua.route 定，见 protocol/cua.ts）；
  * - 消费方：
  *   - 桌面入口（admin-server desktop.ts 的 PetAnnouncer）按结构读 shellState() 的四个值，经 stdout
  *     `[cpm-harness:pet] {"enabled":…,"pinMode":…,"startWithMainHidden":…,"allWorkspaces":…}` 通知壳：建 / 关 / 隐藏桌宠窗口、
@@ -50,6 +52,16 @@ export const DEFAULT_PET_PIN_MODE: PetPinMode = 'always_on_top';
 export const PET_MOUSE_SCHEMES = ['left_start_right_menu', 'left_start_right_stop', 'left_toggle_right_menu'] as const;
 export type PetMouseScheme = (typeof PET_MOUSE_SCHEMES)[number];
 export const DEFAULT_PET_MOUSE_SCHEME: PetMouseScheme = 'left_start_right_menu';
+
+/**
+ * 桌宠模式：
+ * - duplex：语音对话（默认，原有行为：开交互会话，有口播）；
+ * - cua：只做电脑操作——说一句桌面指令，后台模型规划、本机辅助进程执行，没有声音输出，只出短气泡（每步开始 / 完成 / 失败）。
+ * 只由桌宠页读（壳不认这个键）；切换时进行中的对话 / 指令先结束。
+ */
+export const PET_MODES = ['duplex', 'cua'] as const;
+export type PetMode = (typeof PET_MODES)[number];
+export const DEFAULT_PET_MODE: PetMode = 'duplex';
 
 /**
  * 角色缺省留空 = 未配置：实际角色由角色包清单（public/pet/role-packages/index.json）里
@@ -95,6 +107,10 @@ export function isPetMouseScheme(value: unknown): value is PetMouseScheme {
   return typeof value === 'string' && (PET_MOUSE_SCHEMES as readonly string[]).includes(value);
 }
 
+export function isPetMode(value: unknown): value is PetMode {
+  return typeof value === 'string' && (PET_MODES as readonly string[]).includes(value);
+}
+
 /** 壳要的四个值（契约 §3：pet 行的内容，键序 enabled, pinMode, startWithMainHidden, allWorkspaces）。 */
 export interface PetShellState {
   enabled: boolean;
@@ -129,6 +145,7 @@ export const petConfigSpec = defineConfigSpec({
     startWithMainHidden: z.boolean(),
     allWorkspaces: z.boolean(),
     wakeToTalk: z.boolean(),
+    mode: z.enum(PET_MODES),
   }),
   defaults: {
     // 默认开启（契约 §2）。10-08 曾临时改 false 等真机验证，10-12 恢复；老库里那段时间落下的 false 种子行
@@ -148,6 +165,7 @@ export const petConfigSpec = defineConfigSpec({
     allWorkspaces: true,
     // 默认关：开着时桌宠待机也一直占着麦克风（系统麦克风指示灯常亮），由用户自己决定要不要
     wakeToTalk: false,
+    mode: DEFAULT_PET_MODE,
   },
   // role 留空 = 未配置（照模板落盘的空串不遮住设置页里选的角色），同 o5-adapter.backendWsUrl 口径
   blankMeansUnset: ['role'],
@@ -240,8 +258,14 @@ export const petConfigSpec = defineConfigSpec({
         '开着时桌宠会一直占用麦克风等你叫它，系统的麦克风指示灯常亮；声音只在本机识别唤醒词，不录音、不发给语音模型。',
       tier: 'common',
     },
+    mode: {
+      label: '桌宠模式',
+      help:
+        'duplex＝语音对话（默认）：点桌宠开始和它语音对话；' +
         'cua＝指令操作：点一下说一句（或键入一句）电脑操作指令（如打开某个应用、在页面上点选），由「指令操作」（cua）规划并在本机执行，' +
         '屏幕上显示光标、圈选与标注，不出声，只用短气泡显示每一类动作的进度与结果，再点一下停止聆听。也可在桌宠右键菜单「模式」里切换，进行中的对话会先结束。',
+      tier: 'common',
+    },
   },
 });
 
@@ -364,6 +388,11 @@ export class PetSettings extends ConfigurablePlugin<typeof petConfigSpec.schema>
   /** 喊名字开始对话（默认 false；只由桌宠页读，壳不认这个键，契约 §11）。 */
   get wakeToTalk(): boolean {
     return this.config.wakeToTalk;
+  }
+
+  /** 桌宠模式（默认 duplex；只由桌宠页读，壳不认这个键）。 */
+  get mode(): PetMode {
+    return this.config.mode;
   }
 
   /**

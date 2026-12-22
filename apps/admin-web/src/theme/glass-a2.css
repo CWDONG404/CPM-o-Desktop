@@ -1470,6 +1470,7 @@ html[data-cpm-theme='glass'][data-cpm-refraction='on'] .cpm-mic-capsule[data-cpm
 html[data-cpm-theme='glass'] .cpm-onboarding-root {
   background: transparent !important;
 }
+html[data-cpm-theme='glass'] .cpm-shell:has(> .cpm-shell-main > .cpm-shell-content > .cpm-onboarding-root) > .cpm-glass-sidebar {
   visibility: hidden;
 }
 /* 步骤栏 = 侧栏同一套口径：去框（不画底色 / 竖线），内容直接落在窗口背景上；次要字加深一档（压在环境光最浓的左上角） */

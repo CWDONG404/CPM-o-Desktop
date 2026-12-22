@@ -1,6 +1,7 @@
 /**
  * pet 配置面（桌宠，唯一契约 docs/desktop-pet.md §2）：
  * - 默认值逐项照契约表（显示桌宠 / 角色留空＝按清单默认 / 100 / 100 / 始终置顶 / 左键开始右键菜单 / 70 / 跟随鼠标 / 500 / 8 / 不减动效 / 不隐藏主面板 /
+ *   跟随所有桌面 / 不开喊名字开始对话 / 语音对话模式），字段顺序 = 契约表顺序，common / advanced 分档照契约，种子落库；词表与 @cpmo/core 入口导出同一份；
  * - shellState()：壳要的四个值（键序 enabled, pinMode, startWithMainHidden, allWorkspaces），原样给出（enabled=false 不折算其余三项）；
  * - 设置页 / API 写入：枚举非法、数值越界 / 非整数、role 超长整体拒写且原值不动（不夹紧）；
  *   role 空串 = 清空（回到清单默认角色，合法）；未知角色 id 照收（运行时由桌宠页回落）；
@@ -20,6 +21,7 @@ import * as configCenterPlugin from '../src/plugins/config-center';
 import * as petPlugin from '../src/plugins/pet';
 import {
   DEFAULT_PET_ROLE,
+  PET_MODES,
   PET_MOUSE_SCHEMES,
   PET_NAMESPACE,
   PET_PIN_MODES,
@@ -28,6 +30,7 @@ import {
   PET_UI_SCALE_MAX,
   PET_UI_SCALE_MIN,
   PetSettings,
+  isPetMode,
   isPetMouseScheme,
   isPetPinMode,
   petConfigSpec,
@@ -99,6 +102,7 @@ function snapshot(pet: PetSettings): Record<string, unknown> {
     startWithMainHidden: pet.startWithMainHidden,
     allWorkspaces: pet.allWorkspaces,
     wakeToTalk: pet.wakeToTalk,
+    mode: pet.mode,
   };
 }
 
@@ -120,7 +124,10 @@ const CONTRACT_DEFAULTS = {
   allWorkspaces: true,
   // 喊名字开始对话（契约 §11）：默认关——开着时桌宠待机也一直占着麦克风
   wakeToTalk: false,
+  // 桌宠模式（契约 §12）：默认语音对话；cua = 只操作电脑
+  mode: 'duplex',
 };
+const COMMON_KEYS = ['enabled', 'role', 'scale', 'pinMode', 'startWithMainHidden', 'allWorkspaces', 'wakeToTalk', 'mode'];
 
 const warnLines = (spy: { mock: { calls: unknown[][] } }): string[] => spy.mock.calls.map((call) => String(call[0]));
 
@@ -129,6 +136,7 @@ describe('pet 导出口径', () => {
     expect(PET_NAMESPACE).toBe('pet');
     expect(PET_PIN_MODES).toEqual(['always_on_top', 'desktop', 'hidden']);
     expect(PET_MOUSE_SCHEMES).toEqual(['left_start_right_menu', 'left_start_right_stop', 'left_toggle_right_menu']);
+    expect(PET_MODES).toEqual(['duplex', 'cua']);
     expect(DEFAULT_PET_ROLE).toBe('');
     // 留空 = 未配置：照模板落盘的空串不该遮住设置页里选的角色
     expect(petConfigSpec.blankMeansUnset).toEqual(['role']);
@@ -143,10 +151,14 @@ describe('pet 导出口径', () => {
     expect([coreIndex.PET_SCALE_MIN, coreIndex.PET_SCALE_MAX, coreIndex.PET_UI_SCALE_MIN, coreIndex.PET_UI_SCALE_MAX]).toEqual([50, 300, 70, 160]);
   });
 
+  it('isPetPinMode / isPetMouseScheme / isPetMode：只认词表里的值（大小写敏感），非字符串一律 false', () => {
     for (const mode of PET_PIN_MODES) expect(isPetPinMode(mode)).toBe(true);
     for (const scheme of PET_MOUSE_SCHEMES) expect(isPetMouseScheme(scheme)).toBe(true);
+    for (const mode of PET_MODES) expect(isPetMode(mode)).toBe(true);
+    for (const bad of ['floating', 'ALWAYS_ON_TOP', 'CUA', '', undefined, null, 1, {}]) {
       expect(isPetPinMode(bad)).toBe(false);
       expect(isPetMouseScheme(bad)).toBe(false);
+      expect(isPetMode(bad)).toBe(false);
     }
   });
 });
@@ -190,8 +202,10 @@ describe('pet 配置面', () => {
       startWithMainHidden: 'boolean',
       allWorkspaces: 'boolean',
       wakeToTalk: 'boolean',
+      mode: 'enum',
     });
     expect(fields.find((field) => field.key === 'pinMode')?.enumOptions).toEqual([...PET_PIN_MODES]);
+    expect(fields.find((field) => field.key === 'mode')?.enumOptions).toEqual([...PET_MODES]);
     expect(fields.find((field) => field.key === 'mouseScheme')?.enumOptions).toEqual([...PET_MOUSE_SCHEMES]);
   });
 
@@ -223,6 +237,7 @@ describe('pet 配置面', () => {
       bubbleSeconds: 60,
       reduceMotion: true,
       wakeToTalk: true,
+      mode: 'cua',
     });
     expect(snapshot(ctx.pet)).toEqual({
       enabled: true,
@@ -239,8 +254,11 @@ describe('pet 配置面', () => {
       startWithMainHidden: true,
       allWorkspaces: false,
       wakeToTalk: true,
+      mode: 'cua',
     });
+    // 喊名字开始对话 / 桌宠模式只由桌宠页读：壳的四个值不带它们
     expect(Object.keys(ctx.pet.shellState())).not.toContain('wakeToTalk');
+    expect(Object.keys(ctx.pet.shellState())).not.toContain('mode');
   });
 
   it('非法值整体拒写、原值不动（不夹紧）；边界值与未知角色 id 照收', async () => {
@@ -250,6 +268,7 @@ describe('pet 配置面', () => {
       { pinMode: 'floating' },
       { pinMode: 'ALWAYS_ON_TOP' },
       { mouseScheme: 'right_start_left_menu' },
+      { mode: 'computer' },
       { scale: 49 },
       { scale: 301 },
       { scale: 140.5 },

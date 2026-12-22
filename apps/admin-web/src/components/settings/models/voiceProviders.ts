@@ -2,8 +2,11 @@
  * 前台语音模型的服务商预设（纯数据 + 纯函数，无 React；savedModels / ModelEntryEditor / SavedModelList / 开始页与单测共用）。
  *
  * 用户反馈 10-10：「现在这个前台模型，你改成后台模型的设置，不用『类型』，改为服务商」——与 brainProviders.ts 同构：
+ * 编辑器里一个「服务商」下拉，选中后按 applyVoiceProviderPreset 预填 WS 地址 / 协议 / 模型名 / 音色（手改过的不覆盖）。
  *
+ * - omni：MiniCPM-o（Omni / MiniCPM-o 5.5），经 FC duplex 网关接入；WS 地址不预填，协议固定为 semantic-v5，支持配方快照；
  * - gpt-live：OpenAI GPT-Live（模型 gpt-live-1，`wss://<host>/v1/live/sessions` + Bearer token）。10-12 起 core 以 o5-adapter 的
+ *   第三个 wire 协议 `gpt-live` 实现（GPT-Live 规范）：协议固定（编辑器不出协议行），「使用」写 dialect=gpt-live +
  *   liveModel / liveVoice；不支持配方 / 视频，会话按分钟计费。
  * 「开源中性默认」口径同 brainProviders：只内置官方地址，不内置任何自建网关；兼容网关同为 /v1/live/sessions 路径，由用户自填
  * （帮助文案里给自建网关示例）。显示名在文案包 settings.modelsPanel.voice.providers.<id>（六语），这里不放文字。
@@ -17,11 +20,15 @@ export interface VoiceProviderPreset {
   /** 预填的 WS 地址（omni 为空：用户填部署暴露的地址）。 */
   endpoint: string;
   /**
+   * 可用的 wire 协议（o5-adapter.dialect 取值；第一个为默认，「使用」时没存 / 不在词表里就写它）。
+   * 只有一个 = 协议固定，编辑器不出协议行（gpt-live）；多个才让用户选（omni）。
    */
   dialects: readonly VoiceDialect[];
   /** 是否支持 checkpoint 配方快照（编辑器的配方行、解释面板的配方条目、「拉取原生配方」只对它显示）。 */
   supportsRecipe: boolean;
+  /** 是否必须带 Token（GPT-Live 走 Bearer 鉴权；MiniCPM-o 5.5 部署可不带）。 */
   needsToken: boolean;
+  /** 模型名预设（编辑器 AutoComplete 的候选，第一个为默认；空 = 该服务商没有模型名行，MiniCPM-o 5.5 的模型由部署决定）。 */
   models: readonly string[];
   /** 音色常见值（编辑器 AutoComplete 的候选，第一个为默认，允许自填；空 = 没有音色行）。 */
   voices: readonly string[];
@@ -34,6 +41,7 @@ export const GPT_LIVE_SESSIONS_PATH = '/v1/live/sessions';
 export const GPT_LIVE_DIALECT = 'gpt-live' as const;
 /** o5-adapter.dialect 里 MOSS Live 的取值（core WIRE_DIALECTS 同名）。 */
 export const MOSS_LIVE_DIALECT = 'moss-live' as const;
+/** MOSS 实时端点（直连 ruiyu 官方接口 ruiyumaas.com，上游 api.mosi.cn）。路径 /v1/realtime 与 MiniCPM-o 5.5 部署相同，反推服务商认这两个主机。 */
 /** o5-adapter.liveModel / liveVoice 的默认值（与 core 配置面默认值一致；条目没填时「使用」写它）。 */
 export const GPT_LIVE_DEFAULT_MODEL = 'gpt-live-1';
 export const GPT_LIVE_DEFAULT_VOICE = 'marin';
@@ -41,6 +49,7 @@ export const GPT_LIVE_DEFAULT_VOICE = 'marin';
 export const GPT_LIVE_VOICES: readonly string[] = [GPT_LIVE_DEFAULT_VOICE, 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'];
 
 export const VOICE_PROVIDERS: readonly VoiceProviderPreset[] = [
+  { id: 'omni', endpoint: '', dialects: ['semantic-v5'], supportsRecipe: true, needsToken: false, models: [], voices: [] },
   {
     id: 'gpt-live',
     endpoint: `wss://api.openai.com${GPT_LIVE_SESSIONS_PATH}`,
@@ -104,14 +113,17 @@ export function inferVoiceProvider(entry: { provider?: string; backendWsUrl: str
   return isVoiceProviderId(entry.provider) ? entry.provider : inferVoiceProviderFromUrl(entry.backendWsUrl);
 }
 
+/** 服务商的默认协议（没有协议 → undefined）。 */
 export function defaultDialectOf(preset: VoiceProviderPreset): VoiceDialect | undefined {
   return preset.dialects[0];
 }
 
+/** 协议是否让用户选（多于一个才出协议行；只有一个 = 固定）。 */
 export function dialectSelectable(preset: VoiceProviderPreset): boolean {
   return preset.dialects.length > 1;
 }
 
+/** o5-adapter.dialect 的运行值是否是 GPT-Live（去首尾空白比较；空 / 其它 = MiniCPM-o 5.5）。 */
 export function isGptLiveDialect(dialect: string | undefined): boolean {
   return (dialect ?? '').trim() === GPT_LIVE_DIALECT;
 }
@@ -121,14 +133,17 @@ export function isMossLiveDialect(dialect: string | undefined): boolean {
   return (dialect ?? '').trim() === MOSS_LIVE_DIALECT;
 }
 
+/** 运行协议 → 服务商（gpt-live / moss-live 各自归位；其余含空串 → omni）。 */
 export function voiceProviderOfDialect(dialect: string | undefined): VoiceProviderId {
   if (isGptLiveDialect(dialect)) return 'gpt-live';
   if (isMossLiveDialect(dialect)) return 'moss-live';
   return 'omni';
 }
 
+/** o5-adapter.dialect 里 MiniCPM-o 5.5 Realtime API v4 的取值（core WIRE_DIALECTS 同名；历史兼容）。 */
 export const SEMANTIC_V4_DIALECT = 'semantic-v4' as const;
 
+/** o5-adapter.dialect 的运行值是否是 semantic-v4（去首尾空白比较）。 */
 export function isSemanticV4Dialect(dialect: string | undefined): boolean {
   return (dialect ?? '').trim() === SEMANTIC_V4_DIALECT;
 }
@@ -138,6 +153,8 @@ export function isBase64SemanticDialect(dialect: string | undefined): boolean {
 }
 
 /**
+ * 随包训练参考音频（core o5-adapter/assets/ 下的文件，sha256 b5b40ca8…）：历史 semantic-v4 的两个音频键可填 `builtin:<文件名>` 引用；
+ * semantic-v5 不读取这两个键。
  */
 export const BUILTIN_REF_AUDIO = 'builtin:ref_minicpm_signature_fix.wav';
 
@@ -153,9 +170,12 @@ export function isTlsCertificateProblem(text: string | undefined): boolean {
   return text !== undefined && /certificate|self[-_ ]?signed|证书/i.test(text);
 }
 
+/** 历史协议含义随协议变的两个 o5-adapter 音频键：semantic-v3 / realtime-plain = 部署服务器上的路径；semantic-v4 = 本机 WAV 绝对路径或 builtin:。 */
 export const O5_AUDIO_PATH_FIELDS: readonly string[] = ['systemRefAudioPath', 'ttsPromptAudioPath'];
 
+/** 该 o5-adapter 键在给定协议下是否按本机文件理解（只有 semantic-v4 下的两个音频键；输入框占位 / 解释面板据此换说法）。 */
 export function readsLocalAudioFile(key: string, dialect: string | undefined): boolean {
+  return isSemanticV4Dialect(dialect) && O5_AUDIO_PATH_FIELDS.includes(key);
 }
 
 /** 本机音频提示的文案（当前语言的 m.settings.configForm.o5LocalAudio；参数 = BUILTIN_REF_AUDIO）。 */
@@ -164,12 +184,15 @@ export interface LocalAudioHintText {
   help: (builtin: string) => string;
 }
 
+/** 协议联动的输入提示：placeholder = 输入框占位，help = 解释面板 / 字段说明的首行。 */
 export interface FieldInputHint {
   placeholder: string;
   help: string;
 }
 
 /**
+ * o5-adapter 两个音频键在 semantic-v4 下的输入提示（「本机 WAV 绝对路径，或 builtin:…」）；其余配置面 / 键 / 协议 → undefined，
+ * v3 / realtime-plain 下照旧什么都不出。设置的紧凑行（协议取配置面现值）与引导的 ConfigForm（协议取表单草稿）共用。
  */
 export function localAudioHintOf(namespace: string, key: string, dialect: string | undefined, t: LocalAudioHintText): FieldInputHint | undefined {
   if (namespace !== 'o5-adapter' || !readsLocalAudioFile(key, dialect)) return undefined;

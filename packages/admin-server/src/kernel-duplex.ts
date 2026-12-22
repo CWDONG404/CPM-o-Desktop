@@ -12,8 +12,10 @@
  * - 上行：`_mint/duplex/audio_in`（通知形，pcm16 = base64 16 kHz mono s16le，seq 对账）/
  *   `_mint/duplex/video_in`（通知形，jpeg = base64；`mode=video` 连接每 unit 一帧）/
  *   `_mint/duplex/text_in` / `_mint/duplex/barge_in` / `_mint/duplex/playback` / `_mint/duplex/end`；
+ * - 下行：`_mint/duplex/audio_out`（pcm = base64 PCM16，rate 由 provider 定，MiniCPM-o 5.5 = 24 kHz）与
  *   `session/update`（`agent_message_chunk` 带 `_meta["mint/duplex"].origin = "provider"` = 小脑口播
  *   转写；`user_message_chunk` 带 `origin = "user_transcript"` = 用户侧转写（W7，`[duplex] user_transcript`
+ *   缺省开；MiniCPM-o 5.5 不给，只影响会给的 provider）；`session_info_update` 带 `_meta["mint/duplex"]` =
  *   会话/回合相位与音频时钟，`phase = "queued"` 时带 `queue{position, eta_s}` 排队快照（W7））。
  *
  * 映射要点（kernel 相位 → 本仓交互帧（@cpmo/protocol）；反向见各 handle* 方法）：
@@ -268,6 +270,7 @@ class KernelDuplex implements InteractionDuplex {
     switch (message.type) {
       case 'session.start':
         this.muted = message.options.muteOnConnect;
+        // MiniCPM-o 5.5 视频槽是连接级的（start 时 mode 定死）：options.video = true → start 带 mode:'video'。
         this.mediaMode = message.options.video === true ? 'video' : 'audio';
         void this.beginSession();
         return;
@@ -469,6 +472,7 @@ class KernelDuplex implements InteractionDuplex {
       type: 'session.state',
       active: false,
       muted: this.muted,
+      error: 'kernel duplex 连接断开（MiniCPM-o 5.5 会话与连接同生命周期；请重新开始会话）',
       errorKind: 'closed',
     });
   }
@@ -542,6 +546,7 @@ class KernelDuplex implements InteractionDuplex {
       return;
     }
     if (kind === 'user_message_chunk') {
+      // 用户侧转写（W7）：provider 给的 role=user 转写（`[duplex] user_transcript` 缺省开；MiniCPM-o 5.5 不给，
       // 只影响会给的 provider）。纯投影 → transcript.delta{role:'user', source:'asr'}（无 utteranceId——
       // kernel 面不带录音段 id，前端按旧规则并进尾条目）。
       const meta = (duplexMeta ?? {}) as { origin?: string; turn?: number; final?: boolean };

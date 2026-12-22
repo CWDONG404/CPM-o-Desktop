@@ -26,6 +26,7 @@ export const replay: Shape<typeof zh> = {
     unpinDesc: '다시 자동 정리 대상이 됩니다 (녹음, 통신 기록, 작업 기록)',
     pinnedToast: '보관했습니다: 더 이상 자동으로 정리되지 않습니다',
     unpinnedToast: '보관을 해제했습니다',
+    continueSession: '대화 계속하기',
     export: '내보내기',
     archive: '아카이브',
     unarchive: '아카이브 해제',

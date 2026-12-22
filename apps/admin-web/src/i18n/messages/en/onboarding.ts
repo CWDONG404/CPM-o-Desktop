@@ -15,6 +15,7 @@ export const onboarding: Shape<typeof zh> = {
       intro: 'Voice sessions need a front-end voice model, and tasks handed to the background need a back-end task model. Pick one way to connect them:',
     },
     voice: {
+      title: 'Voice model (MiniCPM-o 5.5)',
       brief: 'Required · conversational model for voice sessions',
       intro:
         'This model listens to you and answers out loud in voice sessions; without it you cannot start talking. Enter the address of the voice model service, plus a token if it requires authentication. ' +

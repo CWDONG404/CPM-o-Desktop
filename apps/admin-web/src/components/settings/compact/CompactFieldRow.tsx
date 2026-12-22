@@ -71,6 +71,7 @@ export function fieldHelpMeta(namespace: string, field: ConfigFieldDescriptor, t
 
 /**
  * 解释面板正文：[按当前值联动的首行] + 一句话说明 + 锁定原因 + 配置文件提示（按行拼；都没有时空串 → 面板显示「此项没有更多说明」）。
+ * lead = 协议联动提示（如 semantic-v4 下音频键「填本机 WAV 或 builtin:」），放最前面。
  */
 export function fieldHelpText(row: Pick<CompactRow, 'field' | 'locked' | 'fromFile'>, lockReasonLine: (reason: string) => string, lead?: string): string {
   const parts: string[] = [];

@@ -2,6 +2,7 @@
  * 就绪清单数据 hook：体检接口（/health/precheck，30 秒一次）→ deriveSetupSummary（文案按当前语言）。
  * 开始页（必需项提示 + 自动进引导判定）、设置弹窗清单卡、引导收尾页共用同一 query key（与设置页右栏就绪体检同缓存）。
  * 切换界面语言时让体检失效重拉一次：服务端按 Accept-Language 回 label / detail / action.label，清单里的服务端原文随之换语言。
+ * 语音模型行的标题按前台运行协议（useVoiceDialect：gpt-live →「语音模型（GPT-Live）」）。
  * 另把体检全量项原样带出（items；体检还没到为 undefined）：就绪中心抽屉按全量项一项一行，与清单同一份缓存。
  */
 import { useEffect, useRef } from 'react';
