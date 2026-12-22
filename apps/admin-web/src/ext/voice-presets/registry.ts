@@ -2,7 +2,7 @@
  * 前台语音模型「一键配置（预设）」这个可选扩展点的契约与注册表。
  *
  * 一条预设 = 一个**具体服务商的现成接入口径**（地址 / 协议 / 端点设置 / 整套配方），所以它天然是
- * 「本发行带不带」的东西：随发行携带的预设注册进来。注册表为空时入口自然消失
+ * 「本发行带不带」的东西：本发行带了一条，公开发行没有。注册表为空时入口自然消失
  * （VoicePresetEntry 渲染 null、编辑器顶部「从预设填入」下拉不出现），列表仍然可以「新增」手填——
  * 手填那条路本来就是一等公民，不是降级形态（§6「空值隐藏入口」）。
  *
@@ -28,7 +28,7 @@ export interface VoicePresetWords {
 
 /**
  * 一条预设（字段名同 SavedVoiceEndpoint / o5-adapter 运行键名）。
- * id 是开放字符串、不做联合收窄：发行可以带零到若干条预设，
+ * id 是开放字符串、不做联合收窄：公开发行里一条都没有，内部发行可以有若干条，
  * 任何按 id 分支的公共代码都是错的。
  */
 export interface VoicePreset {
@@ -69,12 +69,12 @@ export function registerVoicePreset(preset: VoicePreset): void {
   else registered.push(preset);
 }
 
-/** 清空注册表（只给单测复原用；不带预设的发行缺省形态就是空）。 */
+/** 清空注册表（只给单测复原用；公开发行的缺省形态就是空）。 */
 export function clearVoicePresets(): void {
   registered.length = 0;
 }
 
-/** 本发行带的预设；一条都没有就是空数组（不带预设的发行形态）。 */
+/** 本发行带的预设；一条都没有就是空数组（公开发行的缺省形态）。 */
 export function voicePresets(): readonly VoicePreset[] {
   return registered;
 }
