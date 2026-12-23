@@ -1,5 +1,6 @@
 /**
- * 体检 o5-adapter 项 × semantic-v4 参考音频：
+ * 体检 o5-adapter 项 × 参考音频：
+ * - v5：音色由端点选择，不要求或读取本机参考音频。
  * - v4：两个音频键 = 本机文件（builtin: / 绝对路径），用 core 的 init-audio 真读一遍——builtin 存在、文件存在且是 WAV 才 ok；
  *   generate_audio 开着而 TTS Prompt 为空 / 文件不存在 / 不是 WAV → fail，action 落到对应字段，原因可操作；
  * - v3：填了 builtin:（v3 要部署服务器路径）→ fail；原有 v3 口径（缺 TTS Prompt = warn）不变。
@@ -57,6 +58,19 @@ function wav(sampleRate: number, samples: number): Buffer {
   head.writeUInt32LE(data.length, 40);
   return Buffer.concat([head, data]);
 }
+
+describe('体检 · semantic-v5 模型音色', () => {
+  it('开启生成音频且未选音色、未填 TTS Prompt 时就绪，显示实际协议', () => {
+    const item = o5Item({ dialect: 'semantic-v5', refAudioLang: 'zh' });
+    expect(item).toMatchObject({ status: 'ok', detail: `端点 ${WS}（方言 semantic-v5）`, action: { href: '/settings?ns=o5-adapter' } });
+  });
+
+  it('忽略旧协议遗留的不可用音色和参考音频，但仍要求端点', () => {
+    const values = { dialect: 'semantic-v5', voice: 'builtin:missing.wav', systemRefAudioPath: '/missing.wav', ttsPromptAudioPath: '/missing.wav' };
+    expect(o5Item(values, 'en')).toMatchObject({ status: 'ok', detail: `Endpoint ${WS} (dialect semantic-v5)` });
+    expect(o5Item({ ...values, backendWsUrl: '' })).toMatchObject({ status: 'fail', action: { href: '/settings?ns=o5-adapter&field=backendWsUrl' } });
+  });
+});
 
 describe('体检 · semantic-v4 参考音频', () => {
   it('两个键都填 builtin：ok，摘要带随包文件与时长（同一文件只列一次）', () => {

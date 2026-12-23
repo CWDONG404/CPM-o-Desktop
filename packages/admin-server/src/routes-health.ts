@@ -873,6 +873,10 @@ function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: P
     const model = stringField(descriptor, 'providerModel').trim() || provider.defaultModel;
     return { ...base, status: 'ok', detail: t.o5.providerOk(wsUrl, dialect, model), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
   }
+  // 与 core 的 resolveAudioPlan 一致：v5 通过 ref_audio_lang 选用模型音色，不读取本机音色或参考音频。
+  if (dialect === 'semantic-v5') {
+    return { ...base, status: 'ok', detail: t.o5.ok(wsUrl, dialect), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
+  }
   const generateAudio = fieldValue(descriptor, 'generateAudio') === true;
   const ttsPromptAudioPath = stringField(descriptor, 'ttsPromptAudioPath');
   // 参考音频两个键（生成音频关着时 TTS Prompt 不发、不查）
@@ -881,7 +885,7 @@ function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: P
     ['ttsPromptAudioPath', generateAudio ? ttsPromptAudioPath : ''],
   ];
   const fixAudio = (key: string) => ({ label: t.actions.fixAudio, href: settingsLink('o5-adapter', key) });
-  if (dialect === 'semantic-v4' || dialect === 'semantic-v5') return checkO5V4Audio(base, wsUrl, generateAudio, audioFields, t, stringField(descriptor, 'voice').trim(), voices);
+  if (dialect === 'semantic-v4') return checkO5V4Audio(base, wsUrl, generateAudio, audioFields, t, stringField(descriptor, 'voice').trim(), voices);
   // semantic-v3：两个键是部署服务器路径；填了 builtin:（随包音频只给 v4 用）开会话即被拒
   if (dialect === '' || dialect === 'semantic-v3') {
     const builtin = audioFields.find(([, value]) => value.trim().startsWith(BUILTIN_AUDIO_PREFIX));
