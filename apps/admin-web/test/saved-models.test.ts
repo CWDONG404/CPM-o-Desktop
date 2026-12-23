@@ -3,7 +3,7 @@
  * - parseSavedList：非数组 / 非对象项 / 缺必填字段过滤，可选字段只收非空，协议只认词表；
  * - 列表键状态 savedListState（旧核心没键 / 配置文件锁 / 可编辑）；
  * - activeEntryOf / isActiveEntry：前台比 WS 地址 + 协议归属（gpt-live / MiniCPM-o 5.5），GPT-Live 再比 liveModel / liveVoice；后台比端点 + 模型名（去首尾空白）；
- * - activationPayload：无 Token / Key 不写对应键；前台 dialect 总写（MiniCPM-o 5.5 没存 = semantic-v3，GPT-Live = gpt-live；切回 MiniCPM-o 5.5 必须写回）、
+ * - activationPayload：无 Token / Key 不写对应键；前台 dialect 总写（MiniCPM-o 5.5 没存 = semantic-v5，GPT-Live = gpt-live；切回 MiniCPM-o 5.5 必须写回）、
  *   MiniCPM-o 5.5 checkpointProfileId 总写（没钉 = 空串 = 跟随部署，不沿用上一个端点的）；GPT-Live 写 liveModel / liveVoice（没填用默认）、不写配方类键；
  * - importRuntimeEntry：空列表 + 已配置 → 生成（不快照 checkpoint profile；运行协议 gpt-live → GPT-Live 条目带模型名 / 音色）；
  *   占位端点 / 未配置 / 列表非空 / 键不存在 / 文件锁 → undefined；
@@ -49,7 +49,6 @@ import {
   parseSavedList,
   providerOfEntry,
   removeEntry,
-  recipeSwitchOf,
   runtimeConfigured,
   savedEntriesOf,
   savedListState,
@@ -70,7 +69,7 @@ const secret = (set: boolean): unknown => ({ set, masked: set ? 'sk-***abc' : ''
 function voiceDescriptor(
   overrides: { url?: string; list?: unknown; listSource?: ConfigFieldDescriptor['source']; withList?: boolean; dialect?: string; checkpoint?: string; liveModel?: string; liveVoice?: string; providerModel?: string; providerVoice?: string } = {},
 ): ConfigNamespaceDescriptor {
-  const { url = '', list = [], listSource, withList = true, dialect = 'semantic-v3', checkpoint = '', liveModel, liveVoice, providerModel, providerVoice } = overrides;
+  const { url = '', list = [], listSource, withList = true, dialect = 'semantic-v5', checkpoint = '', liveModel, liveVoice, providerModel, providerVoice } = overrides;
   return {
     namespace: 'o5-adapter',
     label: 'Voice',
@@ -78,9 +77,8 @@ function voiceDescriptor(
     fields: [
       field('backendWsUrl', url),
       field('backendToken', secret(false), { kind: 'secret' }),
-      field('dialect', dialect, { kind: 'enum', enumOptions: ['semantic-v3', 'realtime-plain', 'gpt-live'] }),
+      field('dialect', dialect, { kind: 'enum', enumOptions: ['semantic-v5', 'gpt-live', 'moss-live', 'gemini-live', 'qwen-omni-realtime'] }),
       field('checkpointProfileId', checkpoint),
-      field('ttsPromptAudioPath', ''),
       // liveModel / liveVoice：旧核心没有（不给 = 不出这两个字段）
       ...(liveModel !== undefined ? [field('liveModel', liveModel)] : []),
       ...(liveVoice !== undefined ? [field('liveVoice', liveVoice)] : []),
@@ -107,7 +105,7 @@ function brainDescriptor(overrides: { endpoint?: string; model?: string; source?
   };
 }
 
-const VOICE_A: SavedVoiceEndpoint = { id: 've_a', label: 'F9T3', backendWsUrl: 'wss://a:1/v1', dialect: 'semantic-v3', createdAt: 1, updatedAt: 1 };
+const VOICE_A: SavedVoiceEndpoint = { id: 've_a', label: 'F9T3', backendWsUrl: 'wss://a:1/v1', dialect: 'semantic-v5', createdAt: 1, updatedAt: 1 };
 const VOICE_B: SavedVoiceEndpoint = { id: 've_b', label: '850187', backendWsUrl: 'ws://b:2', backendToken: 'tok-0123456789', checkpointProfileId: 'cp1', createdAt: 2, updatedAt: 2 };
 const LIVE_A: SavedVoiceEndpoint = { id: 've_l', label: '兼容网关', provider: 'gpt-live', backendWsUrl: 'wss://gw.example.com/v1/live/sessions', backendToken: 'sk-live-0123456789', dialect: 'gpt-live', model: 'gpt-live-1', voice: 'cedar', createdAt: 3, updatedAt: 3 };
 const BRAIN_A: SavedBrainModel = { id: 'bm_a', label: 'DeepSeek', provider: 'deepseek', endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat', createdAt: 1, updatedAt: 1 };
@@ -141,11 +139,11 @@ describe('parseSavedList', () => {
       { id: 've_1', label: '', backendWsUrl: 'ws://x' },
       { id: 've_2', label: 'no url' },
       { id: 've_3', label: 'ok', backendWsUrl: 'wss://ok', backendToken: '', dialect: 'nope', checkpointProfileId: ' ', note: 'n', createdAt: 5, updatedAt: '7' },
-      { id: 've_4', label: 'dialect', backendWsUrl: 'wss://d', dialect: 'realtime-plain', ttsPromptAudioPath: '/p.wav' },
+      { id: 've_4', label: 'dialect', backendWsUrl: 'wss://d', dialect: 'semantic-v5' },
     ]);
     expect(voice.map((entry) => entry.id)).toEqual(['ve_3', 've_4']);
     expect(voice[0]).toEqual({ id: 've_3', label: 'ok', provider: 'omni', backendWsUrl: 'wss://ok', note: 'n', createdAt: 5, updatedAt: 0 });
-    expect(voice[1]).toMatchObject({ provider: 'omni', dialect: 'realtime-plain', ttsPromptAudioPath: '/p.wav' });
+    expect(voice[1]).toMatchObject({ provider: 'omni', dialect: 'semantic-v5' });
   });
   it('GPT-Live 条目：协议 gpt-live 在词表里；model / voice 只收非空字符串', () => {
     const [live, blank] = parseSavedList('voice', [
@@ -204,7 +202,7 @@ describe('activeEntryOf / isActiveEntry', () => {
     const url = LIVE_A.backendWsUrl;
     const o5Twin: SavedVoiceEndpoint = { ...VOICE_A, id: 've_twin', provider: 'omni', backendWsUrl: url };
     expect(activeEntryOf('voice', [o5Twin, LIVE_A], voiceDescriptor({ url, dialect: 'gpt-live', liveModel: 'gpt-live-1', liveVoice: 'cedar' }))?.id).toBe('ve_l');
-    expect(activeEntryOf('voice', [LIVE_A, o5Twin], voiceDescriptor({ url, dialect: 'semantic-v3', liveModel: 'gpt-live-1', liveVoice: 'marin' }))?.id).toBe('ve_twin');
+    expect(activeEntryOf('voice', [LIVE_A, o5Twin], voiceDescriptor({ url, dialect: 'semantic-v5', liveModel: 'gpt-live-1', liveVoice: 'marin' }))?.id).toBe('ve_twin');
   });
   it('GPT-Live：再比 liveModel / liveVoice（同一网关存了几种音色时只亮正在用的）；运行键没有这两个键（旧核心）就只比地址', () => {
     const url = LIVE_A.backendWsUrl;
@@ -230,7 +228,6 @@ describe('activationPayload', () => {
     // 没存协议的旧 MiniCPM-o 5.5 条目也迁移到 semantic-v5
     expect(activationPayload('voice', VOICE_B)).toEqual({ backendWsUrl: 'ws://b:2', backendToken: 'tok-0123456789', dialect: 'semantic-v5', refAudioLang: 'zh', checkpointProfileId: 'cp1' });
     expect(activationPayload('voice', { ...VOICE_A, backendToken: '   ' })).not.toHaveProperty('backendToken');
-    expect(activationPayload('voice', { ...VOICE_A, dialect: 'realtime-plain' }).dialect).toBe('semantic-v5');
   });
   it('GPT-Live：写 backendWsUrl / backendToken（有才写）/ dialect=gpt-live / liveModel / liveVoice；不写配方类键', () => {
     expect(activationPayload('voice', LIVE_A)).toEqual({
@@ -241,7 +238,7 @@ describe('activationPayload', () => {
       liveVoice: 'cedar',
     });
     // 没填模型名 / 音色 → 默认；没 Token 不写；存了别的协议（脏数据）也按服务商写 gpt-live；钉的 profile 不写
-    const bare: SavedVoiceEndpoint = { id: 've_x', label: 'x', provider: 'gpt-live', backendWsUrl: ' wss://api.openai.com/v1/live/sessions ', dialect: 'semantic-v3', checkpointProfileId: 'cp1', createdAt: 1, updatedAt: 1 };
+    const bare: SavedVoiceEndpoint = { id: 've_x', label: 'x', provider: 'gpt-live', backendWsUrl: ' wss://api.openai.com/v1/live/sessions ', dialect: 'semantic-v5', checkpointProfileId: 'cp1', createdAt: 1, updatedAt: 1 };
     expect(activationPayload('voice', bare)).toEqual({ backendWsUrl: 'wss://api.openai.com/v1/live/sessions', dialect: 'gpt-live', liveModel: 'gpt-live-1', liveVoice: 'marin' });
     // 按地址反推的 GPT-Live 旧条目（没存 provider）同样
     expect(activationPayload('voice', { ...bare, provider: undefined })).toMatchObject({ dialect: 'gpt-live', liveModel: 'gpt-live-1' });
@@ -300,9 +297,9 @@ describe('runtimeConfigured / importRuntimeEntry', () => {
     expect(runtimeConfigured('brain', brainDescriptor({ endpoint: 'https://e' }))).toBe(true);
   });
   it('空列表 + 已配置 → 一条「当前配置」（前台带协议 / 配方快照，后台带反推的服务商），token / key 留空', () => {
-    const voice = importRuntimeEntry('voice', voiceDescriptor({ url: 'wss://h:1/v1', dialect: 'realtime-plain', checkpoint: 'cp9' }), { label: '当前配置', now: 100, id: 've_fixed' });
+    const voice = importRuntimeEntry('voice', voiceDescriptor({ url: 'wss://h:1/v1', dialect: 'semantic-v5', checkpoint: 'cp9' }), { label: '当前配置', now: 100, id: 've_fixed' });
     // profile 不快照：导入的「当前配置」也跟随部署（部署换了 checkpoint 不会因旧 profile 被拒）
-    expect(voice).toEqual({ id: 've_fixed', label: '当前配置', provider: 'omni', backendWsUrl: 'wss://h:1/v1', dialect: 'realtime-plain', createdAt: 100, updatedAt: 100 });
+    expect(voice).toEqual({ id: 've_fixed', label: '当前配置', provider: 'omni', backendWsUrl: 'wss://h:1/v1', dialect: 'semantic-v5', refAudioLang: 'zh', createdAt: 100, updatedAt: 100 });
     // 运行键是 o5-adapter（MiniCPM-o 5.5 协议）：地址长得像 GPT-Live 也记 omni
     const lookalike = importRuntimeEntry('voice', voiceDescriptor({ url: 'wss://gw/v1/live/sessions' }), { label: 'x', now: 1, id: 've_x' });
     expect(lookalike).toMatchObject({ provider: 'omni' });
@@ -379,7 +376,7 @@ describe('upsertEntry / removeEntry / applyProviderPreset / 其它', () => {
   });
   it('applyVoiceProviderPreset：WS 地址空 / 等于上一预设值才换，手改过的不覆盖；协议 / 配方按新服务商清理或补默认', () => {
     const blank = blankEntry('voice', 've_n', 1) as SavedVoiceEndpoint;
-    const live = applyVoiceProviderPreset({ ...blank, checkpointProfileId: 'cp1', ttsPromptAudioPath: '/p.wav' }, 'gpt-live');
+    const live = applyVoiceProviderPreset({ ...blank, checkpointProfileId: 'cp1' }, 'gpt-live');
     // 协议换成 gpt-live（固定），配方清掉，模型名 / 音色预填默认；TLS 是端点属性，留着
     expect(live).toEqual({ id: 've_n', label: '', provider: 'gpt-live', backendWsUrl: 'wss://api.openai.com/v1/live/sessions', dialect: 'gpt-live', tlsInsecureSkipVerify: false, model: 'gpt-live-1', voice: 'marin', createdAt: 1, updatedAt: 1 });
     // 官方地址是上一预设填的 → 回 omni 时清空（omni 不预填地址），协议补默认 semantic-v5，模型名 / 音色清掉
@@ -393,15 +390,15 @@ describe('upsertEntry / removeEntry / applyProviderPreset / 其它', () => {
     const gateway = applyVoiceProviderPreset({ ...live, backendWsUrl: 'wss://gw.example/v1/live/sessions' }, 'omni');
     expect(gateway.backendWsUrl).toBe('wss://gw.example/v1/live/sessions');
     // omni 已填的部署地址换到 gpt-live 也不覆盖；协议改 gpt-live、配方清掉，Token 保留
-    const typed = applyVoiceProviderPreset({ ...VOICE_B, dialect: 'realtime-plain' }, 'gpt-live');
+    const typed = applyVoiceProviderPreset(VOICE_B, 'gpt-live');
     expect(typed).toMatchObject({ provider: 'gpt-live', backendWsUrl: 'ws://b:2', backendToken: 'tok-0123456789', dialect: 'gpt-live' });
     expect(typed).not.toHaveProperty('checkpointProfileId');
     // 同服务商：历史协议不在新词表 → 改为 semantic-v5
-    expect(applyVoiceProviderPreset({ ...VOICE_B, dialect: 'realtime-plain' }, 'omni')).toMatchObject({ provider: 'omni', backendWsUrl: 'ws://b:2', dialect: 'semantic-v5', checkpointProfileId: 'cp1' });
+    expect(applyVoiceProviderPreset(VOICE_B, 'omni')).toMatchObject({ provider: 'omni', backendWsUrl: 'ws://b:2', dialect: 'semantic-v5', checkpointProfileId: 'cp1' });
     expect(applyVoiceProviderPreset({ ...VOICE_A, dialect: 'bogus' as SavedVoiceEndpoint['dialect'] }, 'omni').dialect).toBe('semantic-v5');
   });
   it('advancedExcludeOf：前台 = 条目管的键 + 按运行协议不生效的一组；后台只扣条目管的键', () => {
-    const o5 = advancedExcludeOf('voice', voiceDescriptor({ dialect: 'semantic-v3' }));
+    const o5 = advancedExcludeOf('voice', voiceDescriptor({ dialect: 'semantic-v5' }));
     expect(o5).toEqual([...ROLE_ENTRY_MANAGED_FIELDS.voice, ...GPT_LIVE_ONLY_VOICE_FIELDS, ...MOSS_ONLY_VOICE_FIELDS]);
     expect(o5).toContain('liveModel');
     expect(o5).toContain('mossModel');
@@ -414,7 +411,7 @@ describe('upsertEntry / removeEntry / applyProviderPreset / 其它', () => {
     expect(moss).toEqual([...ROLE_ENTRY_MANAGED_FIELDS.voice, ...O5_ONLY_VOICE_FIELDS, ...GPT_LIVE_ONLY_VOICE_FIELDS]);
     expect(moss).not.toContain('mossModel');
     expect(moss).toContain('liveModel');
-    for (const key of ['systemSegments', 'systemRefAudioPath', 'ttsPromptAudioPath', 'checkpointProfileId', 'unitPolicy', 'nonSpokenScheduling', 'recipeSources', 'segmentsLayout', 'mediaMode', 'queueGate', 'queueDoneTimeoutMs', 'generateAudio']) {
+    for (const key of ['systemSegments', 'checkpointProfileId', 'unitPolicy', 'nonSpokenScheduling', 'mediaMode', 'queueGate', 'queueDoneTimeoutMs', 'generateAudio']) {
       expect(live, key).toContain(key);
     }
     // 两组互不相交；与条目管的键只许在 refAudioLang 上重合——它既只对 MiniCPM-o 5.5 生效（协议组），又归条目的
@@ -465,171 +462,24 @@ describe('GPT-Live 网关地址推断', () => {
   });
 });
 
-// 10-13：MiniCPM-o 5.5 Realtime API v4（semantic-v4）与 v3 / realtime-plain 同属 MiniCPM-o 5.5：条目原样保留协议、「使用」写回、高级设置不扣 MiniCPM-o 5.5 专用键
+// 方言词表对照：本地声明与协议包一致
 import { SAVED_VOICE_ENDPOINT_DIALECTS } from '@cpmo/protocol';
 import { VOICE_DIALECTS, entryWireDialect, isVoiceDialect } from '../src/components/settings/models/savedModels';
 
-describe('semantic-v4 协议', () => {
-  const V4_URL = 'wss://203.0.113.10:7029/e/demo-128k-300step/v1/realtime?mode=audio';
-  const BUILTIN = 'builtin:ref_minicpm_signature_fix.wav';
-  const V4: SavedVoiceEndpoint = { id: 've_v4', label: '我的 v4', provider: 'omni', backendWsUrl: V4_URL, dialect: 'semantic-v4', ttsPromptAudioPath: BUILTIN, createdAt: 4, updatedAt: 4 };
-
-  it('词表含 semantic-v4（与 protocol SAVED_VOICE_ENDPOINT_DIALECTS 同词表）；parseSavedList 原样保留协议与 builtin: 音频引用', () => {
-    expect(VOICE_DIALECTS).toEqual(['semantic-v3', 'semantic-v4', 'semantic-v5', 'realtime-plain', 'gpt-live', 'moss-live', 'gemini-live', 'qwen-omni-realtime']);
-    // 本地声明的词表必须与协议包一致（savedModels 不 import 协议包，靠这里兜）
+describe('协议词表', () => {
+  it('VOICE_DIALECTS 与协议包一致，只含 semantic-v5 与第三方协议', () => {
     expect([...VOICE_DIALECTS]).toEqual([...SAVED_VOICE_ENDPOINT_DIALECTS]);
-    expect(isVoiceDialect('semantic-v4')).toBe(true);
+    expect(VOICE_DIALECTS).toEqual(['semantic-v5', 'gpt-live', 'moss-live', 'gemini-live', 'qwen-omni-realtime']);
     expect(isVoiceDialect('semantic-v5')).toBe(true);
-    const [entry] = parseSavedList('voice', [{ id: 've_v4', label: '我的 v4', backendWsUrl: V4_URL, dialect: 'semantic-v4', ttsPromptAudioPath: BUILTIN }]) as SavedVoiceEndpoint[];
-    expect(entry).toMatchObject({ provider: 'omni', dialect: 'semantic-v4', ttsPromptAudioPath: BUILTIN });
-  });
-  it('「使用」：历史 semantic-v4 条目迁移到 semantic-v5 并忽略旧音频；GPT-Live 条目存了 v4（脏数据）仍写 gpt-live', () => {
-    expect(entryWireDialect(V4)).toBe('semantic-v5');
-    expect(activationPayload('voice', V4)).toEqual({ backendWsUrl: V4_URL, dialect: 'semantic-v5', refAudioLang: 'zh', checkpointProfileId: '' });
-    expect(entryWireDialect({ ...LIVE_A, dialect: 'semantic-v4' })).toBe('gpt-live');
-    // 没存协议的 MiniCPM-o 5.5 条目默认迁移到 semantic-v5
-    expect(entryWireDialect({ ...V4, dialect: undefined })).toBe('semantic-v5');
+    expect(isVoiceDialect('semantic-v5')).toBe(true);
+    expect(isVoiceDialect('bogus')).toBe(false);
+    expect(entryWireDialect(LIVE_A)).toBe('gpt-live');
+    expect(entryWireDialect({ ...VOICE_A, dialect: undefined })).toBe('semantic-v5');
     expect(blankEntry('voice', 've_n', 1)).toMatchObject({ dialect: 'semantic-v5' });
   });
-  it('使用中判定：运行协议 semantic-v4 与 MiniCPM-o 5.5 条目同属 omni（同地址的 GPT-Live 条目不亮）', () => {
-    const descriptor = voiceDescriptor({ url: V4_URL, dialect: 'semantic-v4' });
-    expect(isActiveEntry('voice', V4, descriptor)).toBe(true);
-    expect(isActiveEntry('voice', { ...LIVE_A, backendWsUrl: V4_URL }, descriptor)).toBe(false);
-    expect(voiceProviderOfEntry(V4)).toBe('omni');
-  });
-  it('首次迁移：运行协议 semantic-v4 → omni 条目带 semantic-v4', () => {
-    const imported = importRuntimeEntry('voice', voiceDescriptor({ url: V4_URL, dialect: 'semantic-v4' }), { label: '当前配置', now: 9, id: 've_cur' });
-    expect(imported).toMatchObject({ id: 've_cur', provider: 'omni', backendWsUrl: V4_URL, dialect: 'semantic-v4' });
-  });
-  it('换服务商：omni 内把历史 semantic-v4 迁移到 semantic-v5；换到 gpt-live 改 gpt-live、清掉 TTS Prompt 快照', () => {
-    expect(applyVoiceProviderPreset(V4, 'omni')).toMatchObject({ provider: 'omni', backendWsUrl: V4_URL, dialect: 'semantic-v5', ttsPromptAudioPath: BUILTIN });
-    const live = applyVoiceProviderPreset(V4, 'gpt-live');
-    expect(live.dialect).toBe('gpt-live');
-    expect(live).not.toHaveProperty('ttsPromptAudioPath');
-  });
-  it('高级设置：v4 与 v3 同口径（扣 GPT-Live 专用键，MiniCPM-o 5.5 专用键含 decodingPolicy 照常列出）；gpt-live 下 decodingPolicy 不出', () => {
-    const v3 = advancedExcludeOf('voice', voiceDescriptor({ dialect: 'semantic-v3' }));
-    const v4 = advancedExcludeOf('voice', voiceDescriptor({ dialect: 'semantic-v4' }));
-    expect(v4).toEqual(v3);
-    expect(v4).not.toContain('decodingPolicy');
-    expect(advancedExcludeOf('voice', voiceDescriptor({ dialect: 'realtime-plain' }))).toEqual(v3);
-    expect(O5_ONLY_VOICE_FIELDS).toContain('decodingPolicy');
-    expect(advancedExcludeOf('voice', voiceDescriptor({ dialect: 'gpt-live' }))).toContain('decodingPolicy');
-  });
 });
 
-// 10-13：条目记 System 参考音频（systemRefAudioPath，与 ttsPromptAudioPath 同口径：存了才写、没存不动，老条目兼容）；
-// 「使用」时沿用的音频现值口径对不上条目协议（v3 = 部署服务器路径，v4 = 本机 WAV / builtin:）→ 界面提示一句，不自动改写
 import { savedVoiceEndpointSchema } from '@cpmo/protocol';
-import { getMessages } from '../src/i18n/messages';
-import { AUDIO_NOTICE_SECONDS, audioPathSemanticsOf, recipeSummary, staleAudioFieldsOnUse, staleAudioNotice, voiceRuntimeOf } from '../src/components/settings/models/savedModels';
-
-describe('条目音频快照（systemRefAudioPath）与「使用」时的音频口径提示', () => {
-  const BUILTIN = 'builtin:ref_minicpm_signature_fix.wav';
-  const SERVER_REF = '/data/o5/ref06.wav';
-  const LOCAL_REF = '/Users/me/voices/ref06.wav';
-  const panel = getMessages('zh-CN').settings.modelsPanel;
-  const V4_BARE: SavedVoiceEndpoint = { id: 've_v4', label: '我的 v4', provider: 'omni', backendWsUrl: 'wss://h:7029/e/m/v1/realtime', dialect: 'semantic-v4', createdAt: 1, updatedAt: 1 };
-  const V3_BARE: SavedVoiceEndpoint = { id: 've_v3', label: 'F9T3', provider: 'omni', backendWsUrl: 'wss://a:1/v1', dialect: 'semantic-v3', createdAt: 1, updatedAt: 1 };
-
-  /** 运行键：协议 + 两个音频键（字段标签照配置面的中文原文）。 */
-  function audioDescriptor(dialect: string, audio: { tts?: string; systemRef?: string } = {}): ConfigNamespaceDescriptor {
-    const base = voiceDescriptor({ url: 'wss://a:1/v1', dialect });
-    return {
-      ...base,
-      fields: [
-        ...base.fields.filter((item) => item.key !== 'ttsPromptAudioPath'),
-        field('systemRefAudioPath', audio.systemRef ?? '', { uiHint: { label: 'System 参考音频', tier: 'advanced' } }),
-        field('ttsPromptAudioPath', audio.tts ?? '', { uiHint: { label: 'TTS Prompt 音频', tier: 'advanced' } }),
-      ],
-    };
-  }
-
-  it('协议 schema 认 systemRefAudioPath（core 嵌进配置面，zod object 不剥掉它）；老条目没有也照常通过', () => {
-    const stored = savedVoiceEndpointSchema.parse({ ...V4_BARE, systemRefAudioPath: BUILTIN, ttsPromptAudioPath: BUILTIN });
-    expect(stored.systemRefAudioPath).toBe(BUILTIN);
-    expect(savedVoiceEndpointSchema.parse(V3_BARE)).not.toHaveProperty('systemRefAudioPath');
-  });
-
-  it('parseSavedList / normalizeEntry 带上它（去空白、空串删掉）；换服务商：omni 内保留，换到 gpt-live 清掉', () => {
-    const [parsed] = parseSavedList('voice', [{ ...V4_BARE, systemRefAudioPath: BUILTIN }, { ...V3_BARE, systemRefAudioPath: '  ' }]) as SavedVoiceEndpoint[];
-    expect(parsed?.systemRefAudioPath).toBe(BUILTIN);
-    expect(parseSavedList('voice', [{ ...V3_BARE, systemRefAudioPath: '  ' }])[0]).not.toHaveProperty('systemRefAudioPath');
-    expect(normalizeEntry({ ...V4_BARE, systemRefAudioPath: `  ${BUILTIN} ` }, 9)).toMatchObject({ systemRefAudioPath: BUILTIN });
-    expect(normalizeEntry({ ...V4_BARE, systemRefAudioPath: '' }, 9)).not.toHaveProperty('systemRefAudioPath');
-    const withRef = { ...V4_BARE, systemRefAudioPath: BUILTIN };
-    expect(applyVoiceProviderPreset(withRef, 'omni').systemRefAudioPath).toBe(BUILTIN);
-    expect(applyVoiceProviderPreset(withRef, 'gpt-live')).not.toHaveProperty('systemRefAudioPath');
-  });
-
-  it('「使用」：semantic-v5 不再写参考音频键，历史 v4 条目中的音频也会被忽略；GPT-Live 一律不写', () => {
-    expect(activationPayload('voice', { ...V4_BARE, systemRefAudioPath: BUILTIN, ttsPromptAudioPath: BUILTIN })).toEqual({
-      backendWsUrl: V4_BARE.backendWsUrl,
-      dialect: 'semantic-v5',
-      refAudioLang: 'zh',
-      checkpointProfileId: '',
-    });
-    const bare = activationPayload('voice', V4_BARE);
-    expect(bare).not.toHaveProperty('systemRefAudioPath');
-    expect(bare).not.toHaveProperty('ttsPromptAudioPath');
-    expect(activationPayload('voice', { ...LIVE_A, systemRefAudioPath: BUILTIN })).not.toHaveProperty('systemRefAudioPath');
-  });
-
-  it('首次迁移：两个音频键都快照现值（空的不带）；运行键里读得到 systemRefAudioPath', () => {
-    const descriptor = audioDescriptor('semantic-v3', { tts: SERVER_REF, systemRef: SERVER_REF });
-    expect(voiceRuntimeOf(descriptor)).toMatchObject({ ttsPromptAudioPath: SERVER_REF, systemRefAudioPath: SERVER_REF });
-    expect(importRuntimeEntry('voice', descriptor, { label: '当前配置', now: 9, id: 've_cur' })).toMatchObject({ ttsPromptAudioPath: SERVER_REF, systemRefAudioPath: SERVER_REF });
-    expect(importRuntimeEntry('voice', audioDescriptor('semantic-v3', { tts: SERVER_REF }), { label: '当前配置', now: 9, id: 've_cur' })).not.toHaveProperty('systemRefAudioPath');
-  });
-
-  it('semantic-v5 配方摘要忽略历史参考音频快照', () => {
-    expect(recipeSummary({ ...V4_BARE, ttsPromptAudioPath: BUILTIN, systemRefAudioPath: BUILTIN }, panel.editor)).toBe('Profile 跟随部署 · 配方未记录（使用时沿用当前值）');
-    // 一项配方都没存：末尾说明「配方未记录（使用时沿用当前值）」
-    expect(recipeSummary(V4_BARE, panel.editor)).toBe('Profile 跟随部署 · 配方未记录（使用时沿用当前值）');
-  });
-
-  it('协议口径：semantic-v4 = 本机文件；v3 / realtime-plain / 留空（默认 v3）= 部署服务器路径；gpt-live 不读这两个键', () => {
-    expect(audioPathSemanticsOf('semantic-v4')).toBe('local');
-    expect(audioPathSemanticsOf('semantic-v3')).toBe('server');
-    expect(audioPathSemanticsOf('realtime-plain')).toBe('server');
-    expect(audioPathSemanticsOf('')).toBe('server');
-    expect(audioPathSemanticsOf('gpt-live')).toBeUndefined();
-  });
-
-  it('「使用」v4 条目（没存音频）而现值是 v3 填的服务器路径 → 两个键都提示；builtin: / 同为 v4 / 现值为空 / 条目存了 → 不提示', () => {
-    const stale = (entry: SavedVoiceEndpoint, dialect: string, audio: { tts?: string; systemRef?: string }): string[] => staleAudioFieldsOnUse(entry, voiceRuntimeOf(audioDescriptor(dialect, audio)));
-    expect(stale(V4_BARE, 'semantic-v3', { tts: SERVER_REF, systemRef: SERVER_REF })).toEqual([]);
-    expect(stale(V4_BARE, '', { systemRef: SERVER_REF })).toEqual([]);
-    expect(stale(V4_BARE, 'realtime-plain', { tts: SERVER_REF })).toEqual([]);
-    expect(stale(V4_BARE, 'semantic-v3', { tts: BUILTIN, systemRef: BUILTIN })).toEqual([]);
-    expect(stale(V4_BARE, 'semantic-v4', { tts: LOCAL_REF, systemRef: LOCAL_REF })).toEqual([]);
-    expect(stale(V4_BARE, 'semantic-v3', {})).toEqual([]);
-    // 条目存了的键「使用」时会被改写，不提示；只提示没存的那个
-    expect(stale({ ...V4_BARE, ttsPromptAudioPath: BUILTIN }, 'semantic-v3', { tts: SERVER_REF, systemRef: SERVER_REF })).toEqual([]);
-    // 当前是 gpt-live：看不出现值按哪种口径填的，非 builtin: 不提示
-    expect(stale(V4_BARE, 'gpt-live', { tts: SERVER_REF })).toEqual([]);
-  });
-
-  it('反方向：「使用」v3 条目而现值是 v4 的本机路径 / builtin:（v3 开会话直接报错）→ 提示；GPT-Live 条目从不提示', () => {
-    const stale = (entry: SavedVoiceEndpoint, dialect: string, audio: { tts?: string; systemRef?: string }): string[] => staleAudioFieldsOnUse(entry, voiceRuntimeOf(audioDescriptor(dialect, audio)));
-    expect(stale(V3_BARE, 'semantic-v4', { tts: LOCAL_REF, systemRef: BUILTIN })).toEqual([]);
-    expect(stale(V3_BARE, 'gpt-live', { tts: BUILTIN })).toEqual([]);
-    expect(stale(V3_BARE, 'semantic-v3', { tts: SERVER_REF, systemRef: SERVER_REF })).toEqual([]);
-    expect(stale(LIVE_A, 'semantic-v3', { tts: BUILTIN })).toEqual([]);
-  });
-
-  it('提示文案：字段名取配置面标签，按条目协议给口径；没有要提示的 / 后台条目 → undefined', () => {
-    const before = audioDescriptor('semantic-v3', { tts: SERVER_REF, systemRef: SERVER_REF });
-    const local = staleAudioNotice(V4_BARE, before, panel.list);
-    expect(local).toBeUndefined();
-    const server = staleAudioNotice(V3_BARE, audioDescriptor('semantic-v4', { tts: LOCAL_REF }), panel.list);
-    expect(server).toBeUndefined();
-    expect(staleAudioNotice({ ...V4_BARE, ttsPromptAudioPath: BUILTIN, systemRefAudioPath: BUILTIN }, before, panel.list)).toBeUndefined();
-    expect(staleAudioNotice(BRAIN_A, before, panel.list)).toBeUndefined();
-    expect(AUDIO_NOTICE_SECONDS).toBeGreaterThan(3);
-  });
-});
-
 
 // 第三方前台模型（Gemini Live / Qwen-Omni Realtime）：预设、字段映射、预填与清理
 describe('第三方前台模型 gemini-live / qwen-omni-realtime', () => {
@@ -662,7 +512,7 @@ describe('第三方前台模型 gemini-live / qwen-omni-realtime', () => {
       providerModel: 'qwen3.8-omni-flash-realtime',
       providerVoice: 'Tina',
     });
-    const custom = activationPayload('voice', { ...QWEN, backendToken: 'sk-qwen-0123456789', dialect: 'semantic-v3', model: 'qwen-custom', voice: 'Ethan', tlsInsecureSkipVerify: true, checkpointProfileId: 'cp1', refAudioLang: 'en', systemSegments: ['壳'], unitPolicy: { a: 1 } });
+    const custom = activationPayload('voice', { ...QWEN, backendToken: 'sk-qwen-0123456789', dialect: 'semantic-v5', model: 'qwen-custom', voice: 'Ethan', tlsInsecureSkipVerify: true, checkpointProfileId: 'cp1', refAudioLang: 'en', systemSegments: ['壳'], unitPolicy: { a: 1 } });
     expect(custom).toEqual({
       backendWsUrl: QWEN_URL,
       backendToken: 'sk-qwen-0123456789',
@@ -673,7 +523,7 @@ describe('第三方前台模型 gemini-live / qwen-omni-realtime', () => {
     });
     // 没存协议 / 存了别家协议（脏数据）也按服务商写固定方言
     expect(entryWireDialect({ ...GEMINI, dialect: undefined })).toBe('gemini-live');
-    expect(entryWireDialect({ ...GEMINI, dialect: 'semantic-v3' })).toBe('gemini-live');
+    expect(entryWireDialect({ ...GEMINI, dialect: undefined })).toBe('gemini-live');
     expect(entryModelOf({ ...GEMINI, model: undefined })).toBe('models/gemini-4-live');
     expect(entryVoiceOf({ ...QWEN, voice: undefined })).toBe('Tina');
   });
@@ -701,7 +551,7 @@ describe('第三方前台模型 gemini-live / qwen-omni-realtime', () => {
 
   it('换服务商：omni → gemini → qwen 预填官方地址 / 协议 / 默认模型 / 默认音色；手改过的保留；不支持配方时清掉配方与 omni 专属字段', () => {
     const blank = blankEntry('voice', 've_n', 1) as SavedVoiceEndpoint;
-    const gemini = applyVoiceProviderPreset({ ...blank, checkpointProfileId: 'cp1', ttsPromptAudioPath: '/p.wav', systemSegments: ['x'], unitPolicy: { a: 1 } }, 'gemini-live');
+    const gemini = applyVoiceProviderPreset({ ...blank, checkpointProfileId: 'cp1', systemSegments: ['x'], unitPolicy: { a: 1 } }, 'gemini-live');
     expect(gemini).toEqual({ id: 've_n', label: '', provider: 'gemini-live', backendWsUrl: GEMINI_URL, dialect: 'gemini-live', tlsInsecureSkipVerify: false, model: 'models/gemini-4-live', voice: 'Zephyr', createdAt: 1, updatedAt: 1 });
     // 上一家的官方地址 / 默认模型 / 默认音色跟着换成新服务商的
     const qwen = applyVoiceProviderPreset(gemini, 'qwen-omni-realtime');
@@ -734,11 +584,8 @@ describe('第三方前台模型 gemini-live / qwen-omni-realtime', () => {
     expect(qwen).not.toContain('providerModel');
   });
 
-  it('音频口径 / 配方推荐：gemini / qwen 不读两个音频键，也不提示配方', () => {
-    expect(audioPathSemanticsOf('gemini-live')).toBeUndefined();
-    expect(audioPathSemanticsOf('qwen-omni-realtime')).toBeUndefined();
-    expect(staleAudioFieldsOnUse(GEMINI, voiceRuntimeOf(voiceDescriptor({ dialect: 'semantic-v3' })))).toEqual([]);
-    expect(recipeSwitchOf(GEMINI, { dialect: 'semantic-v3' })).toBeUndefined();
-    expect(recipeSwitchOf(QWEN, { dialect: 'semantic-v3' })).toBeUndefined();
+  it('换服务商：第三方条目不带 MiniCPM-o 5.5 配方项', () => {
+    expect(activationPayload('voice', { ...GEMINI, systemSegments: ['壳'], unitPolicy: { a: 1 } })).not.toHaveProperty('systemSegments');
+    expect(activationPayload('voice', { ...QWEN, systemSegments: ['壳'], unitPolicy: { a: 1 } })).not.toHaveProperty('unitPolicy');
   });
 });

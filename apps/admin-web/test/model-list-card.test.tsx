@@ -221,7 +221,7 @@ describe('服务商标记与地址摘要', () => {
     expect(entryWhere(o5)).toBe('wss://h:1/v1/realtime · semantic-v5');
     // 条目没存协议、或存着不在 omni 词表里的历史协议：摘要一律给「使用」时真正会写的那个（entryWireDialect）
     expect(entryWhere({ ...o5, dialect: undefined })).toBe('wss://h:1/v1/realtime · semantic-v5');
-    expect(entryWhere({ ...o5, dialect: 'semantic-v4' })).toBe('wss://h:1/v1/realtime · semantic-v5');
+    expect(entryWhere({ ...o5, dialect: 'bogus' as SavedVoiceEndpoint['dialect'] })).toBe('wss://h:1/v1/realtime · semantic-v5');
     expect(entryWhere({ ...o5, provider: 'gpt-live', backendWsUrl: 'wss://gw.example/v1/live/sessions', voice: 'cedar' })).toBe('gw.example · gpt-live-1 · cedar');
     expect(entryWhere({ ...o5, provider: 'moss-live', backendWsUrl: 'wss://ruiyumaas.com/v1/realtime' })).toBe('ruiyumaas.com');
     expect(entryWhere({ ...o5, provider: 'gemini-live', backendWsUrl: 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent', model: 'models/gemini-4-live', voice: 'Zephyr' })).toBe('generativelanguage.googleapis.com · models/gemini-4-live · Zephyr');

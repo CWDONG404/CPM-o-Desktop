@@ -57,8 +57,6 @@ export const SESSION_ROTATION_CURRENT_ID = 'current';
 export const TASKS_PAGE_MAX_LIMIT = 200;
 
 export const MSG_MEMORY_NOT_WIRED = 'memory gateway not wired (start via core app)';
-/** O5 部署原生配方网关未注入时的提示（/o5/native-recipe）。 */
-export const MSG_O5_RECIPE_NOT_WIRED = 'o5 recipe gateway not wired (start via core app)';
 export const HTTP_SERVICE_UNAVAILABLE = 503;
 export const HTTP_BAD_REQUEST = 400;
 export const HTTP_UNAUTHORIZED = 401;

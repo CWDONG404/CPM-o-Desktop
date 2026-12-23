@@ -1,7 +1,7 @@
 /**
- * 服务端指明出错配置项的「未配置」（session.state.errorKind=unconfigured + errorField，10-13 v4 参考音频读不出来）：
+ * 服务端指明出错配置项的「未配置」（session.state.errorKind=unconfigured + errorField）：
  * - store → link：deriveVoiceLink 把 errorField 与 error 原文带进 link（只在 unconfigured 档；别的档不带）；
- * - 措辞：落在参考音频两个键上 →「参考音频不可用」，别的键 → 笼统「语音模型配置有误」；标签短词「配置有误」；没有 errorField 一律照旧；
+ * - 措辞：指明了出错配置项 →「语音模型配置有误」；标签短词「配置有误」；没有 errorField 一律照旧；
  * - 「去设置」深链：errorField=`<命名空间>.<键>` → /settings?ns=<命名空间>&field=<键>；没有 / 形状不对 → 端点字段（O5_SETTINGS_PATH）；
  * - 状态条：标题 = 准确的一句话，说明 = 服务端原文（去掉「语音模型配置有误：」重复前缀），开始页（hideUnconfigured）也显示；
  *   「端点没填」那种在开始页仍不显示（就绪清单承接）。
@@ -46,16 +46,16 @@ import { seedStore } from './helpers/ssrStore';
 const ENDPOINT = 'wss://model.invalid/e/demo/v1/realtime';
 const zh = getMessages('zh-CN').shell;
 /** core interaction-bridge 预检 init 参考音频失败时的原文形状（`语音模型配置有误：<initAudioProblem>`）。 */
-const AUDIO_PROBLEM = 'TTS Prompt 音频（o5-adapter.ttsPromptAudioPath）读不出来：/opt/ref/tts_prompt.wav（ENOENT）';
+const AUDIO_PROBLEM = 'decodingPolicy 取值不认识：bogus';
 const AUDIO_ERROR = `语音模型配置有误：${AUDIO_PROBLEM}`;
 
 /** 服务端拒绝开会话（未配置类）的 session.state。 */
 function rejected(extra: Partial<SessionStateMessage> = {}): SessionStateMessage {
-  return { type: 'session.state', active: false, muted: false, errorKind: 'unconfigured', error: AUDIO_ERROR, errorField: 'o5-adapter.ttsPromptAudioPath', ...extra };
+  return { type: 'session.state', active: false, muted: false, errorKind: 'unconfigured', error: AUDIO_ERROR, errorField: 'o5-adapter.decodingPolicy', ...extra };
 }
 
 function input(partial: Partial<VoiceLinkInput>): VoiceLinkInput {
-  return { configLoaded: true, backendWsUrl: ENDPOINT, dialect: 'semantic-v4', status: 'connected', session: null, ...partial };
+  return { configLoaded: true, backendWsUrl: ENDPOINT, dialect: 'semantic-v5', status: 'connected', session: null, ...partial };
 }
 
 /** 整组件静态渲染（配置读到：端点已填 = 就绪清单那条已过）；endpoint 传空串 = 端点没填。 */
@@ -66,7 +66,7 @@ function renderBar(props: React.ComponentProps<typeof LinkStatusBar>, endpoint =
     label: '语音模型',
     fields: [
       { key: 'backendWsUrl', value: endpoint },
-      { key: 'dialect', value: 'semantic-v4' },
+      { key: 'dialect', value: 'semantic-v5' },
     ],
   });
   return renderToStaticMarkup(
@@ -90,7 +90,7 @@ beforeEach(() => {
 describe('store → link（deriveVoiceLink）', () => {
   it('unconfigured + errorField：link 带 errorField 与原因原文，仍算需要处理', () => {
     const link = deriveVoiceLink(input({ session: rejected() }));
-    expect(link).toMatchObject({ state: 'unconfigured', errorKind: 'unconfigured', errorField: 'o5-adapter.ttsPromptAudioPath', reason: AUDIO_ERROR, endpointConfigured: true });
+    expect(link).toMatchObject({ state: 'unconfigured', errorKind: 'unconfigured', errorField: 'o5-adapter.decodingPolicy', reason: AUDIO_ERROR, endpointConfigured: true });
     expect(voiceLinkNeedsAttention(link.state)).toBe(true);
   });
 
@@ -106,17 +106,15 @@ describe('store → link（deriveVoiceLink）', () => {
     expect(failed.state).toBe('failed');
     expect(failed).not.toHaveProperty('errorField');
     // 端点描述的后缀措辞是「协议」（shell.voiceLink.dialect；运行键名仍叫 dialect）
-    expect(deriveVoiceLink(input({ status: 'idle', session: rejected() }))).toEqual({ state: 'ready', endpointConfigured: true, target: `${ENDPOINT}（协议 semantic-v4）` });
+    expect(deriveVoiceLink(input({ status: 'idle', session: rejected() }))).toEqual({ state: 'ready', endpointConfigured: true, target: `${ENDPOINT}（协议 semantic-v5）` });
   });
 });
 
 describe('措辞与深链', () => {
-  it('参考音频两个键 →「参考音频不可用」；别的键 →「语音模型配置有误」；标签短词「配置有误」', () => {
+  it('指明了出错配置项 →「语音模型配置有误」；标签短词「配置有误」', () => {
     const tts = deriveVoiceLink(input({ session: rejected() }));
-    const systemRef = deriveVoiceLink(input({ session: rejected({ errorField: 'o5-adapter.systemRefAudioPath' }) }));
     const other = deriveVoiceLink(input({ session: rejected({ errorField: 'o5-adapter.decodingPolicy' }) }));
-    expect(voiceLinkLabel(tts)).toBe('参考音频不可用');
-    expect(voiceLinkLabel(systemRef)).toBe('参考音频不可用');
+    expect(voiceLinkLabel(tts)).toBe('语音模型配置有误');
     expect(voiceLinkLabel(other)).toBe('语音模型配置有误');
     expect(voiceLinkTag(tts.state, tts)).toEqual({ text: '配置有误', color: 'gold' });
     // 没有 errorField：照旧
@@ -125,25 +123,25 @@ describe('措辞与深链', () => {
   });
 
   it('「去设置」：errorField → /settings?ns=&field= 深链（设置页能解析回同一个字段）；没有 / 形状不对 / 非 unconfigured → 端点字段', () => {
-    const path = voiceLinkSettingsPath({ state: 'unconfigured', errorField: 'o5-adapter.ttsPromptAudioPath' });
-    expect(path).toBe('/settings?ns=o5-adapter&field=ttsPromptAudioPath');
-    expect(parseSettingsQuery(path)).toEqual({ ns: 'o5-adapter', field: 'ttsPromptAudioPath' });
-    expect(voiceLinkSettingsPath({ state: 'unconfigured', errorField: 'o5-adapter.systemRefAudioPath' })).toBe('/settings?ns=o5-adapter&field=systemRefAudioPath');
+    const path = voiceLinkSettingsPath({ state: 'unconfigured', errorField: 'o5-adapter.decodingPolicy' });
+    expect(path).toBe('/settings?ns=o5-adapter&field=decodingPolicy');
+    expect(parseSettingsQuery(path)).toEqual({ ns: 'o5-adapter', field: 'decodingPolicy' });
+    expect(voiceLinkSettingsPath({ state: 'unconfigured', errorField: 'o5-adapter.checkpointProfileId' })).toBe('/settings?ns=o5-adapter&field=checkpointProfileId');
     expect(voiceLinkSettingsPath({ state: 'unconfigured' })).toBe(O5_SETTINGS_PATH);
     expect(O5_SETTINGS_PATH).toBe('/settings?ns=o5-adapter&field=backendWsUrl');
-    for (const malformed of ['ttsPromptAudioPath', '.ttsPromptAudioPath', 'o5-adapter.']) {
+    for (const malformed of ['decodingPolicy', '.decodingPolicy', 'o5-adapter.']) {
       expect(voiceLinkSettingsPath({ state: 'unconfigured', errorField: malformed })).toBe(O5_SETTINGS_PATH);
     }
-    expect(voiceLinkSettingsPath({ state: 'failed', errorField: 'o5-adapter.ttsPromptAudioPath' })).toBe(O5_SETTINGS_PATH);
+    expect(voiceLinkSettingsPath({ state: 'failed', errorField: 'o5-adapter.decodingPolicy' })).toBe(O5_SETTINGS_PATH);
   });
 
-  it('说明去重前缀：标题（当前语言 + 基准语言）之外，带 errorField 时也认服务端固定的「语音模型配置有误」', () => {
+  it('说明去重前缀：标题（当前语言 + 基准语言），带 errorField 时也认服务端固定的「语音模型配置有误」', () => {
     const tts = deriveVoiceLink(input({ session: rejected() }));
-    expect(voiceLinkReasonPrefixes(tts)).toEqual(['参考音频不可用', '语音模型配置有误']);
+    expect(voiceLinkReasonPrefixes(tts)).toEqual(['语音模型配置有误']);
     expect(voiceLinkReasonPrefixes({ state: 'unconfigured' })).toEqual(['语音模型未配置']);
     useLocaleStore.getState().setPreference('en');
     try {
-      expect(voiceLinkReasonPrefixes(tts)).toEqual(['Reference audio unavailable', '参考音频不可用', 'Voice model misconfigured', '语音模型配置有误']);
+      expect(voiceLinkReasonPrefixes(tts)).toEqual(['Voice model misconfigured', '语音模型配置有误']);
     } finally {
       useLocaleStore.getState().setPreference('zh-CN');
     }
@@ -151,9 +149,9 @@ describe('措辞与深链', () => {
 });
 
 describe('状态条（LinkStatusBar）', () => {
-  it('开始页（hideUnconfigured）也显示：标题「参考音频不可用」、说明是服务端原文（去掉重复前缀）、有「去设置」，不再叫人填端点', () => {
+  it('开始页（hideUnconfigured）也显示：标题「语音模型配置有误」、说明是服务端原文（去掉重复前缀）、有「去设置」，不再叫人填端点', () => {
     const html = renderBar(START_PAGE);
-    expect(html).toContain('参考音频不可用');
+    expect(html).toContain('语音模型配置有误');
     expect(html).toContain(AUDIO_PROBLEM);
     expect(html).not.toContain(AUDIO_ERROR);
     expect(html).toContain(getMessages('zh-CN').common.goSettings);
@@ -162,7 +160,7 @@ describe('状态条（LinkStatusBar）', () => {
   });
 
   it('对话页（problemsOnly）同样显示；别的字段用笼统标题；没给原文时说明用兜底一句', () => {
-    expect(renderBar({ problemsOnly: true })).toContain('参考音频不可用');
+    expect(renderBar({ problemsOnly: true })).toContain('语音模型配置有误');
     seedStore(useInteractionSessionStore, { session: rejected({ errorField: 'o5-adapter.decodingPolicy', error: '语音模型配置有误：decodingPolicy 取值不认识' }) });
     const other = renderBar({ problemsOnly: true });
     expect(other).toContain('语音模型配置有误');

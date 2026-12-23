@@ -1,7 +1,6 @@
 /** "settings" 표면 문구(구조는 zh-CN/settings.ts 와 일치해야 합니다). */
 import type { settings as zh } from '../zh-CN/settings';
 import type { Shape } from '../zh-CN';
-import { o5Recipe } from './o5-recipe';
 
 export const settings: Shape<typeof zh> = {
   page: {
@@ -47,7 +46,7 @@ export const settings: Shape<typeof zh> = {
   },
   sections: {
     models: { label: '모델 및 엔드포인트', description: '음성 모델은 듣고 말하고, 작업 모델은 일을 합니다. 각각 하나씩 저장하고 「사용」을 누르면 시작할 수 있으며, 추가·편집은 2단계 페이지에서 합니다. 음성 인식, 메모리 검색, 작업 분배 판정은 ‘추가 모델 기능’에, 세션 예열, 라운드 상한과 시간 제한 등 나머지 매개변수는 각 섹션 제목 줄의 ‘고급 설정’에 있습니다' },
-    voice: { label: '음색', description: '음성 모델이 어떤 목소리로 말할지: 기본 제공 음색을 고르거나 내 목소리를 가져오기 / 녹음합니다. semantic-v4 음성 모델에만 적용되며, 바꾸면 다음 세션부터 적용됩니다', keywords: '음색 목소리 보이스 화자 참조 오디오 녹음 voice' },
+    voice: { label: '음색', description: '음성 모델이 어떤 목소리로 말할지: 기본 제공 음색을 고르거나 내 목소리를 가져오기 / 녹음합니다. semantic-v5 음성 모델에만 적용되며, 바꾸면 다음 세션부터 적용됩니다', keywords: '음색 목소리 보이스 화자 참조 오디오 녹음 voice' },
     conversation: { label: '대화', description: '세션 연결 방식과 세션 전환 시 기억을 이어 가는 방법. 프롬프트는 「시스템 프롬프트」, 호출어와 얼굴 감지는 ‘자동화’ 페이지 › 설정, 화자 잠금은 「권한 및 보안」에 있습니다' },
     prompts: { label: '시스템 프롬프트', description: '언어별(중국어 / 영어 / 사용자 언어) 음성 모델 작업 프롬프트와 위임 규칙, 작업 모델 시스템 프롬프트, 언어별 프롬프트 미리보기' },
     permission: { label: '권한 및 보안', description: '백그라운드가 일하기 전에 먼저 물어볼지(등급. 고위험 도구 접두사와 승인 시간 제한은 ‘고급 설정’), 명령 실행의 허용 목록과 차단 규칙, 주인 목소리만 듣는 화자 잠금' },
@@ -473,11 +472,6 @@ export const settings: Shape<typeof zh> = {
     invalidJson: 'JSON 형식이 잘못되었습니다',
     tagsPlaceholder: 'Enter를 눌러 항목 추가',
     lockReason: (reason: string): string => `잠긴 이유: ${reason}`,
-    o5LocalAudio: {
-      placeholder: (builtin: string): string => `이 컴퓨터의 WAV 절대 경로 또는 ${builtin}(번들된 학습용 참조 오디오)`,
-      help: (builtin: string): string =>
-        `현재 프로토콜 semantic-v4: 이 컴퓨터에 있는 WAV 파일의 절대 경로(~/로 시작해도 됨) 또는 ${builtin}(번들된 학습용 참조 오디오)을 입력하세요. 세션을 시작할 때 읽어서 base64 WAV로 init과 함께 업로드하며, 더 이상 배포 서버의 경로가 아닙니다.`,
-    },
   },
   agents: {
     title: '서브 에이전트 프로필',
@@ -564,16 +558,6 @@ export const settings: Shape<typeof zh> = {
       fileLocked: '목록은 설정 파일에서 제공되어 여기서는 읽기 전용입니다',
       activated: (label: string): string => `‘${label}’(으)로 전환했습니다`,
       activateFailed: (reason: string): string => `전환 실패: ${reason}`,
-      staleAudioLocal: (fields: readonly string[], builtin: string): string =>
-        `${fields.map((field) => `‘${field}’`).join(', ')}에 이전 값(모델 배포 서버의 경로로 입력한 값)이 그대로 남아 있습니다. semantic-v4에는 이 컴퓨터의 WAV 경로 또는 ${builtin}이 필요합니다. 이 섹션의 ‘고급 설정’에서 고치지 않으면 세션을 시작할 때 오류가 납니다`,
-      staleAudioServer: (fields: readonly string[], dialect: string): string =>
-        `${fields.map((field) => `‘${field}’`).join(', ')}에 이전 로컬 경로 또는 builtin: 참조가 그대로 남아 있습니다. ${dialect} 프로토콜에는 모델 배포 서버의 경로가 필요합니다. 이 섹션의 ‘고급 설정’에서 고치지 않으면 세션을 시작할 때 오류가 납니다`,
-      recipeSwitchTitle: (label: string, from: string, to: string): string => `"${label}"(으)로 전환했지만(${from} → ${to}) 이 설정에는 레시피가 다 저장되어 있지 않습니다`,
-      recipeSwitchDetail: (fields: readonly string[], from: string): string =>
-        `"${fields.join('", "')}"은(는) 아직 ${from} 때의 값이라 연결되지 않거나 말하지 않을 수 있습니다. 추천 레시피를 한 번에 적용할 수 있습니다(이 항목의 프로토콜과 주소로 미리 선택). 엔드포인트, 토큰과 TLS 인증서는 이 설정을 그대로 따릅니다`,
-      applyRecipe: '추천 레시피 적용',
-      recipeRemembered: (label: string): string => `레시피를 "${label}"에 기록했습니다. 이후 "사용"하면 함께 복원됩니다`,
-      recipeRememberFailed: (reason: string): string => `레시피는 적용했지만 항목에 기록하지 못했습니다: ${reason}`,
       helpActive: '이 항목을 사용 중입니다. 상태는 준비 점검 / 세션 연결에서 옵니다. 오른쪽 버튼으로 편집·연결 테스트·삭제할 수 있습니다',
       helpInactive: '행(또는 ‘사용’)을 클릭하면 실행 설정에 기록되어 다음 연결부터 적용됩니다. 항목에 키가 저장되어 있지 않으면 현재 값을 유지합니다',
       helpVirtual: '이전 코어에는 저장 목록 키가 없습니다. 이 행은 실행 키의 현재 값을 그대로 보여 주며 ‘편집’은 전체 설정 패널을 엽니다',
@@ -586,7 +570,7 @@ export const settings: Shape<typeof zh> = {
       newVoice: '음성 모델 추가',
       newBrain: '작업 모델 추가',
       editTitle: (label: string): string => `편집 · ${label}`,
-      fallbackVoice: '서비스 제공자를 고르고 이름과 WS 주소만 있으면 저장할 수 있습니다. ‘저장’은 목록에만 넣고, ‘저장 후 사용’은 실행 키에도 기록합니다. 레시피는 목록 제목 줄의 ‘네이티브 레시피 가져오기’로 실행 키에 기록합니다. 프리셋이 포함된 경우 위쪽 "프리셋으로 채우기"로 한 번에 채울 수 있습니다. 항목이 사용 중일 때 "현재 레시피 기록"을 해 두면 다음에 "사용"할 때 함께 복원됩니다',
+      fallbackVoice: '서비스 제공자를 고르고 이름과 WS 주소만 있으면 저장할 수 있습니다. ‘저장’은 목록에만 넣고, ‘저장 후 사용’은 실행 키에도 기록합니다. 프리셋이 포함된 경우 위쪽 "프리셋으로 채우기"로 한 번에 채울 수 있습니다. 항목이 사용 중일 때 "현재 레시피 기록"을 해 두면 다음에 "사용"할 때 함께 복원됩니다',
       fallbackBrain: '서비스 제공자를 고르면 엔드포인트와 기본 모델 이름이 채워지고, API 키를 더하면 저장할 수 있습니다. ‘저장’은 목록에만 넣고, ‘저장 후 사용’은 실행 키에도 기록합니다',
       fields: {
         label: '이름',
@@ -595,12 +579,12 @@ export const settings: Shape<typeof zh> = {
         token: 'Token',
         tokenHelp: '백엔드 인증 토큰. 로컬 단일 DB에 평문 저장(내보내기 시 마스킹). 비워 두면 ‘사용’ 시 실행 키의 기존 Token을 바꾸지 않습니다',
         dialect: '프로토콜',
-        dialectHelp: '게이트웨이 프로토콜: semantic-v3 / semantic-v4(로컬 WAV 또는 builtin:) / semantic-v5(기본; ref_audio_lang로 중국어 또는 영어를 선택하며 WAV를 업로드하지 않음) / realtime-plain. 배포 측과 일치해야 합니다',
+        dialectHelp: '게이트웨이 프로토콜: semantic-v5(기본; ref_audio_lang로 중국어 또는 영어를 선택하며 WAV를 업로드하지 않음) / gpt-live / moss-live / gemini-live / qwen-omni-realtime. 배포 측과 일치해야 합니다',
         refAudioLang: '참조 음성 언어',
         refAudioLangHelp: 'semantic-v5는 URL 매개변수로 중국어 또는 영어 음색을 선택하며 로컬 참조 오디오를 업로드하지 않습니다.',
         refAudioLangOptions: { zh: '중국어', en: '영어' },
         recipe: '레시피',
-        recipeHelp: 'Checkpoint 프로필은 기본적으로 배포를 따릅니다. 세션 시작 시 프로필을 보내지 않고 배포가 기동할 때 등록한 프로필을 쓰므로, 엔드포인트를 바꿔도 직접 입력할 필요가 없습니다. 항목에 프로필이 고정된 경우(예전에 ‘현재 설정’에서 가져온 항목 등)에만 전송되며, 배포와 다르면 세션이 거부됩니다 — ‘배포 따르기’로 해제하세요. TTS Prompt 음성 / 시스템 참조 오디오 경로는 스냅샷입니다(의미는 프로토콜에 따라 다릅니다: v3는 모델 배포 서버의 경로, v4는 이 컴퓨터의 WAV 또는 builtin:). 셸 텍스트와 unit policy(v4는 디코딩 정책 포함)도 스냅샷입니다. 저장한 항목은 "사용" 시 다시 기록되고, 저장하지 않은 항목은 현재 값을 유지합니다. 항목이 사용 중일 때 "현재 레시피 기록"으로 실행 중인 값을 항목에 기록하고, "레시피 지우기"로 현재 값 유지로 돌아갈 수 있습니다',
+        recipeHelp: 'Checkpoint 프로필은 기본적으로 배포를 따릅니다. 세션 시작 시 프로필을 보내지 않고 배포가 기동할 때 등록한 프로필을 쓰므로, 엔드포인트를 바꿔도 직접 입력할 필요가 없습니다. 항목에 프로필이 고정된 경우(예전에 ‘현재 설정’에서 가져온 항목 등)에만 전송되며, 배포와 다르면 세션이 거부됩니다 — ‘배포 따르기’로 해제하세요. 셸 텍스트, unit policy, 디코딩 정책은 스냅샷입니다. 저장한 항목은 "사용" 시 다시 기록되고, 저장하지 않은 항목은 현재 값을 유지합니다. 항목이 사용 중일 때 "현재 레시피 기록"으로 실행 중인 값을 항목에 기록하고, "레시피 지우기"로 현재 값 유지로 돌아갈 수 있습니다',
         note: '메모',
         noteHelp: '선택 사항, 본인만 봅니다',
         provider: '서비스 제공자',
@@ -613,9 +597,9 @@ export const settings: Shape<typeof zh> = {
         apiKeyHelp: '로컬 단일 DB에 평문 저장(내보내기 시 마스킹). 비워 두면 ‘사용’ 시 실행 키의 기존 키를 바꾸지 않습니다',
         protocol: '프로토콜',
         tls: 'TLS 인증서 검증 건너뛰기',
-        tlsHelp: '자체 서명 / 사내 CA 인증서를 쓰는 wss 배포는 "건너뛰기", 공개 엔드포인트는 "건너뛰지 않음"을 고르세요. "현재 설정 유지"는 "사용" 시 이 스위치를 바꾸지 않습니다(예전 항목의 기본값). 이 엔드포인트와 함께 저장되고 "사용" 시 실행 키에 기록되며, "연결 테스트"도 이 설정으로 진행합니다. 레시피는 이 스위치를 쓰지 않고 항목만 이 값을 가집니다. 로컬 실험 전용입니다. 시스템 CA를 쓰려면 시작할 때 NODE_EXTRA_CA_CERTS를 설정하세요',
+        tlsHelp: '자체 서명 / 사내 CA 인증서를 쓰는 wss 배포는 "건너뛰기", 공개 엔드포인트는 "건너뛰지 않음"을 고르세요. "현재 설정 유지"는 "사용" 시 이 스위치를 바꾸지 않습니다(예전 항목의 기본값). 이 엔드포인트와 함께 저장되고 "사용" 시 실행 키에 기록되며, "연결 테스트"도 이 설정으로 진행합니다.  로컬 실험 전용입니다. 시스템 CA를 쓰려면 시작할 때 NODE_EXTRA_CA_CERTS를 설정하세요',
         standalone: '독립 텍스트 채널(standalone)',
-        standaloneHelp: 'CPM-o Desktop이 input.standalone으로 음성 모델에 텍스트 / 이벤트를 직접 보낼 수 있게 합니다(입력한 텍스트, 백그라운드 질문 읽어 주기, 능동적 진행 상황, 백그라운드 알림). v4는 기본으로 켜집니다(추가하거나 semantic-v4로 바꿀 때 자동으로 "켜기"). "현재 설정 유지"는 "사용" 시 이 스위치를 바꾸지 않습니다(예전 항목의 기본값). 도구 호출이 꺼진 세션에서는 보내지 않습니다. 이 엔드포인트와 함께 저장되고 "사용" 시 실행 키에 기록됩니다',
+        standaloneHelp: 'CPM-o Desktop이 input.standalone으로 음성 모델에 텍스트 / 이벤트를 직접 보낼 수 있게 합니다(입력한 텍스트, 백그라운드 질문 읽어 주기, 능동적 진행 상황, 백그라운드 알림). semantic-v5에서는 기본으로 켜집니다. "현재 설정 유지"는 "사용" 시 이 스위치를 바꾸지 않습니다(예전 항목의 기본값). 도구 호출이 꺼진 세션에서는 보내지 않습니다. 이 엔드포인트와 함께 저장되고 "사용" 시 실행 키에 기록됩니다',
       },
       placeholder: { label: '이 설정의 이름을 지으세요', wsUrl: 'wss://host:port/v1/realtime', endpoint: 'https://api.example.com/v1', model: '모델 이름 입력 또는 선택', note: '선택 사항' },
       secretSaved: (masked: string): string => `저장됨(${masked}), 입력하면 교체`,
@@ -625,8 +609,6 @@ export const settings: Shape<typeof zh> = {
       profileFollow: '프로필: 배포 따르기',
       profilePinned: (id: string): string => `프로필 고정: ${id}`,
       unpinProfile: '배포 따르기',
-      ttsPrompt: (path: string): string => `TTS Prompt ${path}`,
-      systemRef: (path: string): string => `시스템 참조 오디오 ${path}`,
       segmentsNone: '셸 없음',
       segments: (n: number): string => `셸 텍스트 ${n}개 구간`,
       unitPolicyFollow: 'unit policy 배포 따름',
@@ -664,7 +646,7 @@ export const settings: Shape<typeof zh> = {
       providers: { omni: 'MiniCPM-o(Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live', 'gemini-live': 'Gemini Live', 'qwen-omni-realtime': 'Qwen-Omni Realtime' },
       providerHelp: 'MiniCPM-o(Omni / MiniCPM-o 5.5): 전이중 실시간 음성 모델로 FC duplex 게이트웨이를 통해 연결하며, 배포가 노출한 WS 주소를 입력합니다. 프로토콜과 레시피는 이 제공자에만 적용됩니다. OpenAI GPT-Live(gpt-live-1): OpenAI의 실시간 음성 모델로 Bearer 인증을 쓰며 공식 엔드포인트나 호환 게이트웨이로 연결합니다. 세션은 분 단위로 과금되고 비디오는 지원하지 않으며, 자료 조회·작업 실행은 그대로 백그라운드에 맡깁니다. Gemini Live: Google의 실시간 음성 모델로 기본 모델은 models/gemini-4-live, 기본 음색은 Zephyr이며 x-goog-api-key 인증을 쓰고 도구 호출을 지원하며 비디오는 지원하지 않습니다. Qwen-Omni Realtime: Alibaba Qwen의 실시간 음성 모델로 기본 모델은 qwen3.8-omni-flash-realtime, 기본 음색은 Tina이며 Bearer 인증을 쓰고 도구 호출을 지원하며 비디오는 지원하지 않습니다',
       wsUrlHelp: {
-        omni: 'MiniCPM-o 5.5 backend WebSocket 주소이며 ws:// 또는 wss://로 시작해야 합니다. 배포 포트는 바뀔 수 있으니 연결이 안 되면 먼저 배포 생존을 확인한 뒤 포트를 확인하세요. MiniCPM-o 5.5 Realtime API v4 배포는 wss://<호스트>:<포트>/e/<엔드포인트>/v1/realtime 형식입니다(프로토콜은 semantic-v4 선택, 자체 서명 인증서라면 아래 "TLS 인증서 검증 건너뛰기"를 "건너뛰기"로 고르세요)',
+        omni: 'MiniCPM-o 5.5 backend WebSocket 주소이며 ws:// 또는 wss://로 시작해야 합니다. 배포 포트는 바뀔 수 있으니 연결이 안 되면 먼저 배포 생존을 확인한 뒤 포트를 확인하세요. MiniCPM-o 5.5 배포는 wss://<호스트>:<포트>/e/<엔드포인트>/v1/realtime 형식입니다(프로토콜은 semantic-v5 선택, 자체 서명 인증서라면 아래 "TLS 인증서 검증 건너뛰기"를 "건너뛰기"로 고르세요)',
         'gpt-live': 'GPT-Live 세션 WebSocket 주소: 공식 wss://api.openai.com/v1/live/sessions 또는 호환 게이트웨이의 같은 경로(예: wss://<게이트웨이>/v1/live/sessions)',
         'moss-live': 'MOSS Live ruiyu 직결 WebSocket 주소: wss://ruiyumaas.com/v1/realtime. model 쿼리 기본값은 moss-live-1.0이며, 주소에 model=이 있으면 그 값을 사용합니다',
         'gemini-live': 'Gemini Live 공식 WebSocket 주소: wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent. 모델 이름은 setup.model에 들어갑니다(아래 "모델 이름", 기본값 models/gemini-4-live). 기본 음색은 Zephyr입니다',
@@ -759,7 +741,6 @@ export const settings: Shape<typeof zh> = {
     notConnected: '연결 안 됨',
     checkFailed: '연결 테스트 요청에 실패했습니다',
   },
-  o5Recipe,
   compact: {
     advanced: (n: number): string => `고급 설정 (${n})`,
     advancedTitle: '고급 설정',

@@ -307,7 +307,7 @@ export interface InteractionSessionState extends SessionFrameView {
    */
   disconnect(options?: { keepBackground?: boolean }): void;
   /**
-   * 文本通道：打字发给语音模型（text.input → core 译 input.standalone；semantic-v4 编成 input.standalone_event）。
+   * 文本通道：打字发给语音模型（text.input → core 译 input.standalone；semantic-v5 编成 input.standalone_event）。
    * 协议不支持时服务端静默丢弃——输入框是否可用看 session.textChannel（后端按协议 + 本会话工具调用开关给出），这里不判协议。
    */
   sendText(text: string): boolean;
@@ -1507,7 +1507,7 @@ export const useInteractionSessionStore = create<InteractionSessionState>()((set
     /**
      * 可交互卡片点选：卡片上的元素带 actionId 时，点选经 card.event 上行到 brain 处理，
      * 回应是后续下发的 card.update（新卡）——这里不留任何本地状态，只发送事件。
-     * 绕过 MiniCPM-o 5.5 模型（semantic-v3 / realtime-plain 部署不支持 input.standalone；semantic-v4 虽支持，点选仍直达后台），点选不进模型上下文。
+     * 绕过 MiniCPM-o 5.5 模型（semantic-v5/第三方 provider 的文本通道另说，点选仍直达后台），点选不进模型上下文。
      */
     sendCardEvent({ cardId, eventId, actionId, payload }) {
       if (get().status !== 'connected') return;

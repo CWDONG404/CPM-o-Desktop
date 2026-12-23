@@ -18,8 +18,7 @@ export const onboarding: Shape<typeof zh> = {
       title: 'Voice model (MiniCPM-o 5.5)',
       brief: 'Required · conversational model for voice sessions',
       intro:
-        'This model listens to you and answers out loud in voice sessions; without it you cannot start talking. Enter the address of the voice model service, plus a token if it requires authentication. ' +
-        'Spoken replies are on by default, so you also need a reference audio (TTS prompt audio). If you are not sure about the protocol or the audio, use "Fetch native recipe" below to fill them in.',
+        'The voice session uses it to listen and answer — without it you cannot talk. Enter the address of the voice model service and, if it needs authentication, the token.',
     },
     brain: {
       title: 'Task model',
@@ -79,10 +78,6 @@ export const onboarding: Shape<typeof zh> = {
   preferences: {
     kwsTitle: 'Wake word',
     kwsHint: 'Once "Call its name to talk" is on in Settings › Desktop pet (off by default), saying a wake word here starts a conversation; when off, the wake-word worker does not run',
-  },
-  voice: {
-    recipeTitle: 'Fill in automatically (optional)',
-    recipeHint: 'If the voice model service can provide its own recommended settings (reference audio, prompt segments and so on), fetch them in one click: you preview them first, and nothing is written until you confirm. Save the model endpoint above before fetching.',
   },
   appearance: {
     continueHint: 'You can still continue: go on to the next step and adjust this later in Settings › Appearance.',

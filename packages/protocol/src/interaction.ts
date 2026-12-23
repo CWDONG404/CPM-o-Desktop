@@ -157,8 +157,8 @@ export type SessionEndMessage = z.infer<typeof sessionEndMessageSchema>;
 
 /**
  * 文本通道：用户打字发给语音模型（不经麦克风）。core 桥译为 MiniCPM-o 5.5 `input.standalone`
- * 注入小脑上下文——注意 semantic-v3 / realtime-plain worker 不支持该帧型（方言层静默丢弃，
- * 文字仍进 Fork 供后台任务使用）；semantic-v4 在工具调用开着（fc_duplex=true）的会话里编码成
+ * 注入小脑上下文——注意 历史方言 worker 不支持该帧型（方言层静默丢弃，
+ * 文字仍进 Fork 供后台任务使用）；semantic-v5 在工具调用开着（fc_duplex=true）的会话里编码成
  * `input.standalone_event`（关工具调用的普通双工会话不发）；前端据 session.state.textChannel 判断是否展示输入框。
  */
 export const textInputMessageSchema = z.object({
@@ -233,7 +233,7 @@ export type ClientPhotoResultMessage = z.infer<typeof clientPhotoResultMessageSc
  * - cardId：卡片所在任务（delegationId；可缺省——无在跑任务时后台以"卡片会话级"处理）；
  * - eventId：卡片声明的交互组标识（choice/chart 卡的 eventId）；
  * - actionId：被点元素的操作标识（card.event 下行据此路由——后台处理点选、产新卡）。
- * semantic-v3 真机 O5 不支持 input.standalone（v4 的 standalone_event 也只承载文字），故这条通道绝不进 worker（防杀会话红线）。
+ * 旧方言 真机 O5 不支持 input.standalone（v4 的 standalone_event 也只承载文字），故这条通道绝不进 worker（防杀会话红线）。
  */
 export const cardEventMessageSchema = z.object({
   type: z.literal('card.event'),
@@ -500,7 +500,7 @@ export const sessionStateMessageSchema = z.object({
   /** error 的类别（前端据此给「去设置 / 重试 / 看详情」动作；缺省=按 error 文案展示）。 */
   errorKind: z.enum(SESSION_ERROR_KINDS).optional(),
   /**
-   * 出错的配置键（`<命名空间>.<键>`，如 `o5-adapter.ttsPromptAudioPath`）：errorKind=unconfigured 且原因落在某个具体字段上时携带
+   * 出错的配置键（`<命名空间>.<键>`，如 `o5-adapter.decodingPolicy`）：errorKind=unconfigured 且原因落在某个具体字段上时携带
    * （v4 参考音频读不出来等），前端「去设置」据此深链到该字段、并把 error 原文作说明；缺省 = 未配置模型端点（backendWsUrl）。
    */
   errorField: z.string().min(1).optional(),
@@ -508,7 +508,7 @@ export const sessionStateMessageSchema = z.object({
   backendPhase: z.enum(SESSION_BACKEND_PHASES).optional(),
   /**
    * 冷启动追帧（active=true 且有积压时携带；缺省 = 没有积压 / 老服务端）：session.created 到了、但等 created 期间的上行
-   * 还压在 ACK 冷启动缓冲里（semantic-v4 实测 created 要 24–26 秒，created 后按每拍约 0.3 秒追 12–16 秒）。
+   * 还压在 ACK 冷启动缓冲里（semantic-v5 实测 created 要 24–26 秒，created 后按每拍约 0.3 秒追 12–16 秒）。
    * - 追帧中：backendPhase 仍报 preparing（不对外宣布就绪），units = 还没送进模型的 unit 数（1 unit = 1 秒音频，
    *   ≈ 模型比实时晚几秒），etaSeconds = 按追帧速度估的剩余秒数（估不出不带）；追到 ≤1 拍即报 ready、不再带本字段；
    *   两个数服务端每秒算一次并平滑：只降不升（连续 3 秒估计都更大才回升，每秒最多 +1），其余状态帧原样带上次的值；
@@ -559,7 +559,7 @@ export const sessionStateMessageSchema = z.object({
   fcEnabled: z.boolean().optional(),
   /** 本会话记忆空间（session.start.memoryNamespace 回显；缺省=共同记忆）。 */
   memoryNamespace: z.string().optional(),
-  /** 文本通道是否可用（方言支持 input.standalone 才 true：gpt-live；semantic-v4 另要求本会话工具调用开着）。 */
+  /** 文本通道是否可用（方言支持 input.standalone 才 true：gpt-live；semantic-v5 另要求本会话工具调用开着）。 */
   textChannel: z.boolean().optional(),
   /** 本会话是否把用户完整文字经 Fork 提供给后台。 */
   fullTextShared: z.boolean().optional(),
@@ -571,7 +571,7 @@ export const sessionStateMessageSchema = z.object({
    */
   agentMode: z.enum(['full', 'frontend-only', 'duplex-only']).optional(),
   /**
-   * 本场会话的音色（只有 semantic-v4 会话带；会话开始时定下，之后每一代连接沿用）：id（'' = 跟随模型设置）/ 名字 /
+   * 本场会话的音色（只有 semantic-v5 会话带；会话开始时定下，之后每一代连接沿用）：id（'' = 跟随模型设置）/ 名字 /
    * 模型服务回报的核对结果 check（ok / replaced / unreported，见 voice.ts sessionVoiceStateSchema）。老服务端不带。
    */
   voice: sessionVoiceStateSchema.optional(),

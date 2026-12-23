@@ -42,9 +42,9 @@ export const MEMORY_DB = ':memory:';
 /**
  * schema 迁移版本（PRAGMA user_version）。v1–v23 是 sqlite.ts 的 MIGRATIONS 数组（下标 = 版本 - 1）；
  * v24 起各开发线各占一个版本号、守卫式共存（见 sqlite.ts GUARDED_MIGRATIONS：v24 内部工具清理线 / v25 持久化线 /
- * v26 后台主动性线 / v27 审查与冒烟修复 / v28 路由线的过期提示词换新 … v33 音色库 / v34 照片 / v35 长期记忆事件 / v36 记忆事件合表），按版本号升序执行。
+ * v26 后台主动性线 / v27 审查与冒烟修复 / v28 路由线的过期提示词换新 … v33 音色库 / v34 照片 / v35 长期记忆事件 / v36 记忆事件合表 / v37 o5 v5 默认值与旧方言条目归一），按版本号升序执行。
  */
-export const SCHEMA_VERSION = 36;
+export const SCHEMA_VERSION = 37;
 
 /** 配置项首次写入（含种子默认值）的版本号。 */
 export const CONFIG_INITIAL_VERSION = 1;

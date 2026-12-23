@@ -589,7 +589,7 @@ export class MossLiveCodec implements WireCodec {
         };
       }
       default:
-        // 未知帧不进内部语义事件（与 realtime-plain 同纪律：不污染上层）
+        // 未知帧不进内部语义事件（不污染上层）
         return { events: [] };
     }
   }

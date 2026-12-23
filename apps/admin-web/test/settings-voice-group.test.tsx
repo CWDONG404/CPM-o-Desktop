@@ -58,8 +58,8 @@ const O5: ConfigNamespaceDescriptor = {
   version: 1,
   fields: [
     field('backendWsUrl', '模型端点', 'common'),
-    field('dialect', '协议', 'common', 'semantic-v4'),
-    field('voice', '音色', 'common', '', '语音模型用哪个音色（只对 semantic-v4 生效）。会话开始时定下，中途改了从下一场会话生效。'),
+    field('dialect', '协议', 'common', 'semantic-v5'),
+    field('voice', '音色', 'common', '', '语音模型用哪个音色（只对 semantic-v5 生效）。会话开始时定下，中途改了从下一场会话生效。'),
     field('tlsInsecureSkipVerify', '跳过 TLS 证书校验', 'advanced', false),
   ],
 };
@@ -96,11 +96,12 @@ describe('左栏与 VoicePane', () => {
     );
     expect(html).toMatch(/^<div class="cpm-voice-pane" data-pane="voice">/);
     expect(html).toContain('data-anchor="voices"');
-    expect(html).toContain('data-action="import-voice"');
-    expect(html).toContain('data-action="record-voice"');
-    expect(html).toContain('data-voice="follow"');
-    expect([...html.matchAll(/data-kind="preset"/g)]).toHaveLength(7);
-    expect(html).toContain('data-group="mine"');
+    // semantic-v5 只用 ref_audio_lang 选中文 / 英文预置音色：不提供音频导入 / 录制，也没有跟随 / 我的音色分组
+    expect(html).not.toContain('data-action="import-voice"');
+    expect(html).not.toContain('data-action="record-voice"');
+    expect(html).not.toContain('data-voice="follow"');
+    expect([...html.matchAll(/data-kind="preset"/g)]).toHaveLength(2);
+    expect(html).not.toContain('data-group="mine"');
     expect(html).not.toContain('cpm-model-section-title');
   });
 });
@@ -161,14 +162,14 @@ describe('入口：开始页「管理音色…」/ 对话页「音色设置」',
 });
 
 describe('六语', () => {
-  it('分组名 / 描述 / 搜索关键词 / 说明栏文案齐全；说明栏讲清只对 semantic-v4、下一场生效', () => {
+  it('分组名 / 描述 / 搜索关键词 / 说明栏文案齐全；说明栏讲清只对 semantic-v5、下一场生效', () => {
     const labels: Record<string, string> = { 'zh-CN': '音色', en: 'Voice', fr: 'Voix', ru: 'Голос', ja: '音色', ko: '음색' };
     for (const locale of LOCALES) {
       const m = getMessages(locale);
       expect(m.settings.sections.voice.label, locale).toBe(labels[locale]);
       expect(m.settings.sections.voice.description.trim(), locale).not.toBe('');
       expect(m.settings.sections.voice.keywords.toLowerCase(), locale).toContain('voice');
-      expect(m.voices.section.paneHelp, locale).toContain('semantic-v4');
+      expect(m.voices.section.paneHelp, locale).toContain('semantic-v5');
       expect(m.voices.section.paneHelp, locale).toContain('GPT-Live');
     }
   });

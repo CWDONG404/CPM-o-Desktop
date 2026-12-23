@@ -8,7 +8,7 @@
  *   或在语音会话里直接说出答案（委派路由器把那句话判成 answer，经 respond 提交，source='voice'）；
  *   超时：有合理默认值的按默认继续并注明假设，必需条件不编造（工具结果里写明）。
  * 分发：core 总线 topic `user.prompt`（bridge → WS `prompt.request`；能否念给用户按
- * interaction.voicePromptMode 与方言能力分档，semantic-v3 上只在该任务有多条未闭合调用时借较早一条回填澄清句，否则只弹卡）；
+ * interaction.voicePromptMode 与方言能力分档，旧方言 上只在该任务有多条未闭合调用时借较早一条回填澄清句，否则只弹卡）；
  * REST `GET /prompts` + `POST /prompts/:id/respond` 兜底（会话已结束的后台任务也能答）。
  */
 import { z } from 'zod';

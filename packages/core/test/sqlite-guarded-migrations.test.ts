@@ -182,7 +182,7 @@ describe('守卫式迁移：跨线漏跑补跑', () => {
   it('新库：一次走完到 SCHEMA_VERSION，v25 表与 cancel_reason 列都在', async () => {
     const ctx = await open(':memory:');
     expect(ctx.sqlite.db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(36);
+    expect(SCHEMA_VERSION).toBe(37);
     expect(hasTable(ctx, 'foreground_memory')).toBe(true);
     expect(hasTable(ctx, 'foreground_memory_events')).toBe(true);
     expect(hasTable(ctx, 'brain_task_events')).toBe(true);

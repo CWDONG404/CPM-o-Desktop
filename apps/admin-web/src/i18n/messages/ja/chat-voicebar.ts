@@ -45,7 +45,7 @@ export const voiceBar: Shape<typeof zhVoiceBar> = {
   stopScreenWithCamera: '画面 + カメラを停止',
   textPreparing: '音声モデルを準備中です。接続後に話せます…',
   textPlaceholder: 'テキストで送ることもできます…',
-  textUnsupported: '現在の音声モデルはテキスト入力に対応していません（semantic-v3 / realtime-plain にはテキストチャネルがありません。semantic-v4 は「ツール呼び出し」をオンにしてください）',
+  textUnsupported: '現在の音声モデルはテキスト入力に対応していません（semantic-v5 の「ツール呼び出し」オン時、GPT-Live、Gemini Live、Qwen-Omni Realtime のみ対応）',
   textInput: 'テキスト入力',
   image: {
     typeError: 'JPEG、PNG、WebP の画像のみ対応しています',

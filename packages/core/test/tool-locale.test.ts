@@ -5,7 +5,7 @@
  * - 中文原样返回同一引用；英文深拷贝、不改原定义；未知工具（动态扩展 / 任务模型工具）不动。
  */
 import { describe, expect, it } from 'vitest';
-import type { ToolDefinition } from '@cpmo/protocol';
+import { SHOW_CARD_CONTENT_BLOCK_TOOL_DEFINITION, type ToolDefinition } from '@cpmo/protocol';
 import { FOREGROUND_TOOLS } from '../src/plugins/interaction-bridge';
 import { TOOL_DESCRIPTIONS_EN } from '../src/plugins/interaction-bridge/tool-locale-en';
 import { localizeForegroundTools, nodeAtPath } from '../src/plugins/interaction-bridge/tool-locale';
@@ -23,16 +23,22 @@ describe('英文工具描述路径表', () => {
         continue;
       }
       for (const path of Object.keys(paths)) {
-        const holder = path === 'description' ? tool.function : nodeAtPath(tool.function, path);
-        if (typeof (holder as { description?: unknown } | undefined)?.description !== 'string') missing.push(`${name}:${path}`);
+        const holderOf = (fn: ToolDefinition['function']) => (path === 'description' ? fn : nodeAtPath(fn, path));
+        const hasDesc = (fn: ToolDefinition['function']) => typeof (holderOf(fn) as { description?: unknown } | undefined)?.description === 'string';
+        // contentBlockEnabled 打开时 show_card 换成带 tool_call_id 的版本（默认开）：路径可在任一版本上存在
+        const ok = hasDesc(tool.function) || (name === 'show_card' && hasDesc(SHOW_CARD_CONTENT_BLOCK_TOOL_DEFINITION.function));
+        if (!ok) missing.push(`${name}:${path}`);
       }
     }
     expect(missing).toEqual([]);
   });
 
-  it('标准前台工具的每个 description 都有英文（路径表覆盖全部描述）', () => {
+  it('标准前台工具的每个 description 都有英文（路径表覆盖全部描述，含内容卡片版 show_card）', () => {
     const uncovered: string[] = [];
-    for (const tool of FOREGROUND_TOOLS) {
+    const tools: ToolDefinition[] = FOREGROUND_TOOLS.map((tool) =>
+      tool.function.name === 'show_card' ? (SHOW_CARD_CONTENT_BLOCK_TOOL_DEFINITION as unknown as ToolDefinition) : tool,
+    );
+    for (const tool of [...FOREGROUND_TOOLS, ...tools]) {
       const table = TOOL_DESCRIPTIONS_EN[tool.function.name] ?? {};
       for (const { path } of descriptionsOf(tool.function)) {
         const key = path === '' ? 'description' : path.slice(1);

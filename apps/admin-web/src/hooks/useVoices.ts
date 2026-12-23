@@ -2,7 +2,7 @@
  * 音色库 hooks（设置 › 音色 区块、开始页「音色」下拉、对话页核对提示共用）：
  * - useVoiceList：GET /voices，查询键 ['voices']；
  * - useVoiceLibraryMutations：新增 / 改名 / 删除，成功后失效 ['voices']（删除顺带失效配置：服务端可能因此改了什么都以重拉为准）；
- * - useVoiceSelection：读 o5-adapter.voice（当前值 / 配置文件锁定 / 老核心没有这个键）+ 运行协议（不是 semantic-v4 时选用不可用）+
+ * - useVoiceSelection：读 o5-adapter.voice（当前值 / 配置文件锁定 / 老核心没有这个键）+ 运行协议（不是 semantic-v5 时选用不可用）+
  *   本场会话的音色（session.state.voice）；select(id) = useConfigMutation('o5-adapter') 写 { voice: id }，成功 toast——
  *   会话进行中时说明「这场会话仍用 X，新音色从下一场会话开始生效」。
  */
@@ -47,7 +47,7 @@ export interface VoiceSelection {
   /** 选用不可用的原因（协议）；可用 = undefined。 */
   unavailable: VoiceUnavailable | undefined;
   voices: VoiceInfo[] | undefined;
-  /** 本场会话用的音色（会话进行中且是 semantic-v4 会话才有）。 */
+  /** 本场会话用的音色（会话进行中且是 semantic-v5 会话才有）。 */
   sessionVoice: SessionVoiceState | undefined;
   saving: boolean;
   /** 选用（写 o5-adapter.voice）；onSettled 在成功或失败后调用（卡片的忙碌态）。 */

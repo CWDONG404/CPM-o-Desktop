@@ -201,7 +201,7 @@ export function progressQueryControlText(spoken: string, via: 'query_form' | 'ro
 }
 
 /**
- * 到期没查的处置：spoken=已经由通知器递给前台；unsupported=语音通道不支持独立通知（v3 / realtime-plain / 总开关关）；
+ * 到期没查的处置：spoken=已经由通知器递给前台；unsupported=语音通道不支持独立通知（方言不支持 / 总开关关）；
  * disabled=interaction.noticeOnUnqueriedProgress 关着；answered=提问前后前台刚收到过回填 / 通知（任务恰好收尾、结论正在念），
  * 不再补报免得撞车；repeated=同样的进度刚递给过前台（查询回填 / 上次补报），不再重复。
  */

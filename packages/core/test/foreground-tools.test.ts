@@ -39,11 +39,11 @@ function assertStrictObjects(value: unknown): void {
 }
 
 describe('foreground tool definitions', () => {
-  it('retrieve_memory accepts only query and has an independent enabled-by-default switch', () => {
+  it('retrieve_memory accepts only query and has an independent switch (off by default in semantic-v5)', () => {
     const definition = functionOf('retrieve_memory')!;
     expect(definition.function.parameters).toMatchObject({ required: ['query'], additionalProperties: false });
     expect(Object.keys(asRecord(asRecord(definition.function.parameters).properties))).toEqual(['query']);
-    expect(o5ConfigSpec.defaults.memoryRetrieveEnabled).toBe(true);
+    expect(o5ConfigSpec.defaults.memoryRetrieveEnabled).toBe(false);
     expect(filterForegroundTools(FOREGROUND_TOOLS, { ...o5ConfigSpec.defaults, memoryRetrieveEnabled: false })
       .some((tool) => tool.function.name === 'retrieve_memory')).toBe(false);
   });
@@ -215,10 +215,9 @@ describe('filterForegroundTools（工具面钳制）', () => {
     expect(names).toContain('delegate_task');
   });
 
-  it('contentBlockEnabled 默认关（总闸；展示入口已并入 show_card，无独立前台工具）', () => {
-    // 默认开关值来自 o5ConfigSpec：show_card 顶层新增 tool_call_id 入参需训练侧跟进后才开
+  it('contentBlockEnabled 默认开（总闸；展示入口已并入 show_card，无独立前台工具）', () => {
     const defaults = o5ConfigSpec.defaults as unknown as Record<string, unknown>;
-    expect(defaults.contentBlockEnabled).toBe(false);
+    expect(defaults.contentBlockEnabled).toBe(true);
     // 展示统一走 show_card，不再有独立 show_content_block 工具（历史工具彻底移除）
     expect(functionOf('show_content_block')).toBeUndefined();
     const names = filterForegroundTools(FOREGROUND_TOOLS, on).map((t) => t.function.name);
@@ -273,13 +272,13 @@ describe('filterForegroundTools（工具面钳制）', () => {
       .not.toContain('card_event');
   });
 
-  it('业务直出默认工具与飞书契约一致，位置、时间和 card_event 按需开启', () => {
+  it('业务直出默认工具与飞书契约一致（semantic-v5 配方默认）', () => {
     expect(o5ConfigSpec.defaults.searchEnabled).toBe(true);
     expect(o5ConfigSpec.defaults.calculateEnabled).toBe(true);
     expect(o5ConfigSpec.defaults.showCardEnabled).toBe(true);
     expect(o5ConfigSpec.defaults.locationEnabled).toBe(false);
-    expect(o5ConfigSpec.defaults.timeEnabled).toBe(false);
-    expect(o5ConfigSpec.defaults.cardEventEnabled).toBe(false);
+    expect(o5ConfigSpec.defaults.timeEnabled).toBe(true);
+    expect(o5ConfigSpec.defaults.cardEventEnabled).toBe(true);
     expect(o5ConfigSpec.defaults.mapSearchEnabled).toBe(false);
   });
 });

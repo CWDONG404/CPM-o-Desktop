@@ -147,14 +147,14 @@ describe('redactConfigTree', () => {
 
   it('⑤ 本机用户目录 / 邮箱只进 warnings，不改值', () => {
     const input = {
-      'o5-adapter': { ttsPromptAudioPath: '/Users/alice/o5/ref.wav', note: '联系 alice@example.com' },
+      'o5-adapter': { modelPath: '/Users/alice/o5/ref.wav', note: '联系 alice@example.com' },
       recording: { dir: '/home/bob/rec/' },
     };
     const { tree, redactions, warnings } = redactConfigTree(input);
     expect(tree).toEqual(input);
     expect(redactions).toEqual([]);
     expect(warnings).toEqual([
-      'o5-adapter.ttsPromptAudioPath：含本机用户目录路径（/Users/… 或 /home/…），换机器后可能不存在',
+      'o5-adapter.modelPath：含本机用户目录路径（/Users/… 或 /home/…），换机器后可能不存在',
       'o5-adapter.note：含邮箱地址，分享前确认',
       'recording.dir：含本机用户目录路径（/Users/… 或 /home/…），换机器后可能不存在',
     ]);
@@ -170,7 +170,7 @@ describe('redactConfigTree', () => {
         maxTokens: 4096,
       },
       mcp: { servers: [{ name: 'ragit', url: 'https://llm.example.com/mcp/?mcp=ragit-serp&keyword=foo', enabled: true }] },
-      'o5-adapter': { ttsPromptAudioPath: '/user/demo/o5_fc_v3_deploy/assets/ref.wav', dialect: 'semantic-v3' },
+      'o5-adapter': { modelPath: '/user/demo/o5_fc_v3_deploy/assets/ref.wav', dialect: 'semantic-v5' },
       tools: { switchOverrides: { web_search: { frontend: false, background: true, skill: true } } },
     };
     const { tree, redactions, warnings } = redactConfigTree(input);
@@ -320,7 +320,7 @@ describe('redactConfigTree × 「模型与端点」已保存列表（json 数组
       label: 'A',
       backendWsUrl: 'wss://o5.example.com/ws',
       backendToken: 'plain-backend-pass-0123',
-      dialect: 'semantic-v3',
+      dialect: 'semantic-v5',
       createdAt: 1,
       updatedAt: 1,
     };

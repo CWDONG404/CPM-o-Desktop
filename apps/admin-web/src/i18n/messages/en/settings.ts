@@ -1,7 +1,6 @@
 /** "settings" surface strings (must mirror zh-CN/settings.ts). */
 import type { settings as zh } from '../zh-CN/settings';
 import type { Shape } from '../zh-CN';
-import { o5Recipe } from './o5-recipe';
 
 export const settings: Shape<typeof zh> = {
   page: {
@@ -47,7 +46,7 @@ export const settings: Shape<typeof zh> = {
   },
   sections: {
     models: { label: 'Models & endpoints', description: 'The voice model listens and speaks, the task model does the work; save one of each and click Use to get started — add or edit entries on the second-level page; speech-to-text, memory search and task routing are under More model capabilities, and session warm-up, round limit and timeouts and the other parameters are under Advanced in each section header; voices have their own Voice group' },
-    voice: { label: 'Voice', description: 'Which voice the voice model speaks with: pick a preset or import / record your own; only semantic-v4 voice models use it, and a change applies from the next session', keywords: 'voice voices timbre speaker sound reference audio recording' },
+    voice: { label: 'Voice', description: 'Which voice the voice model speaks with: pick a preset or import / record your own; only semantic-v5 voice models use it, and a change applies from the next session', keywords: 'voice voices timbre speaker sound reference audio recording' },
     conversation: { label: 'Conversation', description: 'How sessions connect and how memory carries over when a session rotates; prompts live under "System prompts", wake word and face detection on the Automation page › Settings, the speaker lock under "Permissions & security"' },
     prompts: { label: 'System prompts', description: 'Voice model task prompt and delegation rules per language (Chinese / English / custom languages), the task model system prompt, and a per-language prompt preview' },
     permission: { label: 'Permissions & security', description: 'Whether to ask before the background acts (tier; high-risk tool prefixes and the authorization timeout are under Advanced), the command allowlist and block rules, and the speaker lock that only listens to the owner' },
@@ -474,11 +473,6 @@ export const settings: Shape<typeof zh> = {
     invalidJson: 'Invalid JSON',
     tagsPlaceholder: 'Press Enter to add an entry',
     lockReason: (reason: string): string => `Locked because: ${reason}`,
-    o5LocalAudio: {
-      placeholder: (builtin: string): string => `Absolute path of a local WAV, or ${builtin} (bundled training reference audio)`,
-      help: (builtin: string): string =>
-        `Current protocol semantic-v4: enter the absolute path of a WAV file on this computer (~/ also works), or ${builtin} (bundled training reference audio). It is read when the session starts and uploaded with init as base64 WAV; it is no longer a path on the deployment server.`,
-    },
   },
   agents: {
     title: 'Sub-agent profiles',
@@ -565,16 +559,6 @@ export const settings: Shape<typeof zh> = {
       fileLocked: 'The list comes from the config file and is read-only here',
       activated: (label: string): string => `Switched to "${label}"`,
       activateFailed: (reason: string): string => `Switch failed: ${reason}`,
-      staleAudioLocal: (fields: readonly string[], builtin: string): string =>
-        `${fields.map((field) => `"${field}"`).join(' and ')} kept the previous value, which was entered as a path on the model deployment server; semantic-v4 needs the path of a WAV file on this computer or ${builtin}. Fix it under "Advanced" in this section, or the session will fail to start`,
-      staleAudioServer: (fields: readonly string[], dialect: string): string =>
-        `${fields.map((field) => `"${field}"`).join(' and ')} kept the previous local path or builtin: reference; the ${dialect} protocol needs a path on the model deployment server. Fix it under "Advanced" in this section, or the session will fail to start`,
-      recipeSwitchTitle: (label: string, from: string, to: string): string => `Switched to "${label}" (${from} → ${to}), but this entry does not store the full recipe`,
-      recipeSwitchDetail: (fields: readonly string[], from: string): string =>
-        `${fields.map((field) => `"${field}"`).join(', ')} still hold the ${from} values, so it may fail to connect or stay silent. You can apply a recommended recipe in one click (preselected by this entry's protocol and address); the endpoint, token and TLS certificate still come from this entry`,
-      applyRecipe: 'Apply recommended recipe',
-      recipeRemembered: (label: string): string => `Recorded the recipe in "${label}"; using it will restore the recipe too`,
-      recipeRememberFailed: (reason: string): string => `Recipe written, but it could not be recorded in the entry: ${reason}`,
       helpActive: 'This entry is in use; its status comes from the readiness check / session link. Use the buttons on the right to edit, test the connection or delete',
       helpInactive: 'Click the row (or "Use") to write it into the runtime settings; it takes effect on the next connection. If the entry has no saved key, the current one is kept',
       helpVirtual: 'The older core has no key for a saved list: this row shows the current runtime values and "Edit" opens the full settings pane',
@@ -587,7 +571,7 @@ export const settings: Shape<typeof zh> = {
       newVoice: 'New voice model',
       newBrain: 'New task model',
       editTitle: (label: string): string => `Edit · ${label}`,
-      fallbackVoice: 'Pick a provider; a name and a WS address are then enough to save. "Save" only adds it to the list; "Save & use" also writes the runtime keys. Recipes are written to the runtime keys by "Pull native recipe" in the list header. When this build ships presets, one can be filled in at once with "Fill from preset" at the top; while an entry is in use, "Record current recipe" makes using it later restore the recipe too',
+      fallbackVoice: 'Pick a provider; a name and a WS address are then enough to save. "Save" only adds it to the list; "Save & use" also writes the runtime keys. When this build ships presets, one can be filled in at once with "Fill from preset" at the top; while an entry is in use, "Record current recipe" makes using it later restore the recipe too',
       fallbackBrain: 'Pick a provider to prefill the endpoint and default model name, add the API key and save. "Save" only adds it to the list; "Save & use" also writes the runtime keys',
       fields: {
         label: 'Name',
@@ -596,12 +580,12 @@ export const settings: Shape<typeof zh> = {
         token: 'Token',
         tokenHelp: 'Backend auth token, stored in plain text in the local single-user database (redacted on export); leave empty to keep the token already in the runtime keys when using this entry',
         dialect: 'Protocol',
-        dialectHelp: 'Gateway wire protocol: semantic-v3 / semantic-v4 (local WAV or builtin:) / semantic-v5 (default; ref_audio_lang selects Chinese or English, no WAV upload) / realtime-plain; must match the deployment',
+        dialectHelp: 'Gateway wire protocol: semantic-v5 (default; ref_audio_lang selects Chinese or English, no WAV upload) / gpt-live / moss-live / gemini-live / qwen-omni-realtime; must match the deployment',
         refAudioLang: 'Reference audio language',
         refAudioLangHelp: 'semantic-v5 selects a Chinese or English voice with the URL parameter and does not upload local reference audio.',
         refAudioLangOptions: { zh: 'Chinese', en: 'English' },
         recipe: 'Recipe',
-        recipeHelp: 'The checkpoint profile follows the deployment by default: sessions start without a profile and the deployment uses the one it registered at launch, so switching endpoints needs no manual input. Only a profile pinned on the entry (e.g. imported earlier from "Current config") is sent, and it must match the deployment or the session is rejected — click "Follow deployment" to drop it. The TTS prompt audio and system reference audio paths are snapshots (their meaning depends on the protocol: v3 = a path on the model deployment server, v4 = a WAV file on this computer or builtin:). The shell text and unit policy (plus the decoding policy for v4) are snapshots too: the saved ones are written back on Use, the rest keep the current values. While the entry is in use, "Record current recipe" saves the running values into the entry and "Clear recipe" goes back to keeping the current values',
+        recipeHelp: 'The checkpoint profile follows the deployment by default: sessions start without a profile and the deployment uses the one it registered at launch, so switching endpoints needs no manual input. Only a profile pinned on the entry (e.g. imported earlier from "Current config") is sent, and it must match the deployment or the session is rejected — click "Follow deployment" to drop it. The shell text, unit policy and decoding policy are snapshots: the saved ones are written back on Use, the rest keep the current values. While the entry is in use, "Record current recipe" saves the running values into the entry and "Clear recipe" goes back to keeping the current values',
         note: 'Note',
         noteHelp: 'Optional, for your eyes only',
         provider: 'Provider',
@@ -614,9 +598,9 @@ export const settings: Shape<typeof zh> = {
         apiKeyHelp: 'Stored in plain text in the local single-user database (redacted on export); leave empty to keep the key already in the runtime keys when using this entry',
         protocol: 'Protocol',
         tls: 'Skip TLS certificate verification',
-        tlsHelp: 'Choose "Skip" for wss deployments with a self-signed / internal-CA certificate and "Do not skip" for public endpoints; "Keep current setting" leaves the switch unchanged on Use (the default for older entries). Saved with this endpoint, written into the runtime keys on Use, and Test connection uses it too; recipes never write this switch, only the entry carries it. Local experiments only; alternatively start with NODE_EXTRA_CA_CERTS to trust the CA',
+        tlsHelp: 'Choose "Skip" for wss deployments with a self-signed / internal-CA certificate and "Do not skip" for public endpoints; "Keep current setting" leaves the switch unchanged on Use (the default for older entries). Saved with this endpoint, written into the runtime keys on Use, and Test connection uses it too;  Local experiments only; alternatively start with NODE_EXTRA_CA_CERTS to trust the CA',
         standalone: 'Standalone text channel',
-        standaloneHelp: 'Lets CPM-o Desktop send text / events straight to the voice model through input.standalone: typed text, spoken background questions, proactive progress and background notices. On by default for v4 (picked automatically when adding an entry or switching to semantic-v4); "Keep current setting" leaves the switch unchanged on Use (the default for older entries). Sessions with tool calls off never send it. Saved with this endpoint and written into the runtime keys on Use',
+        standaloneHelp: 'Lets CPM-o Desktop send text / events straight to the voice model through input.standalone: typed text, spoken background questions, proactive progress and background notices. On by default for semantic-v5; "Keep current setting" leaves the switch unchanged on Use (the default for older entries). Sessions with tool calls off never send it. Saved with this endpoint and written into the runtime keys on Use',
       },
       placeholder: { label: 'Give this entry a name', wsUrl: 'wss://host:port/v1/realtime', endpoint: 'https://api.example.com/v1', model: 'Type or pick a model name', note: 'Optional' },
       secretSaved: (masked: string): string => `Saved (${masked}), type to replace`,
@@ -626,8 +610,6 @@ export const settings: Shape<typeof zh> = {
       profileFollow: 'Profile follows deployment',
       profilePinned: (id: string): string => `Profile pinned to ${id}`,
       unpinProfile: 'Follow deployment',
-      ttsPrompt: (path: string): string => `TTS prompt ${path}`,
-      systemRef: (path: string): string => `System reference audio ${path}`,
       segmentsNone: 'no shell',
       segments: (n: number): string => `${n}-segment shell`,
       unitPolicyFollow: 'unit policy follows deployment',
@@ -665,7 +647,7 @@ export const settings: Shape<typeof zh> = {
       providers: { omni: 'MiniCPM-o (Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live', 'gemini-live': 'Gemini Live', 'qwen-omni-realtime': 'Qwen-Omni Realtime' },
       providerHelp: 'MiniCPM-o (Omni / MiniCPM-o 5.5): full-duplex real-time voice model behind the FC duplex gateway — enter the WS address your deployment exposes; protocol and recipe apply to it only. OpenAI GPT-Live (gpt-live-1): OpenAI\'s real-time voice model with Bearer auth, via the official endpoint or a compatible gateway; sessions are billed per minute, video is not supported, and lookups / actions are still handed to the background. MOSS Live: MOSS official real-time voice, default wss://api.mosi.cn/v1/realtime, Bearer auth, fixed protocol. Gemini Live: Google\'s real-time voice model, default model models/gemini-4-live and default voice Zephyr, x-goog-api-key auth, supports tool calls, no video. Qwen-Omni Realtime: Alibaba Qwen\'s real-time voice model, default model qwen3.8-omni-flash-realtime and default voice Tina, Bearer auth, supports tool calls, no video',
       wsUrlHelp: {
-        omni: 'MiniCPM-o 5.5 backend WebSocket address, must start with ws:// or wss://. Deployment ports drift — if it is unreachable, confirm the deployment is alive, then check the port. MiniCPM-o 5.5 Realtime API v4 deployments look like wss://<host>:<port>/e/<endpoint>/v1/realtime (pick the semantic-v4 protocol; with a self-signed certificate, set "Skip TLS certificate verification" below to "Skip")',
+        omni: 'MiniCPM-o 5.5 backend WebSocket address, must start with ws:// or wss://. Deployment ports drift — if it is unreachable, confirm the deployment is alive, then check the port. MiniCPM-o 5.5 deployments look like wss://<host>:<port>/e/<endpoint>/v1/realtime (pick the semantic-v5 protocol; with a self-signed certificate, set "Skip TLS certificate verification" below to "Skip")',
         'gpt-live': 'GPT-Live session WebSocket address: the official wss://api.openai.com/v1/live/sessions, or the same path on a compatible gateway (e.g. wss://<your-gateway>/v1/live/sessions)',
         'moss-live': 'ruiyu-hosted MOSS Live WebSocket address: wss://ruiyumaas.com/v1/realtime. The model query defaults to moss-live-1.0; a model= already in the address wins',
         'gemini-live': 'Official Gemini Live WebSocket address: wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent. The model name goes into setup.model (the Model field below, default models/gemini-4-live); the default voice is Zephyr',
@@ -760,7 +742,6 @@ export const settings: Shape<typeof zh> = {
     notConnected: 'Not reachable',
     checkFailed: 'Connection test request failed',
   },
-  o5Recipe,
   compact: {
     advanced: (n: number): string => `Advanced (${n})`,
     advancedTitle: 'Advanced',

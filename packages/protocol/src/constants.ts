@@ -27,7 +27,7 @@ export const MAX_QUEUED_UNITS = 2;
  * one-in-flight 流控：首个 ACK 到来前（后端冷启动/预热窗口）的待发队列上限。
  * 真机首 ACK 实测可达 17s+，此窗口内按 MAX_QUEUED_UNITS 丢帧会把用户开场白
  * 整段丢掉；改为缓冲不丢。首 ACK 后回到 MAX_QUEUED_UNITS 保实时性，存量积压
- * 随 ACK 逐个排空（v3 后端 ACK ~300ms/unit，约 3 倍速追上实时）。
+ * 随 ACK 逐个排空（约 300ms/unit，约 3 倍速追上实时）。
  */
 export const COLD_START_MAX_QUEUED_UNITS = 30;
 
@@ -42,11 +42,7 @@ export const QUEUE_HOLD_MAX_UNITS = 3;
 /** tool_result 单次回填字节上限（超出必须走 delta/done 流式切片）。 */
 export const TOOL_RESULT_MAX_BYTES = 2_048;
 
-/** O5 semantic v3 协议版本号。 */
-export const O5_PROTOCOL_VERSION = '3';
-
-/** O5 semantic v4 协议版本号（init 音频改为 base64 WAV；方言 semantic-v4）。 */
-export const O5_PROTOCOL_VERSION_V4 = '4';
+/** O5 semantic 协议版本号（semantic-v5）。 */
 export const O5_PROTOCOL_VERSION_V5 = '5';
 
 /** input_id 生成格式：unit_%03d（与 Go 版 adapter 对齐，unit_index 回退重建依赖它）。 */

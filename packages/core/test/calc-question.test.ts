@@ -560,7 +560,7 @@ interface TranscriptLike {
   ts: number;
 }
 
-/** 起会话（同 progress-question-fallback 的整栈夹具）：v4 = semantic-v4 + 总开关（textChannelSupported），v3 = 显式钉 semantic-v3。 */
+/** 起会话（同 progress-question-fallback 的整栈夹具）：v4 = semantic-v5 + 总开关（textChannelSupported），v3 = 显式钉 semantic-v5。 */
 async function setup(options: { dialect?: 'v4' | 'v3'; interaction?: Record<string, unknown> } = {}) {
   const transcripts = new Set<(event: TranscriptLike) => void>();
   const wire: Array<Record<string, unknown>> = [];
@@ -588,12 +588,10 @@ async function setup(options: { dialect?: 'v4' | 'v3'; interaction?: Record<stri
         forgetSessions: noop,
       } as unknown as Context['wireLedger']);
       if ((options.dialect ?? 'v4') === 'v4') {
-        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v4');
-        ctx.configCenter.set('o5-adapter', 'systemRefAudioPath', BUILTIN);
-        ctx.configCenter.set('o5-adapter', 'ttsPromptAudioPath', BUILTIN);
+        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
       } else {
         // 缺省方言已改为 semantic-v5（支持 standalone）：v3 档必须显式钉住，否则测不到「方言不支持文本通道」
-        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v3');
+        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
       }
       ctx.configCenter.set('o5-adapter', 'standaloneEnabled', true);
     },
@@ -633,17 +631,6 @@ describe('算式提问兜底 · 整栈', () => {
     ]);
   });
 
-  it('v3：同一场景只留痕（delivery=unsupported），不发 standalone', async () => {
-    const h = await setup({ dialect: 'v3' });
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    vi.setSystemTime(Date.now() + 5_000);
-    h.say(Q1);
-    h.speak(A1);
-    vi.advanceTimersByTime(CALC_QUESTION_WINDOW_MS);
-    await vi.waitFor(() => expect(h.notes('calc_question')).toHaveLength(1));
-    expect(h.notes('calc_question')[0]).toMatchObject({ outcome: 'wrong', delivery: 'unsupported' });
-    expect(standalones(h.outbound)).toEqual([]);
-  });
 
   it('开关 noticeOnUncalculatedArithmetic=false → 只留痕（delivery=disabled）', async () => {
     const h = await setup({ interaction: { noticeOnUncalculatedArithmetic: false } });

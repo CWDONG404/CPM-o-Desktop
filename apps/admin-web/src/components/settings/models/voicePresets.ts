@@ -1,8 +1,8 @@
 /**
  * 前台语音模型的一键配置（预设）：纯函数（无 React；ModelListPane / SavedModelList / ModelEntryEditor 与单测共用）。
  *
- * 起因（10-13 用户 0.2.25 实测，端点级设置的设计说明 §0 / §3）：v4 端点要同时改 WS 地址、协议、
- * TLS、standalone 和一整套配方（无壳、本机参考音频、unit policy 跟随部署、约束解码），手填极易漏——
+ * 起因（10-13 用户 0.2.25 实测，端点级设置的设计说明 §0 / §3）：一个端点要同时改 WS 地址、协议、
+ * TLS、standalone 和一整套配方（壳、unit policy、约束解码），手填极易漏——
  * 「把这个变成一份配置……在设置前台模型里提供一个小配置」。
  *
  * - **预设数据本身不在这里**：一条预设 = 一个具体服务商的现成接入口径，属于「本发行带不带」的东西，
@@ -55,8 +55,6 @@ export function presetFields(preset: VoicePreset): VoicePresetFields {
     tlsInsecureSkipVerify: preset.tlsInsecureSkipVerify,
     standaloneEnabled: preset.standaloneEnabled,
     systemSegments: [...preset.systemSegments],
-    systemRefAudioPath: preset.systemRefAudioPath,
-    ttsPromptAudioPath: preset.ttsPromptAudioPath,
     unitPolicy: { ...preset.unitPolicy },
     checkpointProfileId: preset.checkpointProfileId,
     decodingPolicy: preset.decodingPolicy,
@@ -105,18 +103,18 @@ export function entryForPreset(entries: readonly SavedEntry[], preset: VoicePres
 }
 
 /**
- * 已存在的同地址条目按预设补齐：只补条目没存的项（协议、两项端点设置、两个音频、壳、unit policy、解码策略），存过的一项不改；
- * profile 不补（没钉 = 跟随部署，与预设的空串同义）。0.2.25 手填的 v4 条目缺这些，「直接使用」时补上才不沿用 v3 配方留下的运行键。
+ * 已存在的同地址条目按预设补齐：只补条目没存的项（协议、端点设置、壳、unit policy、解码策略），存过的一项不改；
+ * profile 不补（没钉 = 跟随部署，与预设的空串同义）。
  */
 export function completeFromPreset(entry: SavedVoiceEndpoint, preset: VoicePreset): SavedVoiceEndpoint {
   const fields = presetFields(preset);
   const out: SavedVoiceEndpoint = { ...entry };
-  const keys = ['dialect', 'tlsInsecureSkipVerify', 'standaloneEnabled', 'systemRefAudioPath', 'ttsPromptAudioPath', 'systemSegments', 'unitPolicy', 'decodingPolicy'] as const;
+  const keys = ['dialect', 'tlsInsecureSkipVerify', 'standaloneEnabled', 'systemSegments', 'unitPolicy', 'decodingPolicy'] as const;
   for (const key of keys) {
     const current = entry[key];
     const missing = current === undefined || (typeof current === 'string' && current.trim() === '');
     const value = fields[key];
-    // 预设自己就是空串的项（非 MiniCPM-o 5.5 服务商的两个音频等）没有东西可补：补了也是「没存」，只会让每次「直接使用」都白写一遍列表
+    // 预设自己就是空串的项没有东西可补：补了也是「没存」，只会让每次「直接使用」都白写一遍列表
     if (typeof value === 'string' && value.trim() === '') continue;
     if (missing && value !== undefined) (out as unknown as Record<string, unknown>)[key] = value;
   }

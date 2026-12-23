@@ -125,11 +125,11 @@ describe('moss-live 方言开关与 URL', () => {
     expect(withMossLiveQuery('wss://x/v1/realtime?model=other&user=u1', 'moss-live-1.0', 'u2')).toBe(
       'wss://x/v1/realtime?model=other&user=u1',
     );
-    // 其余方言 video 语义不变
+    // 其它方言 video 语义不变
     expect(
       buildBackendUrl({
         url: 'ws://127.0.0.1:9000/ws',
-        dialect: 'semantic-v3',
+        dialect: 'gpt-live',
         mediaMode: 'video',
         mossModel: 'moss-live-1.0',
         mossUser: 'u1',

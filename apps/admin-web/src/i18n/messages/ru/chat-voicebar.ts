@@ -45,7 +45,7 @@ export const voiceBar: Shape<typeof zhVoiceBar> = {
   stopScreenWithCamera: 'Остановить экран + камеру',
   textPreparing: 'Голосовая модель готовится — говорить можно будет после подключения…',
   textPlaceholder: 'Можно и написать ассистенту…',
-  textUnsupported: 'Текущая голосовая модель не принимает текстовый ввод (у semantic-v3 / realtime-plain нет текстового канала; для semantic-v4 включите «Вызовы инструментов»)',
+  textUnsupported: 'Текущая голосовая модель не принимает текстовый ввод (поддерживают только semantic-v5 с включёнными «Вызовами инструментов», GPT-Live, Gemini Live и Qwen-Omni Realtime)',
   textInput: 'Текстовый ввод',
   image: {
     typeError: 'Поддерживаются только изображения JPEG, PNG и WebP',

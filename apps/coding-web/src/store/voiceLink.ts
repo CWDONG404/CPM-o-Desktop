@@ -52,7 +52,7 @@ export interface VoiceLinkInfo {
   reason?: string;
   errorKind?: SessionErrorKind;
   /**
-   * unconfigured 时服务端指明的出错配置键（session.state.errorField，`<命名空间>.<键>`，如 `o5-adapter.ttsPromptAudioPath`）：
+   * unconfigured 时服务端指明的出错配置键（session.state.errorField，`<命名空间>.<键>`）：
    * 有 = 端点填了、但某一项配置用不了（v4 参考音频读不出来等）——措辞改说配置有误、「去设置」深链到该字段；缺省 = 端点没填。
    */
   errorField?: string;
@@ -162,9 +162,6 @@ type VoiceLinkWording = Pick<
   'state' | 'errorKind' | 'errorField' | 'phase' | 'queuePosition' | 'queueLength' | 'queueEstimatedWaitSeconds' | 'switching' | 'catchUp'
 >;
 
-/** init 参考音频的两个配置键（errorField 落在这两项上 → 标题说「参考音频不可用」，比笼统的「配置有误」准）。 */
-const REF_AUDIO_FIELDS: ReadonlySet<string> = new Set(['o5-adapter.ttsPromptAudioPath', 'o5-adapter.systemRefAudioPath']);
-
 /** 语音模型配置面（设置 › 模型与端点 › 前台语音模型，落到端点字段）：状态条「去设置 / 看详情」的默认落点。 */
 export const O5_SETTINGS_PATH = '/settings?ns=o5-adapter&field=backendWsUrl';
 
@@ -252,7 +249,7 @@ function labelFor(link: VoiceLinkWording, words: Messages['shell']['voiceLink'])
       return label.loading;
     case 'unconfigured':
       // 服务端指明了出错字段：端点是填了的，只是某一项用不了——不再说「未配置」
-      if (link.errorField !== undefined) return REF_AUDIO_FIELDS.has(link.errorField) ? label.refAudioUnavailable : label.misconfigured;
+      if (link.errorField !== undefined) return label.misconfigured;
       return label.unconfigured;
     case 'ready':
       return label.ready;
@@ -328,7 +325,7 @@ export function voiceLinkTag(
 
 /**
  * 语音栏上「能不能开口 / 动手」：连上了**而且**模型侧已就绪（session.backendPhase 不在 queued / preparing）。
- * 没就绪时语音栏除「结束会话」外全禁——这期间说话模型听不到（init 还在预填 system，semantic-v4 实测十几到二十几秒），
+ * 没就绪时语音栏除「结束会话」外全禁——这期间说话模型听不到（init 还在预填 system，semantic-v5 实测十几到二十几秒），
  * 不禁会让人以为模型没反应。冷启动追帧（created 后还在消化积压，v4 实测 12–16 秒）服务端照报 preparing，同样禁着。
  * 老服务端 / gpt-live 不报 backendPhase（undefined）时按就绪处理，行为不变。
  */

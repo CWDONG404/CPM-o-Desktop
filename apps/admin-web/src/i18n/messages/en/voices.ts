@@ -19,7 +19,7 @@ export const voices: Shape<typeof zh> = {
   section: {
     title: 'Voices',
     intro: 'The voice the voice model speaks with. Import a recording or record one right here to make your own voice; it is fixed when a session starts, so a change applies from the next session.',
-    paneHelp: 'The voice is how the voice model sounds, set by a short reference recording sent to the model when a session starts. Only MiniCPM-o 5.5 semantic-v4 voice models use it; semantic-v3, realtime-plain and GPT-Live ignore these voices. The voice is fixed when a session starts, so a change applies from the next session. Pick a preset voice, or import a recording or record one to make your own.',
+    paneHelp: 'The voice is how the voice model sounds. semantic-v5 voice models pick a Chinese or English voice through "Reference audio language" and upload no local reference audio; third-party providers such as GPT-Live use their own voice settings. A change applies from the next session.',
     importAction: 'Import audio',
     recordAction: 'Record',
     presetsTitle: 'Preset voices',
@@ -35,10 +35,8 @@ export const voices: Shape<typeof zh> = {
   },
   unavailable: {
     loading: 'Reading the voice model settings…',
-    semanticV3: 'The current voice model is semantic-v3: its reference audio is a file on the deployment server, so these voices cannot be used; switch to a semantic-v4 model to choose one.',
-    realtimePlain: 'The current voice model (realtime-plain) has its voice fixed by the deployment, so these voices cannot be used.',
     gptLive: 'GPT-Live uses its own voice names; set one in the model entry.',
-    other: (dialect: string): string => `The current voice model (${dialect}) cannot use these voices; only semantic-v4 models can.`,
+    other: (dialect: string): string => `The current voice model (${dialect}) cannot use these voices; only semantic-v5 models can.`,
   },
   card: {
     followDetail: "Uses the model entry's own reference audio (the previous behavior)",

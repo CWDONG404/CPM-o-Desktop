@@ -19,7 +19,7 @@ export const voices: Shape<typeof zh> = {
   section: {
     title: 'Voix',
     intro: 'La voix avec laquelle parle le modèle vocal. Importez un enregistrement ou enregistrez-en un ici pour créer votre propre voix ; elle est fixée au début de la session, donc un changement s’applique à la session suivante.',
-    paneHelp: 'La voix est la façon dont parle le modèle vocal ; elle est définie par un court enregistrement de référence envoyé au modèle au début de la session. Seuls les modèles vocaux MiniCPM-o 5.5 semantic-v4 l’utilisent ; semantic-v3, realtime-plain et GPT-Live ignorent ces voix. La voix est fixée au début de la session, donc un changement s’applique à la session suivante. Choisissez une voix prédéfinie, ou importez ou enregistrez un audio pour créer la vôtre.',
+    paneHelp: 'La voix est la façon dont parle le modèle vocal. Les modèles vocaux semantic-v5 choisissent une voix chinoise ou anglaise via « Langue de l’audio de référence » sans envoyer d’audio local ; les fournisseurs tiers comme GPT-Live utilisent leurs propres réglages de voix. Un changement s’applique à la session suivante.',
     importAction: 'Importer un audio',
     recordAction: 'Enregistrer',
     presetsTitle: 'Voix prédéfinies',
@@ -35,10 +35,8 @@ export const voices: Shape<typeof zh> = {
   },
   unavailable: {
     loading: 'Lecture des réglages du modèle vocal…',
-    semanticV3: 'Le modèle vocal actuel est semantic-v3 : son audio de référence est un fichier sur le serveur de déploiement, ces voix ne peuvent donc pas servir ; passez à un modèle semantic-v4 pour en choisir une.',
-    realtimePlain: 'Le modèle vocal actuel (realtime-plain) a une voix fixée par le déploiement : ces voix ne peuvent pas servir.',
     gptLive: 'GPT-Live utilise ses propres noms de voix ; réglez-la dans l’entrée du modèle.',
-    other: (dialect: string): string => `Le modèle vocal actuel (${dialect}) ne peut pas utiliser ces voix ; seuls les modèles semantic-v4 le peuvent.`,
+    other: (dialect: string): string => `Le modèle vocal actuel (${dialect}) ne peut pas utiliser ces voix ; seuls les modèles semantic-v5 le peuvent.`,
   },
   card: {
     followDetail: 'Utilise l’audio de référence de l’entrée du modèle (comportement précédent)',

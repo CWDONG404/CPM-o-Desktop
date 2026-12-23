@@ -27,12 +27,6 @@ import type {
   MetricAlert,
   MetricEvent,
   MetricsSummary,
-  O5NativeRecipeResult,
-  O5RecipeApplyRequest,
-  O5RecipeApplyResult,
-  O5RecipePullRequest,
-  O5RecipePullResult,
-  O5RecipeSourcesResult,
   Rule,
   SearchEmbeddingStatus,
   SpeakerLockStatus,
@@ -279,14 +273,6 @@ export const checkConfigNamespace = (
   namespace: string,
   values?: Record<string, unknown>,
 ): Promise<ConfigCheckResult> => apiPost(`/config/${namespace}/check`, { values });
-/** MiniCPM-o 5.5 部署原生配方拉取（旧接口：只读探测部署自报面）。 */
-export const fetchO5NativeRecipe = (): Promise<O5NativeRecipeResult> => apiPost('/o5/native-recipe');
-/** 「拉取原生配方」来源列表（o5-adapter.recipeSources 里启用的项 + 是否就绪）。 */
-export const fetchO5RecipeSources = (): Promise<O5RecipeSourcesResult> => apiGet('/o5/recipe-sources');
-/** 从来源拉配方目录 + 逐字段预览（只读；失败落 ok=false + failure）。 */
-export const pullO5Recipes = (request: O5RecipePullRequest): Promise<O5RecipePullResult> => apiPost('/o5/recipes/pull', request);
-/** 重拉、比对指纹后按组写入（失败同样 ok=false + failure）。 */
-export const applyO5Recipe = (request: O5RecipeApplyRequest): Promise<O5RecipeApplyResult> => apiPost('/o5/recipes/apply', request);
 /** 前台提示词预览；locale = 按哪个语种解析（设置 › 系统提示词里选中的语种 tag；缺省按浏览器语言，与旧行为一致）。 */
 export const fetchForegroundPromptPreview = (locale?: string): Promise<ForegroundPromptPreview> => {
   const resolved = Intl.DateTimeFormat().resolvedOptions();

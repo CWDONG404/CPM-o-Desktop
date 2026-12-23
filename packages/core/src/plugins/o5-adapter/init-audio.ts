@@ -1,7 +1,7 @@
 /**
- * semantic-v4 init 音频：systemRefAudioPath / ttsPromptAudioPath 在 v4 下的语义 = 本机文件
+ * 本机 WAV 音频读取与音色库共用辅助（历史本机音频字段读取）：路径解析 / WAV 校验 / 转码
  * （`builtin:<随包文件>` / 绝对路径 / `~/` 开头），读出 WAV、校验、按需转换后交给 buildInit 拼成
- * `{source:'base64', format:'wav', data}`（MiniCPM-o 5.5 v4 规格 §4）。
+ * `{source:'base64', format:'wav', data}`。
  *
  * - 16 kHz 单声道 PCM16（格式码 1）且头自洽（data 块声明长度 = 实际字节数：非 0 / 非 0xFFFFFFFF、偶数、不超文件尾）
  *   → 原字节直接 base64（保 sha256：随包训练参考音频与训练用的是同一份字节）；
@@ -13,7 +13,7 @@
  * - 读不出来一律抛 InitAudioError（中文、可操作：哪个配置键、怎么改；传了 field 就带上配置键），调用方把 message 原样交给用户，
  *   绝不静默兜底。
  *
- * v4 fc_duplex=false 的兼容垫片要 float32 PCM（老 realtime 字段 voice.ref_audio_base64），见 wavBase64ToFloat32Base64。
+ * fc_duplex=false 的兼容垫片要 float32 PCM，见 wavBase64ToFloat32Base64。
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -25,7 +25,7 @@ import { INPUT_SAMPLE_RATE } from '@cpmo/protocol';
 export const BUILTIN_AUDIO_PREFIX = 'builtin:';
 /** 首个随包文件：训练同款参考音频（16k 单声道 s16le 6.0s，sha256 b5b40ca8…）。 */
 export const BUILTIN_REF_AUDIO_FILE = 'ref_minicpm_signature_fix.wav';
-/** 配置里填的完整值（错误提示 / 体检 / 配方都用这一串）。 */
+/** 配置里填的完整值（错误提示 / 体检都用这一串）。 */
 export const BUILTIN_REF_AUDIO = `${BUILTIN_AUDIO_PREFIX}${BUILTIN_REF_AUDIO_FILE}`;
 /** 交给服务端的 WAV 上限（直通或转换后的字节数；有时长上限兜着，实际到不了，留作最后一道闸）。 */
 export const INIT_AUDIO_MAX_BYTES = 32 * 1024 * 1024;
@@ -68,9 +68,9 @@ export interface InitAudio {
 }
 
 export interface InitAudioOptions {
-  /** 配置键的人话名（拼进错误提示），如「TTS Prompt 音频（o5-adapter.ttsPromptAudioPath）」。 */
+  /** 配置键的人话名（拼进错误提示），如「参考音频（o5-adapter.voice）」。 */
   label?: string;
-  /** 配置键（`<命名空间>.<键>`，如 o5-adapter.ttsPromptAudioPath）：抛出的 InitAudioError 带上它（前端据此深链到字段）。 */
+  /** 配置键（`<命名空间>.<键>`，如 o5-adapter.voice）：抛出的 InitAudioError 带上它（前端据此深链到字段）。 */
   field?: string;
   /** 结果是转换过的（不是原字节直通）就告警：每次调用一次，命中缓存也告警；不想告警（体检）就别传。 */
   warn?: (message: string) => void;
@@ -114,7 +114,7 @@ export function resolveInitAudioPath(value: string, options: InitAudioOptions = 
   if (raw === '~' || raw.startsWith('~/')) return path.join(options.homeDir ?? os.homedir(), raw.slice(1));
   if (!path.isAbsolute(raw)) {
     throw new InitAudioError(
-      `${label}「${raw}」不是绝对路径：semantic-v4 读本机文件，请填本机 WAV 的绝对路径（或 ~/ 开头），或填 ${BUILTIN_REF_AUDIO}（随包训练参考音频）`,
+      `${label}「${raw}」不是绝对路径：请填本机 WAV 的绝对路径（或 ~/ 开头），或填 ${BUILTIN_REF_AUDIO}（随包训练参考音频）`,
     );
   }
   return raw;
@@ -139,7 +139,7 @@ export interface WavFormat {
 /** 解析 RIFF/WAVE 头（fmt / data 块；块按偶数对齐；data 长度写 0 或超长按文件剩余截断）。 */
 export function parseWav(buffer: Buffer, label = '音频'): WavFormat {
   if (buffer.length < 12 || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') {
-    throw new InitAudioError(`${label}不是 WAV 文件（缺 RIFF/WAVE 头）：semantic-v4 只接受 WAV，先转成 16 kHz 单声道 PCM16 WAV`);
+    throw new InitAudioError(`${label}不是 WAV 文件（缺 RIFF/WAVE 头）：只接受 WAV，先转成 16 kHz 单声道 PCM16 WAV`);
   }
   let fmt: Omit<WavFormat, 'dataOffset' | 'dataBytes' | 'declaredDataBytes'> | undefined;
   let offset = 12;
@@ -283,7 +283,7 @@ function loadCached(value: string, options: InitAudioOptions): { loaded: InitAud
     const code = (error as NodeJS.ErrnoException).code;
     throw new InitAudioError(
       code === 'ENOENT'
-        ? `${label}找不到本机文件 ${file}：semantic-v4 读的是本机文件（不是部署服务器路径），请确认路径，或改填 ${BUILTIN_REF_AUDIO}`
+        ? `${label}找不到本机文件 ${file}：请确认路径，或改填 ${BUILTIN_REF_AUDIO}`
         : `${label}读不了 ${file}（${code ?? String(error)}）：检查文件权限`,
     );
   }

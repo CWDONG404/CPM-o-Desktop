@@ -1,7 +1,6 @@
 /** Chaînes de la surface « settings » (doivent refléter zh-CN/settings.ts). */
 import type { settings as zh } from '../zh-CN/settings';
 import type { Shape } from '../zh-CN';
-import { o5Recipe } from './o5-recipe';
 
 export const settings: Shape<typeof zh> = {
   page: {
@@ -47,7 +46,7 @@ export const settings: Shape<typeof zh> = {
   },
   sections: {
     models: { label: 'Modèles et points de terminaison', description: 'Le modèle vocal écoute et parle, le modèle de tâches fait le travail ; enregistrez-en un de chaque et cliquez sur Utiliser pour commencer — ajout et modification se font sur la page de second niveau ; transcription, recherche en mémoire et routage des tâches sont dans Autres capacités de modèle, et préchauffage de session, limite de tours, délais et autres paramètres dans Réglages avancés, sur la ligne de titre de chaque section' },
-    voice: { label: 'Voix', description: 'La voix avec laquelle parle le modèle vocal : choisissez une voix prédéfinie ou importez / enregistrez la vôtre ; seuls les modèles vocaux semantic-v4 l’utilisent, et un changement s’applique à la session suivante', keywords: 'voix timbre son locuteur audio de référence enregistrement voice' },
+    voice: { label: 'Voix', description: 'La voix avec laquelle parle le modèle vocal : choisissez une voix prédéfinie ou importez / enregistrez la vôtre ; seuls les modèles vocaux semantic-v5 l’utilisent, et un changement s’applique à la session suivante', keywords: 'voix timbre son locuteur audio de référence enregistrement voice' },
     conversation: { label: 'Conversation', description: 'Comment les sessions se connectent et comment la mémoire se prolonge quand une session tourne ; les prompts sont dans « Prompts système », le mot de réveil et la détection de visage sur la page Automatisation › Réglages, le verrou vocal dans « Autorisations et sécurité »' },
     prompts: { label: 'Prompts système', description: 'Prompt de tâche du modèle vocal et règles de délégation par langue (chinois / anglais / langues personnalisées), prompt système du modèle de tâches et aperçu par langue' },
     permission: { label: 'Autorisations et sécurité', description: 'Faut-il demander avant que l’arrière-plan agisse (niveau ; préfixes d’outils à risque et délai d’autorisation dans Réglages avancés), liste autorisée et règles de blocage des commandes, et verrou vocal qui n’écoute que le propriétaire' },
@@ -474,11 +473,6 @@ export const settings: Shape<typeof zh> = {
     invalidJson: 'JSON invalide',
     tagsPlaceholder: 'Entrée pour ajouter un élément',
     lockReason: (reason: string): string => `Raison du verrouillage : ${reason}`,
-    o5LocalAudio: {
-      placeholder: (builtin: string): string => `Chemin absolu d’un WAV local, ou ${builtin} (audio de référence d’entraînement fourni)`,
-      help: (builtin: string): string =>
-        `Protocole actuel semantic-v4 : indiquez le chemin absolu d’un fichier WAV sur cet ordinateur (~/ fonctionne aussi), ou ${builtin} (audio de référence d’entraînement fourni). Il est lu au démarrage de la session et envoyé avec init en WAV base64 ; ce n’est plus un chemin sur le serveur de déploiement.`,
-    },
   },
   agents: {
     title: 'Profils des sous-agents',
@@ -565,16 +559,6 @@ export const settings: Shape<typeof zh> = {
       fileLocked: 'La liste vient du fichier de configuration et est en lecture seule ici',
       activated: (label: string): string => `Passé à « ${label} »`,
       activateFailed: (reason: string): string => `Échec du changement : ${reason}`,
-      staleAudioLocal: (fields: readonly string[], builtin: string): string =>
-        `${fields.map((field) => `« ${field} »`).join(' et ')} : valeur précédente conservée, saisie comme chemin sur le serveur de déploiement du modèle ; semantic-v4 attend le chemin d’un fichier WAV sur cet ordinateur ou ${builtin}. Corrigez-la dans les réglages avancés de cette section, sinon la session ne pourra pas démarrer`,
-      staleAudioServer: (fields: readonly string[], dialect: string): string =>
-        `${fields.map((field) => `« ${field} »`).join(' et ')} : chemin local ou référence builtin: précédent conservé ; le protocole ${dialect} attend un chemin sur le serveur de déploiement du modèle. Corrigez-le dans les réglages avancés de cette section, sinon la session ne pourra pas démarrer`,
-      recipeSwitchTitle: (label: string, from: string, to: string): string => `Passé à « ${label} » (${from} → ${to}), mais cette entrée n’enregistre pas toute sa recette`,
-      recipeSwitchDetail: (fields: readonly string[], from: string): string =>
-        `« ${fields.join(' », « ')} » gardent les valeurs de ${from} : la connexion peut échouer ou le modèle rester muet. Vous pouvez appliquer en un clic une recette recommandée (présélectionnée selon le protocole et l’adresse de cette entrée) ; le point de terminaison, le jeton et le certificat TLS restent ceux de cette entrée`,
-      applyRecipe: 'Appliquer la recette recommandée',
-      recipeRemembered: (label: string): string => `Recette enregistrée dans « ${label} » ; l’utiliser la restaurera aussi`,
-      recipeRememberFailed: (reason: string): string => `Recette écrite, mais pas enregistrée dans l’entrée : ${reason}`,
       helpActive: 'Cette entrée est utilisée ; son état vient du contrôle de disponibilité / de la liaison de session. Les boutons à droite permettent de la modifier, de tester la connexion ou de la supprimer',
       helpInactive: 'Cliquez sur la ligne (ou « Utiliser ») pour l’écrire dans la configuration d’exécution ; effet à la prochaine connexion. Si l’entrée n’a pas de clé enregistrée, la clé actuelle est conservée',
       helpVirtual: 'L’ancien cœur n’a pas de clé pour la liste enregistrée : cette ligne affiche les valeurs d’exécution actuelles et « Modifier » ouvre le panneau complet',
@@ -587,7 +571,7 @@ export const settings: Shape<typeof zh> = {
       newVoice: 'Nouveau modèle vocal',
       newBrain: 'Nouveau modèle de tâches',
       editTitle: (label: string): string => `Modifier · ${label}`,
-      fallbackVoice: 'Choisissez un fournisseur ; un nom et une adresse WS suffisent ensuite pour enregistrer. « Enregistrer » n’ajoute qu’à la liste ; « Enregistrer et utiliser » écrit aussi les clés d’exécution. Les recettes s’écrivent dans les clés d’exécution via « Récupérer la recette native » dans l’en-tête de la liste. Quand cette version embarque des préréglages, « Remplir depuis un préréglage » en haut en remplit un d’un coup ; quand une entrée est en cours d’utilisation, « Enregistrer la recette actuelle » permet de la restaurer à la prochaine utilisation',
+      fallbackVoice: 'Choisissez un fournisseur ; un nom et une adresse WS suffisent ensuite pour enregistrer. « Enregistrer » n’ajoute qu’à la liste ; « Enregistrer et utiliser » écrit aussi les clés d’exécution. Quand cette version embarque des préréglages, « Remplir depuis un préréglage » en haut en remplit un d’un coup ; quand une entrée est en cours d’utilisation, « Enregistrer la recette actuelle » permet de la restaurer à la prochaine utilisation',
       fallbackBrain: 'Choisissez un fournisseur pour préremplir le point de terminaison et le modèle par défaut, ajoutez la clé API et enregistrez. « Enregistrer » n’ajoute qu’à la liste ; « Enregistrer et utiliser » écrit aussi les clés d’exécution',
       fields: {
         label: 'Nom',
@@ -596,12 +580,12 @@ export const settings: Shape<typeof zh> = {
         token: 'Jeton',
         tokenHelp: 'Jeton d’authentification du backend, stocké en clair dans la base locale mono-utilisateur (masqué à l’export) ; laissez vide pour conserver le jeton déjà présent dans les clés d’exécution lors de l’utilisation',
         dialect: 'Protocole',
-        dialectHelp: 'Protocole de la passerelle : semantic-v3 / semantic-v4 (WAV local ou builtin:) / semantic-v5 (par défaut ; ref_audio_lang choisit le chinois ou l’anglais, sans upload WAV) / realtime-plain ; doit correspondre au déploiement',
+        dialectHelp: 'Protocole de la passerelle : semantic-v5 (par défaut ; ref_audio_lang choisit le chinois ou l’anglais, sans upload WAV) / gpt-live / moss-live / gemini-live / qwen-omni-realtime ; doit correspondre au déploiement',
         refAudioLang: 'Langue de l’audio de référence',
         refAudioLangHelp: 'semantic-v5 choisit une voix chinoise ou anglaise via le paramètre URL et n’envoie aucun audio de référence local.',
         refAudioLangOptions: { zh: 'Chinois', en: 'Anglais' },
         recipe: 'Recette',
-        recipeHelp: 'Par défaut, le profil de checkpoint suit le déploiement : la session démarre sans profil et le déploiement utilise celui enregistré à son lancement ; changer de point d’accès ne demande aucune saisie. Seul un profil épinglé sur l’entrée (par exemple importé auparavant depuis « Configuration actuelle ») est envoyé, et il doit correspondre au déploiement, sinon la session est refusée — cliquez sur « Suivre le déploiement » pour le retirer. Les chemins de l’audio TTS Prompt et de l’audio de référence système sont des instantanés (leur sens dépend du protocole : v3 = chemin sur le serveur de déploiement du modèle, v4 = fichier WAV sur cet ordinateur ou builtin:). Le shell et la unit policy (et pour v4 la politique de décodage) sont aussi des instantanés : ceux enregistrés sont réécrits à l’utilisation, les autres gardent les valeurs actuelles. Quand l’entrée est en cours d’utilisation, « Enregistrer la recette actuelle » y enregistre les valeurs en cours, et « Effacer la recette » revient aux valeurs actuelles',
+        recipeHelp: 'Par défaut, le profil de checkpoint suit le déploiement : la session démarre sans profil et le déploiement utilise celui enregistré à son lancement ; changer de point d’accès ne demande aucune saisie. Seul un profil épinglé sur l’entrée (par exemple importé auparavant depuis « Configuration actuelle ») est envoyé, et il doit correspondre au déploiement, sinon la session est refusée — cliquez sur « Suivre le déploiement » pour le retirer. Le shell, la unit policy et la politique de décodage sont des instantanés : ceux enregistrés sont réécrits à l’utilisation, les autres gardent les valeurs actuelles. Quand l’entrée est en cours d’utilisation, « Enregistrer la recette actuelle » y enregistre les valeurs en cours, et « Effacer la recette » revient aux valeurs actuelles',
         note: 'Note',
         noteHelp: 'Facultatif, pour vous seul',
         provider: 'Fournisseur',
@@ -614,9 +598,9 @@ export const settings: Shape<typeof zh> = {
         apiKeyHelp: 'Stockée en clair dans la base locale mono-utilisateur (masquée à l’export) ; laissez vide pour conserver la clé déjà présente dans les clés d’exécution lors de l’utilisation',
         protocol: 'Protocole',
         tls: 'Ignorer la vérification du certificat TLS',
-        tlsHelp: 'Choisissez « Ignorer » pour les déploiements wss avec un certificat auto-signé / d’AC interne et « Ne pas ignorer » pour les points de terminaison publics ; « Garder le réglage actuel » ne change pas l’interrupteur à l’utilisation (valeur des anciennes entrées). Enregistré avec ce point de terminaison, écrit dans les clés d’exécution à l’utilisation, et « Tester la connexion » s’en sert aussi ; les recettes n’écrivent jamais cet interrupteur, seule l’entrée le porte. Réservé aux essais locaux ; sinon démarrez avec NODE_EXTRA_CA_CERTS pour faire confiance à l’AC',
+        tlsHelp: 'Choisissez « Ignorer » pour les déploiements wss avec un certificat auto-signé / d’AC interne et « Ne pas ignorer » pour les points de terminaison publics ; « Garder le réglage actuel » ne change pas l’interrupteur à l’utilisation (valeur des anciennes entrées). Enregistré avec ce point de terminaison, écrit dans les clés d’exécution à l’utilisation, et « Tester la connexion » s’en sert aussi ;  Réservé aux essais locaux ; sinon démarrez avec NODE_EXTRA_CA_CERTS pour faire confiance à l’AC',
         standalone: 'Canal texte autonome (standalone)',
-        standaloneHelp: 'Permet à CPM-o Desktop d’envoyer directement du texte / des événements au modèle vocal via input.standalone : texte saisi, questions d’arrière-plan lues à voix haute, progression proactive et notifications d’arrière-plan. Activé par défaut pour v4 (choisi automatiquement à l’ajout ou en passant à semantic-v4) ; « Garder le réglage actuel » ne change pas l’interrupteur à l’utilisation (valeur des anciennes entrées). Jamais envoyé dans les sessions sans appels d’outils. Enregistré avec ce point de terminaison et écrit dans les clés d’exécution à l’utilisation',
+        standaloneHelp: 'Permet à CPM-o Desktop d’envoyer directement du texte / des événements au modèle vocal via input.standalone : texte saisi, questions d’arrière-plan lues à voix haute, progression proactive et notifications d’arrière-plan. Activé par défaut pour semantic-v5 ; « Garder le réglage actuel » ne change pas l’interrupteur à l’utilisation (valeur des anciennes entrées). Jamais envoyé dans les sessions sans appels d’outils. Enregistré avec ce point de terminaison et écrit dans les clés d’exécution à l’utilisation',
       },
       placeholder: { label: 'Donnez un nom à cette entrée', wsUrl: 'wss://host:port/v1/realtime', endpoint: 'https://api.example.com/v1', model: 'Saisissez ou choisissez un modèle', note: 'Facultatif' },
       secretSaved: (masked: string): string => `Enregistré (${masked}), saisissez pour remplacer`,
@@ -626,8 +610,6 @@ export const settings: Shape<typeof zh> = {
       profileFollow: 'Profil : suit le déploiement',
       profilePinned: (id: string): string => `Profil épinglé : ${id}`,
       unpinProfile: 'Suivre le déploiement',
-      ttsPrompt: (path: string): string => `TTS Prompt ${path}`,
-      systemRef: (path: string): string => `Audio de référence système ${path}`,
       segmentsNone: 'sans shell',
       segments: (n: number): string => `shell de ${n} segment${n > 1 ? 's' : ''}`,
       unitPolicyFollow: 'unit policy du déploiement',
@@ -665,7 +647,7 @@ export const settings: Shape<typeof zh> = {
       providers: { omni: 'MiniCPM-o (Omni / MiniCPM-o 5.5)', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live', 'gemini-live': 'Gemini Live', 'qwen-omni-realtime': 'Qwen-Omni Realtime' },
       providerHelp: 'MiniCPM-o (Omni / MiniCPM-o 5.5) : modèle vocal temps réel full-duplex derrière la passerelle FC duplex — saisissez l’adresse WS exposée par votre déploiement ; le protocole et la recette ne valent que pour lui. OpenAI GPT-Live (gpt-live-1) : modèle vocal temps réel d’OpenAI, authentification Bearer, via le point de terminaison officiel ou une passerelle compatible ; les sessions sont facturées à la minute, la vidéo n’est pas prise en charge, et les recherches / actions passent toujours par l’arrière-plan. Gemini Live : modèle vocal temps réel de Google, modèle par défaut models/gemini-4-live et voix par défaut Zephyr, authentification x-goog-api-key, prend en charge les appels d’outils, pas de vidéo. Qwen-Omni Realtime : modèle vocal temps réel d’Alibaba Qwen, modèle par défaut qwen3.8-omni-flash-realtime et voix par défaut Tina, authentification Bearer, prend en charge les appels d’outils, pas de vidéo',
       wsUrlHelp: {
-        omni: 'Adresse WebSocket du backend MiniCPM-o 5.5, doit commencer par ws:// ou wss://. Les ports de déploiement bougent : si c’est injoignable, vérifiez d’abord que le déploiement est vivant, puis le port. Les déploiements MiniCPM-o 5.5 Realtime API v4 ont la forme wss://<hôte>:<port>/e/<endpoint>/v1/realtime (choisissez le protocole semantic-v4 ; avec un certificat auto-signé, réglez « Ignorer la vérification du certificat TLS » ci-dessous sur « Ignorer »)',
+        omni: 'Adresse WebSocket du backend MiniCPM-o 5.5, doit commencer par ws:// ou wss://. Les ports de déploiement bougent : si c’est injoignable, vérifiez d’abord que le déploiement est vivant, puis le port. Les déploiements MiniCPM-o 5.5 ont la forme wss://<hôte>:<port>/e/<endpoint>/v1/realtime (choisissez le protocole semantic-v5 ; avec un certificat auto-signé, réglez « Ignorer la vérification du certificat TLS » ci-dessous sur « Ignorer »)',
         'gpt-live': 'Adresse WebSocket de session GPT-Live : l’adresse officielle wss://api.openai.com/v1/live/sessions, ou le même chemin sur une passerelle compatible (par ex. wss://<votre-passerelle>/v1/live/sessions)',
         'moss-live': 'Adresse WebSocket MOSS Live via ruiyu : wss://ruiyumaas.com/v1/realtime. Le paramètre model vaut moss-live-1.0 par défaut ; un model= déjà présent dans l’adresse l’emporte',
         'gemini-live': 'Adresse WebSocket officielle de Gemini Live : wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent. Le nom de modèle va dans setup.model (champ Modèle ci-dessous, models/gemini-4-live par défaut) ; la voix par défaut est Zephyr',
@@ -763,7 +745,6 @@ export const settings: Shape<typeof zh> = {
     notConnected: 'Injoignable',
     checkFailed: 'La requête de test a échoué',
   },
-  o5Recipe,
   compact: {
     advanced: (n: number): string => `Réglages avancés (${n})`,
     advancedTitle: 'Réglages avancés',

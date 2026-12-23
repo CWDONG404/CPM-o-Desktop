@@ -239,7 +239,7 @@ export const coding: Shape<typeof zh> = {
     muted: 'Muted',
     textPreparing: 'Voice model is getting ready — you can talk once it connects…',
     textPlaceholder: 'You can also type to MiniCPM-o 5.5…',
-    textUnsupported: 'The current voice model does not accept text input (semantic-v3 / realtime-plain have no text channel; semantic-v4 needs "Tool calls" on)',
+    textUnsupported: 'The current voice model does not accept text input (only semantic-v5 with "Tool calls" on, GPT-Live, Gemini Live and Qwen-Omni Realtime support it)',
     textInput: 'Text input',
     endSession: 'End session',
   },

@@ -2,8 +2,8 @@
  * 就地编辑器（ModelEntryEditorView）里的端点级设置（端点级设置的设计说明 §2 / §3）：
  * - 「跳过 TLS 证书校验」行：MiniCPM-o 5.5 与 GPT-Live 都出，三态下拉（沿用当前 / 跳过 / 不跳过），值跟条目；
  * - 「参考音频语言」行：semantic-v5 出（omni 的协议词表只剩 v5，编辑器不出协议行），中文 / 英文，没存按中文；GPT-Live 不出；
- * - 「独立文本通道」行：semantic-v4 / semantic-v5 出，GPT-Live 不出；三态，切到支持的协议时定成开启（容器 withDialect，纯函数另测）；
- * - 旧条目里存着的历史协议（semantic-v3 / semantic-v4 / realtime-plain）不在 omni 词表里，一律按 semantic-v5 呈现（entryWireDialect）；
+ * - 「独立文本通道」行：semantic-v5 出，GPT-Live 不出；三态，切到支持的协议时定成开启（容器 withDialect，纯函数另测）；
+ * - 没存协议或存着不在词表里的协议时，一律按 semantic-v5 呈现（entryWireDialect）；
  * - 证书失败一键：测试连接没连上且原因是证书问题、还没选「跳过」→ 结果旁「跳过 TLS 证书校验并重测」；不是证书问题 / 已跳过 → 不出；
  * - 新增前台条目：标题行「从预设填入」下拉（选过的显示预设名）；同地址已在列表里 → 字段下方「已存在，直接使用」；
  * - 配方行：条目使用中才出「记下当前配方」，存了配方才出「清除配方」；
@@ -32,8 +32,6 @@ const noop = (): void => undefined;
 const OMNI: SavedVoiceEndpoint = { id: 've_3', label: 'F9T3', provider: 'omni', backendWsUrl: 'wss://h:1/v1/realtime', dialect: 'semantic-v5', createdAt: 1, updatedAt: 1 };
 const OMNI_B: SavedVoiceEndpoint = { ...OMNI, id: 've_4', label: 'GW-B', backendWsUrl: 'wss://h:2/e/x/v1/realtime' };
 const LIVE: SavedVoiceEndpoint = { id: 've_l', label: 'Live', provider: 'gpt-live', backendWsUrl: 'wss://gw/v1/live/sessions', dialect: 'gpt-live', createdAt: 1, updatedAt: 1 };
-/** 旧条目里还存着的历史协议：都不在 omni 的词表（只剩 semantic-v5）里，一律按 v5 呈现。 */
-const LEGACY_DIALECTS = ['semantic-v3', 'semantic-v4', 'realtime-plain'] as const;
 /** omni 条目的字段行（协议固定 → 没有 dialect 行；semantic-v5 → 有参考音频语言 + 独立文本通道）。 */
 const OMNI_KEYS = ['label', 'provider', 'backendWsUrl', 'backendToken', 'tlsInsecureSkipVerify', 'refAudioLang', 'standaloneEnabled', 'recipe', 'note'];
 const CERT_FAIL = { ok: false, latencyMs: 0, detail: '连接失败：self-signed certificate（这是自签证书：…）', checkedAt: 1 };
@@ -111,10 +109,9 @@ describe('TLS / 参考音频语言 / standalone 行', () => {
     expect(rowOf(off, 'tlsInsecureSkipVerify')).toContain(zh.editor.tlsOptions.verify);
     expect(rowOf(off, 'standaloneEnabled')).toContain(zh.editor.standaloneOptions.off);
   });
-  it('旧条目存的历史协议一律按 semantic-v5 呈现（行集不变）；GPT-Live 有 TLS 行、没有参考音频语言 / standalone / 协议 / 配方行', () => {
-    for (const dialect of LEGACY_DIALECTS) {
-      expect(keysOf(render(<ModelEntryEditorView {...props({ draft: { ...OMNI, dialect } })} />)), dialect).toEqual(OMNI_KEYS);
-    }
+  it('没存协议或存着词表外协议一律按 semantic-v5 呈现（行集不变）；GPT-Live 有 TLS 行、没有参考音频语言 / standalone / 协议 / 配方行', () => {
+    expect(keysOf(render(<ModelEntryEditorView {...props({ draft: { ...OMNI, dialect: undefined } })} />))).toEqual(OMNI_KEYS);
+    expect(keysOf(render(<ModelEntryEditorView {...props({ draft: { ...OMNI, dialect: 'bogus' as SavedVoiceEndpoint['dialect'] } })} />))).toEqual(OMNI_KEYS);
     const live = render(<ModelEntryEditorView {...props({ draft: { ...LIVE, tlsInsecureSkipVerify: true } })} />);
     expect(keysOf(live)).toEqual(['label', 'provider', 'backendWsUrl', 'backendToken', 'tlsInsecureSkipVerify', 'model', 'voice', 'note']);
     expect(rowOf(live, 'tlsInsecureSkipVerify')).toContain(zh.editor.tlsOptions.skip);
@@ -184,20 +181,16 @@ describe('预设 / 重复地址 / 配方动作', () => {
   });
   it('「记下当前配方」按「使用」时真写出去的协议记：条目存着历史协议 / 根本没存协议时，entryRecipeFieldsOf 要算的项一项不漏（解码策略也记）', () => {
     // 写入侧（snapshotRecipeOf）与读出侧（entryRecipeFieldsOf / 配方摘要）必须用同一个协议事实源 = entryWireDialect：
-    // omni 词表只剩 semantic-v5，存着 semantic-v3 / 没存协议的旧条目「使用」时写出去的也是 v5 → 解码策略算配方项，就得记得上。
+    // omni 词表只剩 semantic-v5，没存协议 / 词表外协议的旧条目「使用」时写出去的也是 v5 → 解码策略算配方项，就得记得上。
     // 只看条目存着的那个 dialect 字段的话，这些条目点完「记下当前配方」解码策略仍是缺项，摘要一直说没记全，再点也消不掉。
-    const runtime = descriptor({ systemSegments: ['壳'], systemRefAudioPath: '', ttsPromptAudioPath: '', unitPolicy: { a: 1 }, decodingPolicy: 'raise_protocol_error' });
+    const runtime = descriptor({ systemSegments: ['壳'], unitPolicy: { a: 1 }, decodingPolicy: 'raise_protocol_error' });
     const { dialect: _dialect, ...NO_DIALECT } = OMNI;
-    for (const draft of [OMNI, { ...OMNI, dialect: 'semantic-v3' } as SavedVoiceEndpoint, NO_DIALECT]) {
+    for (const draft of [OMNI, { ...OMNI, dialect: 'bogus' as SavedVoiceEndpoint['dialect'] }, NO_DIALECT]) {
       const snapped = snapshotRecipeOf(draft, runtime);
       expect(missingRecipeFields(snapped), draft.dialect ?? '没存协议').toEqual([]);
       expect(snapped.decodingPolicy, draft.dialect ?? '没存协议').toBe('raise_protocol_error');
       expect(entryHasRecipe(snapped), draft.dialect ?? '没存协议').toBe(true);
     }
-    // 清掉旧值再记：v5 不读的两个音频键（运行键是空串，本来也不记）不会被带进来
-    const stale = snapshotRecipeOf({ ...OMNI, systemRefAudioPath: '/old.wav', ttsPromptAudioPath: '/old2.wav' }, runtime);
-    expect(stale).not.toHaveProperty('systemRefAudioPath');
-    expect(stale).not.toHaveProperty('ttsPromptAudioPath');
   });
 });
 

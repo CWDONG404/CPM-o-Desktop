@@ -109,7 +109,7 @@ describe('provider 层：配置切换与能力', () => {
         // MOSS-Live 保留既有 tagged-v1 视频输入（camera/screen JPEG）；gemini/qwen 目前只接音频
         video: dialect === 'moss-live',
         rotation: false,
-        o5Recipe: false,
+        o5Native: false,
       });
       expect(DIALECTS_WITHOUT_ACK).toContain(dialect);
       expect(DIALECTS_HOLD_INPUT_UNTIL_CREATED).toContain(dialect);
@@ -118,15 +118,15 @@ describe('provider 层：配置切换与能力', () => {
     // MOSS-Live 没有独立文本通道，不进 DIALECTS_WITH_STANDALONE
     expect(DIALECTS_WITH_STANDALONE).not.toContain('moss-live');
     // O5 方言能力不变（回归）
-    expect(DIALECT_CAPABILITIES['semantic-v3'].forceListen).toBe(true);
-    expect(DIALECT_CAPABILITIES['semantic-v3'].o5Recipe).toBe(true);
+    expect(DIALECT_CAPABILITIES['semantic-v5'].forceListen).toBe(true);
+    expect(DIALECT_CAPABILITIES['semantic-v5'].o5Native).toBe(true);
   });
 
   it('工厂按方言出 codec', () => {
     expect(createWireCodec('gemini-live').dialect).toBe('gemini-live');
     expect(createWireCodec('qwen-omni-realtime').dialect).toBe('qwen-omni-realtime');
     expect(createWireCodec('moss-live').dialect).toBe('moss-live');
-    expect(createWireCodec('semantic-v3').dialect).toBe('semantic-v3');
+    expect(createWireCodec('semantic-v5').dialect).toBe('semantic-v5');
   });
 
   it('连接 URL：qwen 补 ?model=（地址已写则不覆盖）；gemini 原样；MiniCPM-o 5.5 不受影响', () => {
@@ -144,7 +144,7 @@ describe('provider 层：配置切换与能力', () => {
       .toBe('wss://ruiyumaas.com/v1/realtime?model=moss-live-1.0');
     expect(buildBackendUrl({ ...base, url: 'wss://ruiyumaas.com/v1/realtime?model=moss-live-1.0', dialect: 'moss-live', mossModel: 'other' }))
       .toBe('wss://ruiyumaas.com/v1/realtime?model=moss-live-1.0');
-    expect(buildBackendUrl({ ...base, url: 'ws://o5/ws', dialect: 'semantic-v3' })).toBe('ws://o5/ws');
+    expect(buildBackendUrl({ ...base, url: 'ws://o5/ws', dialect: 'semantic-v5' })).toBe('ws://o5/ws?mode=audio');
   });
 
   it('鉴权：MiniCPM-o 5.5 口径不变（Bearer，O5_BACKEND_TOKEN 兜底）；gemini 用 x-goog-api-key；第三方再回退各家环境变量', () => {

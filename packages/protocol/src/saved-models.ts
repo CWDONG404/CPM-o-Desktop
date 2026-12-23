@@ -6,7 +6,7 @@
  *
  * 两个键只是配置中心里的持久化数据（整数组覆盖写入，核心代码不读它们；前端写之前先取最新列表、按 id 合并，见 admin-web savedListWrite.ts）：设置页一级显示列表、可新增 / 修改，
  * 点「使用」时由前端把条目字段写进现有运行键（o5-adapter.backendWsUrl / backendToken / dialect /
- * checkpointProfileId / ttsPromptAudioPath / systemRefAudioPath / tlsInsecureSkipVerify，O5 条目另有 standaloneEnabled 与配方快照
+ * checkpointProfileId / refAudioLang / tlsInsecureSkipVerify，O5 条目另有 standaloneEnabled 与配方快照
  * systemSegments / unitPolicy / decodingPolicy（这几项存了才写，`[]` / `{}` / `false` 也算存了）；GPT-Live 条目写 dialect=gpt-live +
  * liveModel / liveVoice（+ tlsInsecureSkipVerify）；Gemini Live / Qwen-Omni Realtime 条目写 dialect + providerModel / providerVoice
  * （+ tlsInsecureSkipVerify）；brain.endpoint / model / apiKey）。
@@ -24,17 +24,14 @@ export const SAVED_BRAIN_MODELS_KEY = 'savedModels';
 
 /** 与 core o5-adapter 的 WIRE_DIALECTS 同词表（协议包不依赖 core，这里是字面副本）。 */
 export const SAVED_VOICE_ENDPOINT_DIALECTS = [
-  'semantic-v3',
-  'semantic-v4',
   'semantic-v5',
-  'realtime-plain',
   'gpt-live',
   'moss-live',
   'gemini-live',
   'qwen-omni-realtime',
 ] as const;
 
-/** 与 core o5-adapter 的 O5_DECODING_POLICIES 同词表（v4 init config.decoding_policy；字面副本）。 */
+/** 与 core o5-adapter 的 O5_DECODING_POLICIES 同词表（semantic-v5 init config.decoding_policy；字面副本）。 */
 export const SAVED_VOICE_DECODING_POLICIES = ['constrained_decoding', 'raise_protocol_error'] as const;
 
 export const savedVoiceEndpointSchema = z.object({
@@ -54,13 +51,6 @@ export const savedVoiceEndpointSchema = z.object({
   /** semantic-v5 的 URL 查询参数 ref_audio_lang，只支持中文 zh / 英文 en。 */
   refAudioLang: z.enum(['zh', 'en']).optional(),
   checkpointProfileId: z.string().optional(),
-  ttsPromptAudioPath: z.string().optional(),
-  /**
-   * System 参考音频（「使用」时写 o5-adapter.systemRefAudioPath；与 ttsPromptAudioPath 同口径：存了才写、没存保留运行键现值）。
-   * 两个音频键的含义随方言变（semantic-v3 / realtime-plain = 部署服务器上的路径，semantic-v4 = 本机 WAV 或 builtin:），
-   * 条目不记它时 v3 / v4 条目互切必有一边沿用到对方口径的值。可选：老条目没有。
-   */
-  systemRefAudioPath: z.string().optional(),
   /*
    * 端点级设置与配方快照（10-13 v4 一键配置，O5 v4 预设规格 §1）：字段名 = o5-adapter 运行键名，
    * 「使用」时存了才写、没存保留运行键现值（老条目没有这几项，照旧）；存没存按「有没有这个键」判（`[]` / `{}` / `false` 都是值）。
@@ -68,13 +58,13 @@ export const savedVoiceEndpointSchema = z.object({
    */
   /** 跳过 TLS 证书校验（写 o5-adapter.tlsInsecureSkipVerify）：端点属性，O5 / GPT-Live 条目都适用；配方不写这个键，只能由条目带。 */
   tlsInsecureSkipVerify: z.boolean().optional(),
-  /** 独立文本通道（写 o5-adapter.standaloneEnabled）：只对 O5（编辑器只对 semantic-v4 出这一行，新增 / 改选 v4 时默认开）。 */
+  /** 独立文本通道（写 o5-adapter.standaloneEnabled）：只对 O5（编辑器对 semantic-v5 出这一行，默认开）。 */
   standaloneEnabled: z.boolean().optional(),
-  /** 壳文本段快照（写 o5-adapter.systemSegments；`[]` = 无壳，也要写——覆盖 v3 配方留下的小钢炮壳；段文本原样不 trim）；只对 MiniCPM-o 5.5。 */
+  /** 壳文本段快照（写 o5-adapter.systemSegments；`[]` = 无壳，也要写；段文本原样不 trim）；只对 MiniCPM-o 5.5。 */
   systemSegments: z.array(z.string()).optional(),
-  /** FC unit policy 快照（写 o5-adapter.unitPolicy；`{}` = 跟随部署，也要写——覆盖 F9T3 配方留下的 policy）；只对 MiniCPM-o 5.5。 */
+  /** FC unit policy 快照（写 o5-adapter.unitPolicy；`{}` = 跟随部署，也要写）；只对 MiniCPM-o 5.5。 */
   unitPolicy: z.record(z.unknown()).optional(),
-  /** 解码策略（写 o5-adapter.decodingPolicy；semantic-v4 与 semantic-v5 读，其余协议不读）；只对 O5。 */
+  /** 解码策略（写 o5-adapter.decodingPolicy；semantic-v5 读，其余协议不读）；只对 O5。 */
   decodingPolicy: z.enum(SAVED_VOICE_DECODING_POLICIES).optional(),
   /** 前台第三方服务商的模型名（GPT-Live 写 o5-adapter.liveModel，如 gpt-live-1；Gemini Live / Qwen-Omni Realtime 写 providerModel）；O5 条目没有。 */
   model: z.string().max(80).optional(),

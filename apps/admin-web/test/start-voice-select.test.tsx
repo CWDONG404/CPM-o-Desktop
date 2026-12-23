@@ -1,7 +1,7 @@
 /**
  * 开始页「音色」（components/start/StartVoiceSelect + StartPage 摘要行）：
  * - 会话选项面板里「语种」之后一行「音色」，标「全局」（写 o5-adapter.voice，等于改 设置 › 音色）；
- * - semantic-v4：下拉可用、显示当前音色名；GPT-Live / semantic-v3：下拉禁用（外层带悬停说明）；配置文件锁定同样禁用；
+ * - semantic-v5：下拉可用、显示当前音色名；GPT-Live / 其它协议：下拉禁用（外层带悬停说明）；配置文件锁定同样禁用；
  * - 下拉选项分组：跟随模型设置 / 预置音色 / 我的音色（预置名字按当前语言）；
  * - 摘要行：选了具体音色时带音色名（预置音色按 preset.key 出当前语言），跟随模型设置 / 协议用不上时不出。
  */
@@ -60,7 +60,7 @@ function render({ dialect, voice, locked = false, open = true }: RenderOptions):
     label: 'Voice',
     version: 1,
     fields: [
-      { key: 'dialect', kind: 'enum', value: dialect, defaultValue: 'semantic-v3', enumOptions: ['semantic-v3', 'semantic-v4', 'realtime-plain', 'gpt-live'], uiHint: { label: 'dialect', tier: 'common' } },
+      { key: 'dialect', kind: 'enum', value: dialect, defaultValue: 'semantic-v5', enumOptions: ['semantic-v5', 'gpt-live'], uiHint: { label: 'dialect', tier: 'common' } },
       { key: 'voice', kind: 'string', value: voice, defaultValue: '', ...(locked ? { source: 'file', sourceFile: '/c.json' } : { source: 'db' }), uiHint: { label: '音色', tier: 'advanced' } },
     ],
   });
@@ -88,8 +88,8 @@ beforeEach(() => {
 });
 
 describe('会话选项里的「音色」行', () => {
-  it('排在语种之后，标「全局」+ 悬停说明；v4 下可用、显示当前音色名', () => {
-    const html = render({ dialect: 'semantic-v4', voice: MINE.id });
+  it('排在语种之后，标「全局」+ 悬停说明；semantic-v5 下可用、显示当前音色名', () => {
+    const html = render({ dialect: 'semantic-v5', voice: MINE.id });
     expect(html.indexOf('cpm-start-language')).toBeGreaterThan(-1);
     expect(html.indexOf('cpm-start-voice')).toBeGreaterThan(html.indexOf('cpm-start-language'));
     expect(html).toContain('cpm-start-voice-global');
@@ -100,8 +100,8 @@ describe('会话选项里的「音色」行', () => {
     expect(textOf(select)).toContain('小王');
   });
 
-  it('GPT-Live / semantic-v3：下拉禁用（外层挂悬停说明）', () => {
-    for (const dialect of ['gpt-live', 'semantic-v3']) {
+  it('GPT-Live / 其它协议：下拉禁用（外层挂悬停说明）', () => {
+    for (const dialect of ['gpt-live', 'future-x']) {
       const html = render({ dialect, voice: '' });
       expect(html, dialect).toContain('cpm-start-voice-blocked');
       expect(html, dialect).toMatch(/class="[^"]*cpm-start-voice[^"]*ant-select-disabled|class="[^"]*ant-select-disabled[^"]*cpm-start-voice/);
@@ -109,20 +109,20 @@ describe('会话选项里的「音色」行', () => {
   });
 
   it('配置文件锁定：同样禁用', () => {
-    expect(render({ dialect: 'semantic-v4', voice: '', locked: true })).toContain('cpm-start-voice-blocked');
+    expect(render({ dialect: 'semantic-v5', voice: '', locked: true })).toContain('cpm-start-voice-blocked');
   });
 });
 
 describe('摘要行', () => {
   it('选了用户音色 / 预置音色时带名字（预置按当前语言）', () => {
-    expect(summaryOf(render({ dialect: 'semantic-v4', voice: MINE.id, open: false }))).toMatch(/ · 小王$/);
-    expect(summaryOf(render({ dialect: 'semantic-v4', voice: VOICE_DEFAULT_ID, open: false }))).toMatch(/ · 默认 · 温柔女声$/);
-    expect(summaryOf(render({ dialect: 'semantic-v4', voice: PRESET_VOICES[4]!.id, open: false }))).toMatch(/ · 低沉男声$/);
+    expect(summaryOf(render({ dialect: 'semantic-v5', voice: MINE.id, open: false }))).toMatch(/ · 小王$/);
+    expect(summaryOf(render({ dialect: 'semantic-v5', voice: VOICE_DEFAULT_ID, open: false }))).toMatch(/ · 默认 · 温柔女声$/);
+    expect(summaryOf(render({ dialect: 'semantic-v5', voice: PRESET_VOICES[4]!.id, open: false }))).toMatch(/ · 低沉男声$/);
     seedStore(useLocaleStore, { preference: 'en', locale: 'en' });
-    expect(summaryOf(render({ dialect: 'semantic-v4', voice: PRESET_VOICES[4]!.id, open: false }))).toMatch(/ · Deep male$/);
+    expect(summaryOf(render({ dialect: 'semantic-v5', voice: PRESET_VOICES[4]!.id, open: false }))).toMatch(/ · Deep male$/);
   });
   it('跟随模型设置 / 协议用不上时不出', () => {
-    expect(summaryOf(render({ dialect: 'semantic-v4', voice: '', open: false }))).not.toContain('跟随模型设置');
+    expect(summaryOf(render({ dialect: 'semantic-v5', voice: '', open: false }))).not.toContain('跟随模型设置');
     expect(summaryOf(render({ dialect: 'gpt-live', voice: MINE.id, open: false }))).not.toContain('小王');
   });
 });

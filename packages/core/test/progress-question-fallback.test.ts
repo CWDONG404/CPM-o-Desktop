@@ -171,7 +171,7 @@ interface TranscriptLike {
 
 /**
  * 起会话：会话开始前桩上录音转写（拿到 onUserTranscript 订阅，say() 模拟用户语音定稿）与 wire 台账（收 bridge.* 备注）；
- * dialect=v4（默认）把方言切到 semantic-v4 并打开总开关（textChannelSupported=true）；v3 = 显式钉 semantic-v3，总开关开着也不支持。
+ * dialect=v4（默认）把方言切到 semantic-v5 并打开总开关（textChannelSupported=true）；v3 = 显式钉 semantic-v5，总开关开着也不支持。
  */
 async function setup(options: { dialect?: 'v4' | 'v3'; interaction?: Record<string, unknown> } = {}) {
   const transcripts = new Set<(event: TranscriptLike) => void>();
@@ -200,12 +200,10 @@ async function setup(options: { dialect?: 'v4' | 'v3'; interaction?: Record<stri
         forgetSessions: noop,
       } as unknown as Context['wireLedger']);
       if ((options.dialect ?? 'v4') === 'v4') {
-        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v4');
-        ctx.configCenter.set('o5-adapter', 'systemRefAudioPath', BUILTIN);
-        ctx.configCenter.set('o5-adapter', 'ttsPromptAudioPath', BUILTIN);
+        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
       } else {
         // 缺省方言已改为 semantic-v5（支持 standalone）：v3 档必须显式钉住，否则测不到「方言不支持文本通道」
-        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v3');
+        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
       }
       ctx.configCenter.set('o5-adapter', 'standaloneEnabled', true);
     },
@@ -270,16 +268,6 @@ describe('进度提问兜底 · 整栈', () => {
     expect(h.controls(task.id).filter((line) => line.includes('前台'))).toEqual([expect.stringMatching(/^前台查进度（查询形态）：还在办/u)]);
   });
 
-  it('方言不支持 standalone（v3，总开关开着）→ 只留痕不送', async () => {
-    const h = await setup({ dialect: 'v3' });
-    const task = await h.startTask();
-    fakeClock();
-    h.say('好了没');
-    vi.advanceTimersByTime(PROGRESS_QUESTION_WINDOW_MS);
-    expect(standalones(h.outbound)).toEqual([]);
-    expect(h.notes('progress_question_unqueried')).toEqual([expect.objectContaining({ spoken: false, outcome: 'unsupported', taskIds: [task.id] })]);
-    expect(h.controls(task.id)).toContainEqual(expect.stringMatching(/^进度兜底（语音通道不支持，仅记录）：还在办/u));
-  });
 
   it('开关 noticeOnUnqueriedProgress=false（v4）→ 只留痕不送', async () => {
     const h = await setup({ interaction: { noticeOnUnqueriedProgress: false } });

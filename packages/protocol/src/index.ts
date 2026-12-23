@@ -36,7 +36,6 @@ export * from './search';
 export * from './speaker-lock';
 export * from './session-replay';
 export * from './o5-doc';
-export * from './o5-recipe';
 export * from './session-push';
 export * from './card';
 export * from './show-card-tool';

@@ -227,7 +227,7 @@ export function describeStage(progress: BrainTaskProgress | undefined): string {
 
 /**
  * 单任务进度句：
- * 等用户回答 → 「还在等你确认：<问题>直接说就行。」（这是没有 standalone 的方言（semantic-v3）上最可靠的问题口播时机）；
+ * 等用户回答 → 「还在等你确认：<问题>直接说就行。」（这是没有 standalone 的方言上最可靠的问题口播时机）；
  * 进行中 → describeRunningTask（「还在办：已经搜了6次、看了2个网页，刚看完「…」；现在在搜「…」，已用52秒。」）；
  * 终态 → 结论 / 原因的短句。
  */

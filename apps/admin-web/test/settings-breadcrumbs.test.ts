@@ -49,21 +49,6 @@ describe('文案里的设置路径与分组结构一致', () => {
       expect(m.shell.linkStatus.unconfiguredHint).toContain([s.page.title, s.sections.models.label, s.modelsPanel.voice.title].join(SEP));
     });
 
-    it(`${locale}：配方拉取证书失败的下一步 → 设置 › 模型与端点 › 前台语音模型 + 编辑器里的「跳过 TLS 证书校验」+「保存并使用」+ 分区高级设置`, () => {
-      const p = { kind: 'deployment', host: 'h', status: '', seconds: 0, megabytes: 0, url: '', endpoint: '', target: '', suggestedUrl: '', selfSigned: true };
-      const next = s.o5Recipe.nextSteps.tls(p);
-      expect(next).toContain([s.page.title, s.sections.models.label, s.modelsPanel.voice.title].join(SEP));
-      expect(next).toContain(s.modelsPanel.editor.fields.tls);
-      expect(next).toContain(s.modelsPanel.editor.saveAndUse);
-      expect(next).toContain(s.compact.advancedTitle);
-      expect(next).toContain('NODE_EXTRA_CA_CERTS');
-      // 原文不是自签（内网 CA / 过期）：开头换一句，下一步相同；不是部署自报来源不走这个开关
-      const other = s.o5Recipe.nextSteps.tls({ ...p, selfSigned: false });
-      expect(other).not.toBe(next);
-      expect(other).toContain(s.modelsPanel.editor.fields.tls);
-      expect(s.o5Recipe.nextSteps.tls({ ...p, kind: 'url' })).not.toContain(s.modelsPanel.editor.fields.tls);
-    });
-
     it(`${locale}：权限说明 → 「权限档位」配置面的「高级设置」 + 同组下方的「命令执行」（旧「任务与工具 › 执行器」已不存在）`, () => {
       const description = plain(s.special.permission.description);
       expect(description).toContain(plain(label('permission')));

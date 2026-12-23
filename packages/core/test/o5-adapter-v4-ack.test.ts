@@ -1,9 +1,9 @@
 /**
- * o5-adapter × semantic-v4 的 one-in-flight ACK（review 致命项）：v4 的 response.unit.committed 不带 input_id
+ * o5-adapter × semantic-v5 的 one-in-flight ACK（review 致命项）：v4 的 response.unit.committed 不带 input_id
  * （10-13 真机 B/C/E/F/G/H/I/J/J2 全部 0 条带），只有 unit_index；unit_index 是服务端按到达计的序号。旧回退
  * 「unit_index+1 重建 id」在丢帧 / 换代续号之后必错，in-flight 永不释放 → 整场失聪。
  *
- * 这里用真实的 o5-adapter（AckQueue + O5WsClient + SemanticV4Codec 解码）配一个照真机形状回帧的模拟服务端：
+ * 这里用真实的 o5-adapter（AckQueue + O5WsClient + SemanticV5Codec 解码）配一个照真机形状回帧的模拟服务端：
  * 每收到一条 input.append 回 response.unit.started{input_id, unit_index=到达序号} + committed{unit_index}（不带 input_id）。
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,7 +30,7 @@ async function createCtx(): Promise<Context> {
   ctx.plugin(configCenterPlugin);
   await ctx.start();
   ctx.configCenter.set('o5-adapter', 'backendWsUrl', 'ws://o5.invalid/e/demo/v1/realtime'); // 只需「已配置」，不会真连
-  ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v4');
+  ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
   ctx.plugin(o5AdapterPlugin);
   await tick();
   contexts.push(ctx);
@@ -73,7 +73,7 @@ function realShapeServer(ctx: Context) {
   };
 }
 
-describe('semantic-v4 ACK：committed 不带 input_id 也能持续推进', () => {
+describe('semantic-v5 ACK：committed 不带 input_id 也能持续推进', () => {
   it('队列满丢最旧之后（服务端收到的 id 不连续）：in-flight 照样释放，此后每拍照常上 wire', async () => {
     const ctx = await createCtx();
     ctx.o5.resetTransport({ fc: true });

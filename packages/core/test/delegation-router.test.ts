@@ -258,8 +258,8 @@ describe('前台提示词与路由器语义一致', () => {
     for (const removed of ['催进度用查询形态', '不知道任务号就留空', '游标', '已有后台任务时消息交给该任务处理']) {
       expect(FOREGROUND_DELEGATION_PROTOCOL).not.toContain(removed);
     }
-    // 查询引导：开关关（缺省）时提示词里没有，打开才追加
-    const off = await createHarness();
+    // 查询引导：开关关时提示词里没有，打开才追加（默认开 → 显式关掉对照）
+    const off = await createHarness({ progress: false });
     expect(JSON.stringify(off.init.system)).not.toContain('进度查询纪律');
     const on = await createHarness({ progress: true });
     // 2026-10-16 版进度查询纪律：催问哪个任务 + 只问步骤；不再有 task_id 描述

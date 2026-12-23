@@ -1,7 +1,7 @@
 /**
  * eval-bridge 端到端（真实链路）：
  *   假评测平台（本文件的 ws 服务端，讲 eval_bridge_v1）⇄ eval-bridge 插件 ⇄ interaction-bridge（浏览器同一条回路）
- *     ⇄ o5-adapter（真实 O5WsClient + SemanticV3Codec）⇄ 桩 O5（admin-server e2e 夹具，semantic-v3 wire）
+ *     ⇄ o5-adapter（真实 O5WsClient + SemanticV3Codec）⇄ 桩 O5（admin-server e2e 夹具，semantic-v5 wire）
  *     └ delegate_task → brain（真实 OpenAiLlmClient）⇄ 桩 LLM（OpenAI 兼容 HTTP 夹具）
  * 产品侧不注入任何替身：只有链路两端（评测平台 / O5 / LLM）是测试服务器。
  */
@@ -157,10 +157,8 @@ async function createHarness(options: { o5Url?: string; llmEndpoint?: string } =
   ctx.plugin(configCenterPlugin);
   await ctx.start();
   if (options.o5Url !== undefined) ctx.configCenter.set('o5-adapter', 'backendWsUrl', options.o5Url);
-  // 桩 O5 说的是 semantic-v3 wire（上行 input.append 的音频在 input.audio；参考音频 = 部署服务器路径）：
-  // 缺省方言已改为 semantic-v5（上行改 input.audio_base64、参考音频走 URL 的 ref_audio_lang），显式钉住 v3。
-  ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v3');
-  ctx.configCenter.set('o5-adapter', 'ttsPromptAudioPath', '/stub/ref.wav');
+  // 桩 O5 说的是 semantic-v5 wire（上行 input.append 的音频在 input.audio_base64；音色走 URL 的 ref_audio_lang）。
+  ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
   if (options.llmEndpoint !== undefined) {
     ctx.configCenter.set('brain', 'endpoint', options.llmEndpoint);
     ctx.configCenter.set('brain', 'model', 'stub-model');
@@ -218,8 +216,8 @@ describe('eval-bridge 真实链路（假评测平台 + 桩 MiniCPM-o 5.5 + 桩 L
     expect(o5.unitCount()).toBeGreaterThanOrEqual(2);
     const init = o5.framesOfType('session.init')[0] as { payload: { system: { segments: Array<{ kind: string; text?: string }> } } };
     expect(init.payload.system.segments.some((segment) => segment.kind === 'text' && segment.text?.includes(SYSTEM_PROMPT))).toBe(true);
-    const firstUnit = o5.framesOfType('input.append')[0] as { input: { audio: string } };
-    expect(Buffer.from(firstUnit.input.audio, 'base64').length).toBe((UNIT_PCM16_BYTES / 2) * 4);
+    const firstUnit = o5.framesOfType('input.append')[0] as { input: { audio_base64: string } };
+    expect(Buffer.from(firstUnit.input.audio_base64, 'base64').length).toBe((UNIT_PCM16_BYTES / 2) * 4);
 
     // ④ 工具归因：tool.call{mode:self} 带解析后的参数；tool.done ok 带时延
     const toolCall = conn.ofType('tool.call')[0]!;

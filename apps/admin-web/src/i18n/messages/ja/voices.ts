@@ -19,7 +19,7 @@ export const voices: Shape<typeof zh> = {
   section: {
     title: 'ボイス',
     intro: '音声モデルが話すときの声です。音声を読み込むか、その場で録音して自分のボイスを作れます。セッション開始時に決まるので、変更は次のセッションから反映されます。',
-    paneHelp: '音色は音声モデルが話すときの声で、セッション開始時にモデルへ送る短い参照音声で決まります。効くのは MiniCPM-o 5.5 semantic-v4 の音声モデルだけで、semantic-v3・realtime-plain・GPT-Live ではここの音色は使われません。音色はセッション開始時に決まるので、変更は次のセッションから反映されます。プリセットから選ぶことも、音声を読み込んだりその場で録音したりして自分の音色を作ることもできます。',
+    paneHelp: '音色は音声モデルが話すときの声です。semantic-v5 の音声モデルは「参照音声の言語」で中国語か英語の音色を選び、ローカル参照音声はアップロードしません。GPT-Live などのサードパーティは独自の音色設定を使います。変更は次のセッションから反映されます。',
     importAction: '音声を読み込む',
     recordAction: '録音する',
     presetsTitle: 'プリセットボイス',
@@ -35,10 +35,8 @@ export const voices: Shape<typeof zh> = {
   },
   unavailable: {
     loading: '音声モデルの設定を読み込んでいます…',
-    semanticV3: '現在の音声モデルは semantic-v3 です。参照音声はデプロイ先サーバー上のファイルなので、ここのボイスは使えません。semantic-v4 のモデルに切り替えると選べます。',
-    realtimePlain: '現在の音声モデル（realtime-plain）は声がデプロイ側で固定されているため、ここのボイスは使えません。',
     gptLive: 'GPT-Live は独自のボイス名を使います。モデルのエントリで設定してください。',
-    other: (dialect: string): string => `現在の音声モデル（${dialect}）ではここのボイスを使えません。選べるのは semantic-v4 のモデルだけです。`,
+    other: (dialect: string): string => `現在の音声モデル（${dialect}）ではここのボイスを使えません。選べるのは semantic-v5 のモデルだけです。`,
   },
   card: {
     followDetail: 'モデルのエントリ自身の参照音声を使います（これまでの動作）',

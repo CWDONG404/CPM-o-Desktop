@@ -140,7 +140,6 @@ export const shell: Shape<typeof zh> = {
       loading: 'Состояние соединения неизвестно',
       unconfigured: 'Голосовая модель не настроена',
       misconfigured: 'Ошибка в настройках голосовой модели',
-      refAudioUnavailable: 'Опорное аудио недоступно',
       ready: 'Голосовая модель настроена',
       connecting: 'Подключение к голосовой модели…',
       queued: ({ position, length, wait }: { position?: number; length?: number; wait?: string }): string => {

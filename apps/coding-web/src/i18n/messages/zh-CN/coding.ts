@@ -247,7 +247,7 @@ export const coding = {
     muted: '已静音',
     textPreparing: '语音模型准备中，接通后就能说话…',
     textPlaceholder: '也可以打字发给 MiniCPM-o 5.5…',
-    textUnsupported: '当前语音模型不支持文字输入（semantic-v3 / realtime-plain 没有文字通道；semantic-v4 要开「工具调用」）',
+    textUnsupported: '当前语音模型不支持文字输入（仅 semantic-v5 开「工具调用」、GPT-Live、Gemini Live、Qwen-Omni Realtime 支持）',
     textInput: '文本输入',
     endSession: '结束会话',
   },

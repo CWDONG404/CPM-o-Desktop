@@ -164,7 +164,7 @@ export const shell = {
   },
   /** 语音模型链路判定措辞（store/voiceLink，纯函数同步取）。 */
   voiceLink: {
-    /** 端点描述里的协议后缀：`（协议 semantic-v3）`。 */
+    /** 端点描述里的协议后缀：`（协议 semantic-v5）`。 */
     dialect: (dialect: string): string => `（协议 ${dialect}）`,
     label: {
       loading: '链路状态未知',
@@ -174,8 +174,6 @@ export const shell = {
        * 服务端原文以这句加「：」开头（状态条描述据此去掉重复前缀）。
        */
       misconfigured: '语音模型配置有误',
-      /** 同上，出错项是 init 参考音频（TTS Prompt 音频 / System 参考音频：本机 WAV 读不出来、路径口径不对等）。 */
-      refAudioUnavailable: '参考音频不可用',
       ready: '语音模型已配置',
       connecting: '正在连接语音模型…',
       /**
@@ -209,7 +207,6 @@ export const shell = {
     tag: {
       connected: '已连接',
       unconfigured: '未配置',
-      /** 未配置档里服务端指明了出错配置项（label.misconfigured / refAudioUnavailable 的短词）。 */
       misconfigured: '配置有误',
       failed: '连接失败',
       connecting: '连接中',

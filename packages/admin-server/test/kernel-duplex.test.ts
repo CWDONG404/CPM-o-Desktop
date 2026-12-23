@@ -242,7 +242,7 @@ describe('kernel duplex（ACP over WS → InteractionDuplex）', () => {
     const h = drive(`ws://127.0.0.1:${stub.port}`, {
       systemPrompt: '你是前台小脑',
       voice: '/tmp/voice-ref.wav',
-      checkpointProfile: 'semantic-v4',
+      checkpointProfile: 'semantic-v5',
     });
     h.send({ type: 'session.start', options: { muteOnConnect: false, video: true } });
     await waitFor('握手完成', () => (states(h).some((s) => s.backendPhase === 'ready') ? true : undefined));
@@ -252,7 +252,7 @@ describe('kernel duplex（ACP over WS → InteractionDuplex）', () => {
       mode: 'video',
       systemPrompt: '你是前台小脑',
       voice: '/tmp/voice-ref.wav',
-      checkpointProfile: 'semantic-v4',
+      checkpointProfile: 'semantic-v5',
     });
     expect(states(h).find((s) => s.backendPhase === 'ready')?.mediaMode).toBe('video');
     // 不带三参数、不带 video 意图：start 只剩 sessionId（additive 可选，老形状不变）

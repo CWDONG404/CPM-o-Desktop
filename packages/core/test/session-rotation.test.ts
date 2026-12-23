@@ -64,10 +64,15 @@ async function setup(options: { endpoint?: string; timeout?: number; plain?: boo
   // 原始存档默认只存模型帧：本套件还要核对浏览器侧消息，存档范围开到 all
   if (options.archive) ctx.configCenter.set('foreground-archive', 'channels', 'all');
   ctx.configCenter.set('o5-adapter', 'backendWsUrl', options.endpoint ?? 'ws://o5.invalid/v1/realtime');
-  // 本套件测的是「单轮 init 换代」（rotateModelSession）：显式钉住走这条路的方言——semantic-v4 / v5 会被
+  // 本套件测的是「单轮 init 换代」（rotateModelSession）：显式钉住走这条路的方言——semantic-v5 / v5 会被
   // interaction.sessionPrefillEnabled 接管成两阶段预热交接（prefillEnabled() 只认 base64 semantic 方言），
-  // 那条路由 prefill-handoff.test.ts（钉 semantic-v4）覆盖。缺省方言已改为 semantic-v5，这里不能再吃缺省。
-  ctx.configCenter.set('o5-adapter', 'dialect', options.plain ? 'realtime-plain' : 'semantic-v3');
+  // 那条路由 prefill-handoff.test.ts（钉 semantic-v5）覆盖。缺省方言已改为 semantic-v5，这里不能再吃缺省。
+  ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
+  // 本套件覆盖单轮 init 换代；prefill 两阶段交接由 prefill-handoff.test.ts 专测
+  ctx.configCenter.set('interaction', 'sessionPrefillEnabled', false);
+  // 本套件不测 standalone（默认开）与 retrieve_memory（默认关）；显式钉住基线工具面
+  ctx.configCenter.set('o5-adapter', 'standaloneEnabled', false);
+  ctx.configCenter.set('o5-adapter', 'memoryRetrieveEnabled', true);
   ctx.plugin(fork);
   ctx.plugin(taskSession);
   ctx.plugin(o5, { tokenCounter: options.tokenCounter });
@@ -336,7 +341,7 @@ describe('foreground single-init session rotation', () => {
     expect(live.ctx.foregroundMemory.readTail(live.id, undefined, 'test-domain')?.chars).toBe(0);
   });
 
-  it.each([false, true])('rotates twice using local estimates when the server only reports init zero (plain=%s)', async (plain) => {
+  it('rotates twice using local estimates when the server only reports init zero', async () => {
     const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
     await new Promise<void>((resolve) => server.once('listening', resolve));
     const sockets: WebSocket[] = [];
@@ -346,11 +351,10 @@ describe('foreground single-init session rotation', () => {
       socket.on('message', (data) => {
         const frame = JSON.parse(String(data));
         if (frame.type === 'session.init') socket.send(JSON.stringify({ type: 'session.created', session_id: 'worker', metrics: { kv_cache_length: 0 } }));
+        if (frame.type === 'session.close') socket.send(JSON.stringify({ type: 'session.closed', reason: 'client_close' }));
         if (frame.type === 'input.append') {
           unit++;
-          socket.send(JSON.stringify(plain
-            ? { type: 'response.output.delta', kind: 'listen', input_id: `unit_${String(unit).padStart(3, '0')}` }
-            : { type: 'response.unit.committed', input_id: frame.input.input_id, unit_index: unit }));
+          socket.send(JSON.stringify({ type: 'response.unit.committed', input_id: frame.input.input_id, unit_index: unit }));
         }
       });
       socket.send(JSON.stringify({ type: 'session.queue_done' }));
@@ -359,7 +363,7 @@ describe('foreground single-init session rotation', () => {
     try {
       const address = server.address();
       if (!address || typeof address === 'string') throw Error('missing address');
-      live = await setup({ plain, endpoint: `ws://127.0.0.1:${address.port}/v1/realtime`,
+      live = await setup({ endpoint: `ws://127.0.0.1:${address.port}/v1/realtime`,
         tokenCounter: { count: async () => ({ tokens: 10, method: 'sdk' }) } });
       live.ctx.configCenter.set('interaction', 'sessionContextTokenLimit', 120);
       for (let round = 1; round <= 2; round++) {
@@ -572,6 +576,7 @@ describe('foreground single-init session rotation', () => {
         const event = JSON.parse(data.toString());
         frames[index]!.push(event);
         if (event.type === 'session.init' && index === 0) socket.send(JSON.stringify({ type: 'session.created', session_id: 'one' }));
+        if (event.type === 'session.close') socket.send(JSON.stringify({ type: 'session.closed', reason: 'client_close' }));
         if (event.type === 'input.append') socket.send(JSON.stringify({ type: 'response.unit.committed',
           input_id: event.input.input_id, metrics: { kv_cache_length: 100 } }));
       });
@@ -664,7 +669,6 @@ describe('foreground single-init session rotation', () => {
   it('applies the configured memory ratio to the actual init segment', async () => {
     const live = await setup();
     live.ctx.configCenter.set('o5-adapter', 'systemSegments', ['voice shell']);
-    live.ctx.configCenter.set('o5-adapter', 'systemRefAudioPath', '/voice.wav');
     live.ctx.configCenter.set('interaction', 'sessionMemoryRatio', 0.05);
     live.ctx.sqlite.db.prepare('UPDATE foreground_memory SET text = ? WHERE session_id = ?')
       .run('历史事件'.repeat(20), live.id);
@@ -673,7 +677,7 @@ describe('foreground single-init session rotation', () => {
     live.text('必须保留的最近原文');
     live.commit(20000);
     await until(() => live.connections() === 2);
-    // 壳文本段按现配置；参考音频在会话开始时定下（o5-adapter.pinSessionAudio），中途改 systemRefAudioPath 不进新一代
+    // 壳文本段按现配置拼接
     expect(live.inits[1]!.system.segments.map((s) => s.kind)).toEqual(['text', 'text']);
     const segment = live.inits[1]!.system.segments[1]!;
     if (segment.kind !== 'text') throw new Error('missing task segment');
@@ -752,10 +756,10 @@ describe('foreground single-init session rotation', () => {
     expect(live.inits).toHaveLength(3);
   });
 
-  it.each([false, true])('repeats four rotations with fresh event snapshots and no inherited threshold request (plain=%s)', async (plain) => {
+  it('repeats four rotations with fresh event snapshots and no inherited threshold request', async () => {
     let now = 1000;
     let batches = 0;
-    const live = await setup({ plain, memory: { now: () => now, compressor: { compress: async (input) => {
+    const live = await setup({ memory: { now: () => now, compressor: { compress: async (input) => {
       batches++;
       return { schemaVersion: 1, summary: `本批进展 ${batches}`, events: [{
         id: input.history.at(-1)?.eventIds[0] ?? null,
@@ -764,8 +768,7 @@ describe('foreground single-init session rotation', () => {
       }] };
     } } } });
     const report = (tokens: number): void => {
-      if (plain) live.ctx.o5.ws.dispatch({ type: 'response.output.delta', kind: 'listen', metrics: { kv_cache_length: tokens } });
-      else live.commit(tokens);
+      live.commit(tokens);
     };
     let eventId: string | undefined;
     for (let round = 1; round <= 4; round++) {
@@ -849,23 +852,7 @@ describe('foreground single-init session rotation', () => {
     expect(contextTokens({ context_tokens: 100 })).toBe(100);
   });
 
-  it('plain mode keeps occupancy from listen frames without manufacturing ACKs', async () => {
-    const live = await setup({ plain: true });
-    live.ctx.o5.ws.dispatch({ type: 'response.output.delta', kind: 'listen', metrics: { kv_cache_length: 20000 } });
-    await until(() => live.connections() === 2);
-    expect(live.inits).toHaveLength(2);
-  });
 
-  it('plain mode waits for outstanding output before replacing the connection', async () => {
-    const live = await setup({ plain: true });
-    live.duplex.handleClientMessage({ type: 'audio.chunk', pcm16: Buffer.alloc(UNIT_PCM16_BYTES).toString('base64') });
-    await tick();
-    live.ctx.o5.ws.dispatch({ type: 'response.output.delta', kind: 'listen', input_id: 'unit_000', metrics: { kv_cache_length: 20000 } });
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(live.connections()).toBe(1);
-    live.ctx.o5.ws.dispatch({ type: 'response.output.delta', kind: 'listen', input_id: 'unit_001', metrics: { kv_cache_length: 20100 } });
-    await until(() => live.connections() === 2);
-  });
 
   it('does not dispatch any paused media to the Fork, perception or recording', async () => {
     const live = await setup();
@@ -991,6 +978,7 @@ describe('foreground single-init session rotation', () => {
         const frame = JSON.parse(String(data));
         frames[index]!.push(frame);
         if (frame.type === 'session.init' && index === 0) socket.send(JSON.stringify({ type: 'session.created', session_id: 'original' }));
+        if (frame.type === 'session.close') socket.send(JSON.stringify({ type: 'session.closed', reason: 'client_close' }));
         if (frame.type === 'session.init' && index === 1) {
           socket.send(JSON.stringify({ type: 'error', error: { code: 'session_failed', message: 'server rejected WebSocket connection: HTTP 403' } }));
           socket.close();
@@ -1064,24 +1052,6 @@ describe('foreground single-init session rotation', () => {
     expect(live.messages).toHaveLength(count);
   });
 
-  it('新一代 init 组装不出来（InitAudioError，参考音频读不出来）：立即终止换代、报可读原因 + errorField，不退避重试、不再加代次', async () => {
-    const live = await setup();
-    vi.mocked(live.ctx.o5.buildInit).mockImplementation(() => {
-      throw new o5.InitAudioError('TTS Prompt 音频（o5-adapter.ttsPromptAudioPath）找不到本机文件 /gone/ref.wav：请确认路径', 'o5-adapter.ttsPromptAudioPath');
-    });
-    const startedAt = Date.now();
-    live.commit(20000);
-    await until(() => live.states().some((s) => s.errorKind === 'unconfigured'));
-    expect(Date.now() - startedAt).toBeLessThan(1_500); // 不按 2s / 4s… 退避重试到 10 分钟切换超时
-    const failed = live.states().at(-1)!;
-    expect(failed).toMatchObject({ active: false, switching: false, errorKind: 'unconfigured', errorField: 'o5-adapter.ttsPromptAudioPath', sessionId: live.id });
-    expect(failed.error).toBe('会话切换失败：语音模型配置有误：TTS Prompt 音频（o5-adapter.ttsPromptAudioPath）找不到本机文件 /gone/ref.wav：请确认路径。改好后重新开始会话。');
-    await new Promise((resolve) => setTimeout(resolve, 2_300)); // 过了首个退避间隔（2s）也没有再试
-    expect(vi.mocked(live.ctx.o5.buildInit)).toHaveBeenCalledTimes(2); // 首代 + 这一次
-    expect(live.connections()).toBe(1); // 没去连新一代
-    expect(live.ctx.o5.sessionGeneration).toBe(2);
-    expect(live.states().filter((s) => s.error !== undefined)).toHaveLength(1);
-  });
 
   it('times out the entire retry period, not just an individual connection attempt', async () => {
     const live = await setup({ timeout: 2500, connect: async (generation) => {

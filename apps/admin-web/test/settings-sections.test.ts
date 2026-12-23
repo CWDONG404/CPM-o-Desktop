@@ -297,7 +297,7 @@ describe('resolveSettingsTarget', () => {
 describe('fieldPlacementOf / advancedTierOf（深链字段落点）', () => {
   const fieldOf = (key: string, tier: FieldLike['uiHint']['tier'] = 'common'): FieldLike => ({ key, uiHint: { tier } });
   const brain = { fields: [fieldOf('endpoint'), fieldOf('model'), fieldOf('apiKey'), fieldOf('systemPrompt'), fieldOf('maxRounds', 'advanced'), fieldOf('frozen', 'locked')] };
-  const voice = { fields: [fieldOf('backendWsUrl'), fieldOf('backendToken'), fieldOf('dialect'), fieldOf('ttsPromptAudioPath', 'advanced')] };
+  const voice = { fields: [fieldOf('backendWsUrl'), fieldOf('backendToken'), fieldOf('dialect'), fieldOf('checkpointProfileId', 'advanced')] };
   const executor = { fields: [fieldOf('allowlist'), fieldOf('timeoutMs', 'advanced')] };
   const pet = { fields: [fieldOf('pinMode'), fieldOf('scale', 'advanced')] };
   const appearance = { fields: [fieldOf('theme'), fieldOf('transparency', 'advanced')] };
@@ -308,7 +308,7 @@ describe('fieldPlacementOf / advancedTierOf（深链字段落点）', () => {
     expect(advancedTierOf('brain-router', 'common')).toBe('all');
     for (const key of ['endpoint', 'apiKey', 'maxRounds', 'frozen']) expect(fieldPlacementOf(brain, 'brain', key), key).toBe('advanced');
     expect(fieldPlacementOf(brain, 'brain', 'systemPrompt')).toBe('pane');
-    for (const key of ['backendWsUrl', 'dialect', 'ttsPromptAudioPath']) expect(fieldPlacementOf(voice, 'o5-adapter', key), key).toBe('advanced');
+    for (const key of ['backendWsUrl', 'dialect', 'checkpointProfileId']) expect(fieldPlacementOf(voice, 'o5-adapter', key), key).toBe('advanced');
     expect(fieldPlacementOf({ fields: [fieldOf('enabled')] }, 'asr', 'enabled')).toBe('advanced');
     expect(advancedTierOf('brain', 'common')).toBe('all');
     expect(advancedTierOf('brain', 'advanced')).toBe('all');

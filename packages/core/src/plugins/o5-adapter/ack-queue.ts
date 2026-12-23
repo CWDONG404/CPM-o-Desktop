@@ -3,8 +3,8 @@
  * 冷启动缓冲为本仓的刻意偏离——2026-09-02 真机事故：首 ACK 停滞 17.6s 期间按
  * 容量 2 丢帧，把用户开场白 15 秒语音整段丢弃，模型从未听到问题）。
  *
- * - ACK = response.unit.committed；匹配优先 input_id（v4 的 committed 不带，由 SemanticV4Codec 按 started 补上），
- *   缺失回退 unit_index 重建（旧版 v3 后端；只在无丢帧时成立）。
+ * - ACK = response.unit.committed；匹配优先 input_id（committed 不带时由 SemanticV5Codec 按 started 补上），
+ *   缺失回退 unit_index 重建（只在无丢帧时成立）。
  * - 兜底（noteStarted）：id 对不上、但服务端为 in-flight 报过 response.unit.started 且 committed 的 unit_index 与之相同
  *   → 照样释放。one-in-flight 下服务端手里只有这一条；不兜底的话排队期丢帧 / 队列满丢最旧 / 换代续号之后
  *   匹配的 ACK 永远不会来，in-flight 永不释放、整场失聪。
@@ -13,7 +13,7 @@
  *   冷启动期攒下的存量积压被豁免（随 ACK 排空，只降不升）。
  * - 调用方可按次收紧上限（enqueue 的 maxQueued）：网关排队中只留最近 QUEUE_HOLD_MAX_UNITS 个（o5-adapter 据 ws 门控态传入），
  *   收紧那一刻可能一次挤掉多个。
- * - 红线（§14.2）：plain 模式（fcDuplexEnabled=false）或 disableUnitAck 必须旁路
+ * - 红线（§14.2）：非 FC 模式（fcDuplexEnabled=false）或 disableUnitAck 必须旁路
  *   （无 ACK 事件会让首 unit 之后全部滞留，永久卡死）。
  */
 import { COLD_START_MAX_QUEUED_UNITS, MAX_QUEUED_UNITS, formatInputId, type InputAppendEvent } from '@cpmo/protocol';
@@ -135,7 +135,7 @@ export class AckQueue {
   }
 
   /**
-   * response.unit.started（服务端开始处理某条 input；v4 每条都带 input_id + unit_index）：是当前 in-flight 就记下
+   * response.unit.started（服务端开始处理某条 input；每条都带 input_id + unit_index）：是当前 in-flight 就记下
    * 它的 unit_index——committed 的 id 对不上时据此兜底释放（见文件头）。
    */
   noteStarted(event: StartedLikeEvent): void {
@@ -155,7 +155,7 @@ export class AckQueue {
     }
     let inputId = event.input_id ?? '';
     if (inputId === '' && isUnitIndex(event.unit_index)) {
-      // 旧版 semantic 后端不回显 input_id：从 0 基 unit_index 重建（仅在无丢帧时成立）
+      // 服务端不回显 input_id：从 0 基 unit_index 重建（仅在无丢帧时成立）
       inputId = formatInputId(event.unit_index + 1);
     }
     // 兜底：服务端为 in-flight 报过 started，这条 committed 的 unit_index 就是那一拍——它就是 in-flight 的 ACK

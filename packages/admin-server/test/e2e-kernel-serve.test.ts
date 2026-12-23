@@ -1,9 +1,9 @@
 /**
  * 端到端 · kernel-serve 模式（B4 一段 + 二段 W7 接线）：浏览器 ⇄ admin-server（kernel-serve，无 core）⇄ kernel duplex 回路
  * ⇄ **真 cpmrt serve**（ACP over WebSocket）⇄ **真 o5-realtime provider**（mint-core provider 代码原样跑）
- * ⇄ 桩 O5 v4 网关（fixtures/o5-stub-server 的 v4 分支）。
+ * ⇄ 桩 O5 网关（fixtures/o5-stub-server）。
  *
- * 与 e2e-o5-v4 的差别：那里测的是 core 进程内 o5-adapter（O5WsClient + SemanticV4Codec）；
+ * 与 e2e-real-chain 的差别：那里测的是 core 进程内 o5-adapter（O5WsClient + SemanticV5Codec）；
  * 这里测的是 v2 二期的新链路——语音模型侧整体换成 cpmrt 的 duplex provider，harness 只剩
  * /ws/interaction 会话桥（真实浏览器帧协议）+ kernel duplex 协议适配。cpmrt 0.1.47（W7）起
  * 排队相位 / video_in / 单通道红线 / start 覆盖在 kernel 面就位，本文件三例分别压这三件。
@@ -123,7 +123,8 @@ function kernelConfig(stubPort: number, extra?: string): string {
     '',
     '[model.duplex]',
     `url = 'ws://127.0.0.1:${stubPort}/v1/realtime'`,
-    "checkpoint_profile = 'semantic-v4'",
+    "checkpoint_profile = 'semantic-v5'",
+    `voice = '${path.resolve(__dirname, '../../core/src/plugins/o5-adapter/assets/ref_minicpm_signature_fix.wav')}'`,
     ...(extra !== undefined ? ['', extra] : []),
     '',
   ].join('\n');
@@ -177,7 +178,7 @@ afterAll(async () => {
   console.log(['e2e kernel-serve 证据：', ...evidence.map((line) => `  ${line}`)].join('\n'));
 });
 
-describe.skipIf(CPMRT === undefined)('e2e kernel-serve：浏览器 ⇄ admin-server ⇄ cpmrt serve ⇄ o5-realtime ⇄ 桩 MiniCPM-o 5.5 v4', () => {
+describe.skipIf(CPMRT === undefined)('e2e kernel-serve：浏览器 ⇄ admin-server ⇄ cpmrt serve ⇄ o5-realtime ⇄ 桩 O5 网关', () => {
   it(
     '全链冒烟：握手（含 W7 排队投影）/ 音频上下行 / 转写 / unit 时间轴 / 收尾',
     { timeout: 120_000 },

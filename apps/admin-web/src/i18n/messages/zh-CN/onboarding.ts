@@ -23,8 +23,7 @@ export const onboarding = {
       title: '语音模型（MiniCPM-o 5.5）',
       brief: '必需 · 语音会话的对话模型',
       intro:
-        '语音会话靠它听你说话、开口回答，没有它就无法开始说话。填上语音模型服务的地址，需要鉴权时再填 Token。' +
-        '默认会用语音回答，所以还要指定一段参考音频（TTS Prompt 音频）。协议和参考音频拿不准的话，可以用下方「拉取原生配方」自动带出。',
+        '语音会话靠它听你说话、开口回答，没有它就无法开始说话。填上语音模型服务的地址，需要鉴权时再填 Token。',
     },
     brain: {
       title: '任务模型',
@@ -95,11 +94,6 @@ export const onboarding = {
   preferences: {
     kwsTitle: '唤醒词',
     kwsHint: '在「设置 › 桌宠」打开「喊名字开始对话」后（默认关），喊这里的唤醒词就开始说话；关掉则不跑唤醒词 worker',
-  },
-  /** 语音模型步 · 表单下方的部署自报配方区。 */
-  voice: {
-    recipeTitle: '自动带出配置（可选）',
-    recipeHint: '语音模型服务如果能提供自己的推荐配置（参考音频、提示词分段等），可以一键拉取：先预览，你确认后才写入。拉取前请先保存上面的模型端点。',
   },
   /** 外观步：保存失败时追加的一句（原因本身走 settings.appearance.saveFailed / notApplied）。 */
   appearance: {

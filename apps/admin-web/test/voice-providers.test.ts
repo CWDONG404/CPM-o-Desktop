@@ -1,11 +1,9 @@
 /**
  * 前台语音模型服务商预设（components/settings/models/voiceProviders.ts）：
- * 纯数据合法性（id 唯一、首项 omni 且是默认、omni 不预填地址 / 三种可选协议（v3 默认 + v4 + realtime-plain）/ 支持配方 / 无模型名音色；gpt-live / gemini-live / qwen-omni-realtime / moss-live 预设；gpt-live 官方 wss 地址、
+ * 纯数据合法性（id 唯一、首项 omni 且是默认、omni 不预填地址 / 协议固定 semantic-v5 / 支持配方 / 无模型名音色；gpt-live / gemini-live / qwen-omni-realtime / moss-live 预设；gpt-live 官方 wss 地址、
  * 固定协议 gpt-live（不出协议行）、不支持配方、要 Token、模型名 gpt-live-1 / 音色 marin 起的十个常见值；不内置任何自建网关地址）、
  * 协议 → 服务商（isGptLiveDialect / voiceProviderOfDialect）、按 WS 地址反推服务商（/v1/live/sessions 结尾，容忍末尾斜杠 / 查询串 / 大小写 /
- * 非法 URL）、存的 provider 认识就用、不认识回落反推；六语都有每个预设的显示名与 GPT-Live 字段文案，且 en / fr / ru 无中文；
- * semantic-v4（10-13）：isSemanticV4Dialect、两个音频键在 v4 下按本机文件理解（readsLocalAudioFile / localAudioHintOf：占位 + 说明首行带
- * builtin:ref_minicpm_signature_fix.wav，v3 / realtime-plain / gpt-live / 其它键 / 其它配置面一律不出），六语占位文案齐全。
+ * 非法 URL）、存的 provider 认识就用、不认识回落反推；六语都有每个预设的显示名与 GPT-Live 字段文案，且 en / fr / ru 无中文。
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -26,9 +24,6 @@ import {
   QWEN_OMNI_REALTIME_DEFAULT_VOICE,
   QWEN_OMNI_REALTIME_DIALECT,
   QWEN_OMNI_REALTIME_VOICES,
-  BUILTIN_REF_AUDIO,
-  O5_AUDIO_PATH_FIELDS,
-  SEMANTIC_V4_DIALECT,
   VOICE_PROVIDERS,
   defaultDialectOf,
   dialectSelectable,
@@ -38,11 +33,7 @@ import {
   isGptLiveDialect,
   isMossLiveDialect,
   isQwenOmniRealtimeDialect,
-  isSemanticV4Dialect,
-  isBase64SemanticDialect,
   isVoiceProviderId,
-  localAudioHintOf,
-  readsLocalAudioFile,
   voiceProviderById,
   voiceProviderOfDialect,
 } from '../src/components/settings/models/voiceProviders';
@@ -124,8 +115,8 @@ describe('VOICE_PROVIDERS 纯数据', () => {
   it('协议 → 服务商：gpt-live / moss-live / gemini-live / qwen-omni-realtime 各自归位（容忍首尾空白），其余（含空串 / undefined）都是 MiniCPM-o 5.5', () => {
     expect(isGptLiveDialect('gpt-live')).toBe(true);
     expect(isGptLiveDialect(' gpt-live ')).toBe(true);
-    expect(isGptLiveDialect('semantic-v3')).toBe(false);
-    expect(isGptLiveDialect('semantic-v4')).toBe(false);
+    expect(isGptLiveDialect('semantic-v5')).toBe(false);
+    expect(isGptLiveDialect('moss-live')).toBe(false);
     expect(isGptLiveDialect('')).toBe(false);
     expect(isGptLiveDialect(undefined)).toBe(false);
     expect(isMossLiveDialect(MOSS_LIVE_DIALECT)).toBe(true);
@@ -140,8 +131,8 @@ describe('VOICE_PROVIDERS 纯数据', () => {
     expect(voiceProviderOfDialect('gemini-live')).toBe('gemini-live');
     expect(voiceProviderOfDialect('qwen-omni-realtime')).toBe('qwen-omni-realtime');
     expect(voiceProviderOfDialect(' gemini-live ')).toBe('gemini-live');
-    expect(voiceProviderOfDialect('realtime-plain')).toBe('omni');
-    expect(voiceProviderOfDialect('semantic-v4')).toBe('omni');
+    expect(voiceProviderOfDialect('semantic-v5')).toBe('omni');
+    expect(voiceProviderOfDialect('future-x')).toBe('omni');
     expect(voiceProviderOfDialect('')).toBe('omni');
   });
   it('voiceProviderById / isVoiceProviderId：不认识 → omni / false', () => {
@@ -151,52 +142,6 @@ describe('VOICE_PROVIDERS 纯数据', () => {
     expect(isVoiceProviderId('custom')).toBe(false);
     expect(isVoiceProviderId(1)).toBe(false);
   });
-});
-
-describe('semantic-v4（MiniCPM-o 5.5 Realtime API v4）', () => {
-  const text = { placeholder: (builtin: string) => `占位:${builtin}`, help: (builtin: string) => `说明:${builtin}` };
-
-  it('isSemanticV4Dialect：只认 semantic-v4（容忍首尾空白）；v4 仍算 MiniCPM-o 5.5（不是 GPT-Live）', () => {
-    expect(SEMANTIC_V4_DIALECT).toBe('semantic-v4');
-    expect(VOICE_DIALECTS).toContain(SEMANTIC_V4_DIALECT);
-    expect(isSemanticV4Dialect('semantic-v4')).toBe(true);
-    expect(isSemanticV4Dialect(' semantic-v4 ')).toBe(true);
-    expect(isSemanticV4Dialect('semantic-v5')).toBe(false);
-    expect(isBase64SemanticDialect(' semantic-v5 ')).toBe(true);
-    for (const other of ['semantic-v3', 'realtime-plain', 'gpt-live', '', undefined]) expect(isSemanticV4Dialect(other), String(other)).toBe(false);
-    expect(isGptLiveDialect(SEMANTIC_V4_DIALECT)).toBe(false);
-  });
-  it('音频键在 v4 下按本机文件理解：只有 systemRefAudioPath / ttsPromptAudioPath，v3 / realtime-plain / gpt-live 不算', () => {
-    expect(O5_AUDIO_PATH_FIELDS).toEqual(['systemRefAudioPath', 'ttsPromptAudioPath']);
-    expect(BUILTIN_REF_AUDIO).toBe('builtin:ref_minicpm_signature_fix.wav');
-    for (const key of O5_AUDIO_PATH_FIELDS) {
-      expect(readsLocalAudioFile(key, 'semantic-v4'), key).toBe(true);
-      for (const dialect of ['semantic-v3', 'semantic-v5', 'realtime-plain', 'gpt-live', '']) expect(readsLocalAudioFile(key, dialect), `${key}@${dialect}`).toBe(false);
-    }
-    expect(readsLocalAudioFile('checkpointProfileId', 'semantic-v4')).toBe(false);
-    expect(readsLocalAudioFile('backendWsUrl', 'semantic-v4')).toBe(false);
-  });
-  it('localAudioHintOf：o5-adapter 音频键 + v4 → 占位 / 说明都带 builtin 文件；其它配置面 / 键 / 协议 → undefined', () => {
-    expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', 'semantic-v4', text)).toEqual({ placeholder: `占位:${BUILTIN_REF_AUDIO}`, help: `说明:${BUILTIN_REF_AUDIO}` });
-    expect(localAudioHintOf('o5-adapter', 'systemRefAudioPath', ' semantic-v4', text)?.placeholder).toBe(`占位:${BUILTIN_REF_AUDIO}`);
-    expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', 'semantic-v3', text)).toBeUndefined();
-    expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', 'semantic-v5', text)).toBeUndefined();
-    expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', '', text)).toBeUndefined();
-    expect(localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', undefined, text)).toBeUndefined();
-    expect(localAudioHintOf('o5-adapter', 'voice', 'semantic-v4', text)).toBeUndefined();
-    expect(localAudioHintOf('brain', 'ttsPromptAudioPath', 'semantic-v4', text)).toBeUndefined();
-  });
-  for (const locale of LOCALES) {
-    it(`${locale}：本机音频占位 / 说明首行都带上 builtin 文件名与 semantic-v4`, () => {
-      const t = getMessages(locale).settings.configForm.o5LocalAudio;
-      const hint = localAudioHintOf('o5-adapter', 'ttsPromptAudioPath', 'semantic-v4', t);
-      expect(hint?.placeholder).toContain(BUILTIN_REF_AUDIO);
-      expect(hint?.placeholder).toContain('WAV');
-      expect(hint?.help).toContain(BUILTIN_REF_AUDIO);
-      expect(hint?.help).toContain('semantic-v4');
-      if (locale === 'en' || locale === 'fr' || locale === 'ru') expect(CJK.test(`${hint?.placeholder}${hint?.help}`), locale).toBe(false);
-    });
-  }
 });
 
 describe('按 WS 地址反推服务商', () => {
@@ -266,9 +211,9 @@ describe('六语显示名', () => {
       // 兼容网关只举占位符（各语言占位词不同），不写死任何具体网关主机
       expect(t.wsUrlHelp['gpt-live'], `${locale}.wsUrlHelp`).toMatch(/wss:\/\/<[^>]+>\/v1\/live\/sessions/);
       expect(t.wsUrlHelp['gpt-live'], `${locale}.wsUrlHelp`).not.toMatch(/modelbest/i);
-      // MiniCPM-o 5.5 地址说明给 v4 部署形状；协议说明把 omni 的三种协议都点到
+      // MiniCPM-o 5.5 地址说明给部署形状；协议说明点到 semantic-v5
       expect(t.wsUrlHelp.omni).toContain('/e/');
-      expect(t.wsUrlHelp.omni).toContain('semantic-v4');
+      expect(t.wsUrlHelp.omni).toContain('semantic-v5');
       const dialectHelp = getMessages(locale).settings.modelsPanel.editor.fields.dialectHelp;
       for (const dialect of voiceProviderById('omni').dialects) expect(dialectHelp, `${locale}.dialectHelp`).toContain(dialect);
       expect(t).not.toHaveProperty('soon');

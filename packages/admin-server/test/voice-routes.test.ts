@@ -2,7 +2,6 @@
  * 音色库路由（/voices*）与体检 × 选用的音色：
  * - 路由走真 core 音色库（临时库 + 临时目录，不碰用户数据）：列表 / 新增（去重）/ 改名 / 删除（正在使用 409、随包 400）/ 试听（audio/wav）；
  *   错误按 Accept-Language 出中文 / 英文；body 不合法 400；网关缺席 503。
- * - 体检：v4 选了音色时不再要求 ttsPromptAudioPath，摘要出音色名；选的音色不在了 → fail，落到 o5-adapter.voice。
  * 依赖 core 已构建（dist），与 e2e 同前提。
  */
 import fs from 'node:fs';
@@ -12,16 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import type { ConfigFieldDescriptor, ConfigGateway, ConfigNamespaceDescriptor, VoiceInfo, VoiceLibraryGateway } from '@cpmo/protocol';
+import type { VoiceInfo, VoiceLibraryGateway } from '@cpmo/protocol';
 import { createApp, createVoiceLibraryGateway, type App } from '@cpmo/core';
 import * as configCenterPlugin from '@cpmo/core/dist/plugins/config-center';
 import * as voiceLibraryPlugin from '@cpmo/core/dist/plugins/voice-library';
 import { encodePcm16Wav } from '@cpmo/core/dist/plugins/o5-adapter/init-audio';
 import { createApiRouter } from '../src/routes';
-import { runPrecheck, type HealthPrecheckItem } from '../src/routes-health';
 
 const BUILTIN = 'builtin:ref_minicpm_signature_fix.wav';
-const WS = 'wss://api.ea.example/e/v4/v1/realtime';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cpm-voice-routes-'));
 const servers: http.Server[] = [];
 const apps: App[] = [];
@@ -151,57 +148,5 @@ describe('/voices 路由', () => {
     expect((await call(base, 'POST', '/voices', { name: '', source: 'import', audio: silent })).msg).toContain('名字');
     expect((await call(base, 'POST', '/voices', { name: 'A', source: 'builtin', audio: silent })).status).toBe(400);
     expect((await call(base, 'PATCH', '/voices/v_0123456789abcdef', { name: 'x' })).status).toBe(404);
-  });
-});
-
-function configGateway(values: Record<string, unknown>): ConfigGateway {
-  const fields: ConfigFieldDescriptor[] = Object.entries(values).map(([key, value]) => ({
-    key,
-    kind: typeof value === 'boolean' ? 'boolean' : 'string',
-    defaultValue: value,
-    value,
-    uiHint: { label: key, tier: 'common' },
-  }));
-  const all: ConfigNamespaceDescriptor[] = [{ namespace: 'o5-adapter', label: 'o5-adapter', version: 1, fields }];
-  return { describeAll: () => all, describe: (namespace: string) => all.find((entry) => entry.namespace === namespace) } as unknown as ConfigGateway;
-}
-
-function o5Item(values: Record<string, unknown>, voices?: VoiceLibraryGateway, lang: 'zh' | 'en' = 'zh'): HealthPrecheckItem {
-  const items = runPrecheck(
-    {
-      config: configGateway({ backendWsUrl: WS, dialect: 'semantic-v4', generateAudio: true, systemRefAudioPath: '', ttsPromptAudioPath: '', voice: '', ...values }),
-      env: {},
-      dbFile: path.join(tmp, 'harness.db'),
-      dataDir: tmp,
-      ...(voices !== undefined ? { voices } : {}),
-    },
-    lang,
-  );
-  return items.find((entry) => entry.key === 'o5-adapter')!;
-}
-
-describe('体检 × 选用的音色', () => {
-  it('选了库里的音色：不再要求 TTS Prompt 音频，摘要出音色名；sysalign 两处只列一次', async () => {
-    const { gateway } = await library();
-    const voice = (await gateway.create({ name: '男声', source: 'import', audio: tone(3, 220).toString('base64') })).voice;
-    expect(o5Item({}).status).toBe('fail');
-    const item = o5Item({ voice: voice.id }, gateway);
-    expect(item.status).toBe('ok');
-    expect(item.detail).toBe(`端点 ${WS}（方言 semantic-v4）；参考音频 音色「男声」（3.0 秒）`);
-    expect(o5Item({ voice: voice.id, systemRefAudioPath: BUILTIN, ttsPromptAudioPath: BUILTIN }, gateway).detail).toBe(
-      `端点 ${WS}（方言 semantic-v4）；参考音频 音色「男声」（3.0 秒）`,
-    );
-  });
-
-  it('选了随包默认音色：ok；选的音色不在了 → fail，落到 o5-adapter.voice（中英一致）', async () => {
-    const { gateway } = await library();
-    expect(o5Item({ voice: BUILTIN }, gateway).detail).toContain('音色「默认 · 温柔女声」（6.0 秒）');
-    const missing = o5Item({ voice: 'v_0123456789abcdef' }, gateway);
-    expect(missing.status).toBe('fail');
-    expect(missing.detail).toContain('不在音色库里');
-    expect(missing.action?.href).toBe('/settings?ns=o5-adapter&field=voice');
-    const en = o5Item({ voice: 'v_0123456789abcdef' }, gateway, 'en');
-    expect(en.status).toBe('fail');
-    expect(en.detail).toMatch(/no longer in the voice library/);
   });
 });

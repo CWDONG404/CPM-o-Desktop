@@ -285,7 +285,10 @@ export const RETIRED_CONFIG_KEYS: readonly RetiredConfigKey[] = [
 ];
 
 export const RETIRED_CONFIG_VALUES: readonly RetiredConfigValue[] = [
-  { namespace: 'o5-adapter', key: 'dialect', value: 'strict-mock', reason: '该后端协议已移除，回到默认 semantic-v3' },
+  { namespace: 'o5-adapter', key: 'dialect', value: 'strict-mock', reason: '该后端协议已移除，回到默认 semantic-v5' },
+  { namespace: 'o5-adapter', key: 'dialect', value: 'semantic-v3', reason: '该后端协议已移除，回到默认 semantic-v5' },
+  { namespace: 'o5-adapter', key: 'dialect', value: 'semantic-v4', reason: '该后端协议已移除，回到默认 semantic-v5' },
+  { namespace: 'o5-adapter', key: 'dialect', value: 'realtime-plain', reason: '该后端协议已移除，回到默认 semantic-v5' },
   {
     namespace: 'o5-adapter',
     key: 'backendWsUrl',

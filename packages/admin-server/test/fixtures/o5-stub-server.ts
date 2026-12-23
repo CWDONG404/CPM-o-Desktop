@@ -1,8 +1,8 @@
 /**
- * 桩 O5 服务器（e2e 夹具）：讲真实 semantic-v3 wire 协议的 WebSocket 服务端，
- * 让产品里真实的 o5-adapter（O5WsClient + SemanticV3Codec）连上来跑全链路。
+ * 桩 O5 服务器（e2e 夹具）：讲 MiniCPM-o 5.5 WebSocket 协议的测试服务端，
+ * 让产品里真实的 o5-adapter（O5WsClient + SemanticV5Codec）连上来跑全链路。
  *
- * 帧形状照 packages/core/src/plugins/o5-adapter/wire-dialect.ts（SemanticV3Codec 注释 = 真机 wire）：
+ * 帧形状照 packages/core/src/plugins/o5-adapter/wire-dialect.ts（SemanticV5Codec 注释 = 真机 wire）：
  * - 握手后下发网关排队帧：session.queued{position:1} 与 session.queue_done 默认紧跟着立即发
  *   （worker 空闲时的网关行为；queueDoneDelayMs 可模拟分配耗时；产品默认队列门控，queue_done 之前不发 init）；
  *   queueProgress 照 gateway.py 排队剧本发 queued（带位置 / 预计等待 / 编号 / 队列长度）+ 定时 queue_update，
@@ -15,7 +15,7 @@
  *   口播横跨 speakUnits 拍，末拍发 response.spoken.end{reason:'turn_eos'}；
  * - spokenScript：不等回填、按剧本逐拍口播——每拍一段文字 delta + 一条音频 delta + spoken.end{reason:'slot_eos'}，
  *   说完再来一拍只带音频 + spoken.end{reason:'turn_eos'}（照 10-04 真机台账形状：slot_eos 只是本 unit 的片段结束）；
- * - plainWhenFcOff：init 带 fc_duplex=false（会话级关工具调用）时改按 realtime-plain 形状回帧——不回 unit 四件套
+ * - plainWhenFcOff：init 带 fc_duplex=false（会话级关工具调用）时改按普通双工形状回帧——不回 unit 四件套
  *   与 ACK，每拍一条 response.output.delta（kind=listen/text/audio），照 10-02 一次真实部署实抓形状；
  * - errorFrame：网关拒绝会话——顶层 error 帧（code / message）后紧接着关连接（一连上就拒 1013，或 init 时拒 1000）；
  * - closeSession() 模拟后端中途关闭：session.closed{reason, diagnostic:{message}}；
@@ -24,7 +24,7 @@
  *   + unitProcessMs（created 之后每拍处理耗时，取小值 = 快速追帧）；
  * - URL 查询串 ?mode=video（产品 video 会话 / 中途启用视频后的新一代连接）照单全收并记在连接上（modeParamOf），
  *   unit 的 input 容器原样留痕（unitsOf，含 video_frames）——会话中途启用视频用例靠它们断言新连接是视频连接、每 unit 带帧。
- * - semantic-v4（v3 行为不变）：init 带 protocol_version '4' 时音频引用必须是
+ * - 旧协议兼容分支：init 带 protocol_version '4' 时音频引用必须是
  *   `{source:'base64', format:'wav', data:<RIFF/WAVE>}`（带 path 引用照真机回 session.closed backend_error「server paths are
  *   not accepted」）；input.append 的 input 容器收文档形 audio_base64 + sample_rate；input.tool_result.content 收字符串；
  *   input.standalone_event{content, event_id} 记下（standaloneEventsOf），在下一拍 response.unit.started 带
@@ -233,7 +233,7 @@ interface ConnState {
   speakUnitsLeft: number;
   /** delta 切片缓冲（tool_call_id → 已收 delta）。 */
   deltas: Map<string, string[]>;
-  /** 本连接按普通双工（realtime-plain 形状）回帧：plainWhenFcOff 且 init 带 fc_duplex=false。 */
+  /** 本连接按普通双工形状回帧：plainWhenFcOff 且 init 带 fc_duplex=false。 */
   plain: boolean;
   /** 普通双工剧本进度：none=还没开口，ending=已开口、下一拍收尾，done=说完了。 */
   plainStage: 'none' | 'ending' | 'done';
@@ -366,7 +366,7 @@ export async function startO5Stub(options: O5StubOptions = {}): Promise<O5StubSe
     if (state.speakUnitsLeft === 0) send(state, { type: 'response.spoken.end', unit_index: unitIndex, reason: 'turn_eos' });
   };
 
-  /** 普通双工一拍（realtime-plain 形状，无 unit 四件套、无 ACK）：开口拍 text + audio 分帧，下一拍 listen 收尾。 */
+  /** 普通双工一拍（无 unit 四件套、无 ACK）：开口拍 text + audio 分帧，下一拍 listen 收尾。 */
   const onPlainUnit = (state: ConnState, inputId: string | null): void => {
     const plan = options.plainWhenFcOff!;
     const sessionId = `stub-sess-${state.conn}`;

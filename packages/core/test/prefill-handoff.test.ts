@@ -54,10 +54,9 @@ async function harness(options: { standalone?: boolean } = {}) {
   ctx.plugin(SqliteService, { path: ':memory:' }); ctx.plugin(AgentBusService); ctx.plugin(config);
   await ctx.start(); cleanups.push(() => ctx.stop());
   ctx.configCenter.set('o5-adapter', 'backendWsUrl', `ws://127.0.0.1:${(server.address() as { port: number }).port}/v1/realtime`);
-  ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v4');
+  ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
   ctx.configCenter.set('o5-adapter', 'standaloneEnabled', options.standalone ?? true);
   ctx.configCenter.set('o5-adapter', 'generateAudio', false);
-  ctx.configCenter.set('o5-adapter', 'systemRefAudioPath', '');
   ctx.configCenter.set('o5-adapter', 'contextEstimateEnabled', false);
   ctx.plugin(fork); ctx.plugin(task); ctx.plugin(o5);
   let finishTask!: (value: any) => void;

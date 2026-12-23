@@ -6,9 +6,8 @@ import { AgentBusService } from '../src/services/agent-bus';
 import * as configCenterPlugin from '../src/plugins/config-center';
 import * as o5AdapterPlugin from '../src/plugins/o5-adapter';
 import { infoContextLimits } from '../src/plugins/o5-adapter/context-limits';
-import { createWireCodec, DIALECTS_WITH_QUEUE_GATE, isBase64SemanticDialect } from '../src/plugins/o5-adapter/wire-dialect';
+import { createWireCodec, DIALECTS_WITH_QUEUE_GATE, isSemanticDialect } from '../src/plugins/o5-adapter/wire-dialect';
 import { withMediaModeUrl } from '../src/plugins/o5-adapter';
-import { parseV4Info, v4RecipeValues } from '../src/plugins/o5-adapter/recipe-sources/deployment-v4';
 import { savedVoiceEndpointSchema, VOICE_DIALECTS } from '@cpmo/protocol';
 
 const contexts: Context[] = [];
@@ -27,9 +26,7 @@ describe('semantic v5 compatibility', () => {
     generate_audio:false,system:{segments:[],tools:[]}});
   it('encodes v5 init and preserves v4 encoding', () => {
     expect(createWireCodec('semantic-v5').encode(init('omni'))).toMatchObject({payload:{protocol_version:'5',input_mode:'omni'}});
-    expect(createWireCodec('semantic-v4').encode({...init('audio'),protocol_version:'4'}))
-      .toMatchObject({payload:{protocol_version:'4'}});
-    expect(isBase64SemanticDialect('semantic-v5')).toBe(true);
+    expect(isSemanticDialect('semantic-v5')).toBe(true);
     expect(DIALECTS_WITH_QUEUE_GATE).toContain('semantic-v5');
   });
   it('selects explicit mode without losing query parameters', () => {
@@ -37,8 +34,6 @@ describe('semantic v5 compatibility', () => {
       .toBe('wss://host/e/test/v1/realtime?foo=bar&mode=omni');
     expect(withMediaModeUrl('wss://host/e/test/v1/realtime?mode=video','audio','semantic-v5'))
       .toBe('wss://host/e/test/v1/realtime?mode=audio');
-    expect(withMediaModeUrl('wss://host/e/test/v1/realtime?mode=audio','video','semantic-v4'))
-      .toBe('wss://host/e/test/v1/realtime?mode=video');
   });
   it('requires exactly one frame for omni and none for audio', () => {
     const codec = createWireCodec('semantic-v5');
@@ -61,22 +56,9 @@ describe('semantic v5 compatibility', () => {
     expect(codec.decode({type:'response.unit.committed',unit_index:0}).events[0])
       .toMatchObject({input_id:'u0'});
   });
-  it('discovers v5 and stores v5 endpoint with voice support', () => {
-    const info = parseV4Info({protocol_version:'5',models:[{model:{profile_id:'t25-t28'}}]},'https://host/v1/info')!;
-    expect(v4RecipeValues(info)['o5-adapter.dialect']).toBe('semantic-v5');
-    expect(savedVoiceEndpointSchema.parse({id:'v5',label:'v5',backendWsUrl:'wss://host',dialect:'semantic-v5',createdAt:1,updatedAt:1}).dialect)
-      .toBe('semantic-v5');
-    expect(VOICE_DIALECTS).toContain('semantic-v5');
-  });
   it('reads explicit dynamic cache limits, not 128k in the model name', () => {
     expect(infoContextLimits({models:[{model:{profile_id:'t25-t28-128k',llm_context_limit:32768}}]}))
       .toEqual({contextTokens:32768});
-  });
-  it('detects v5 through a transparent legacy upstream pool but leaves managed v4 alone', () => {
-    const raw = {protocol_version:'4',models:[{model:{profile_id:'t25-t28',backend_protocol_version:'5',init_passthrough:true}}]};
-    expect(v4RecipeValues(parseV4Info(raw,'https://host/v1/info')!)['o5-adapter.dialect']).toBe('semantic-v5');
-    raw.models[0]!.model.init_passthrough=false;
-    expect(v4RecipeValues(parseV4Info(raw,'https://host/v1/info')!)['o5-adapter.dialect']).toBe('semantic-v4');
   });
 
   it.each(['audio', 'video'] as const)('sends actual adapter v5 init over WebSocket in %s mode', async (mediaMode) => {
@@ -97,8 +79,7 @@ describe('semantic v5 compatibility', () => {
     await ctx.start();
     for (const [key,value] of Object.entries({dialect:'semantic-v5',refAudioLang:'zh',generateAudio:true,
       backendWsUrl:`ws://127.0.0.1:${address.port}/e/eval/v1/realtime`,queueGate:false,
-      systemRefAudioPath:'builtin:ref_minicpm_signature_fix.wav',
-      ttsPromptAudioPath:'builtin:ref_minicpm_signature_fix.wav',standaloneEnabled:true})) {
+      standaloneEnabled:true})) {
       ctx.configCenter.set('o5-adapter',key,value);
     }
     ctx.plugin(o5AdapterPlugin);

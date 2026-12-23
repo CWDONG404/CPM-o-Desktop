@@ -407,7 +407,7 @@ html[data-cpm-dark] .cpm-model-mark {
   color: var(--cpm-text-secondary, var(--cpm-pal-text-secondary, #6b675c));
 }
 
-/* 卡片底栏（只有前台卡有）：一键预设 / 拉取原生配方这类次要工具（按钮形随主题：玻璃档在弹层里是浅灰胶囊，不另外覆盖） */
+/* 卡片底栏（只有前台卡有）：一键预设这类次要工具（按钮形随主题：玻璃档在弹层里是浅灰胶囊，不另外覆盖） */
 .cpm-model-card-foot {
   display: flex;
   flex-wrap: wrap;

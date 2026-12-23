@@ -140,7 +140,6 @@ export const shell: Shape<typeof zh> = {
       loading: 'État de la liaison inconnu',
       unconfigured: 'Modèle vocal non configuré',
       misconfigured: 'Configuration du modèle vocal incorrecte',
-      refAudioUnavailable: 'Audio de référence indisponible',
       ready: 'Modèle vocal configuré',
       connecting: 'Connexion au modèle vocal…',
       queued: ({ position, length, wait }: { position?: number; length?: number; wait?: string }): string => {

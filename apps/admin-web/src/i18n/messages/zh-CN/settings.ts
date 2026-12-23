@@ -1,12 +1,11 @@
 /**
  * 「settings」面文案（zh-CN 基准）：设置页三栏、分组 / 模块短名 / 特殊面 / 观测页说明、右栏说明与就绪体检、
  * 快速开始 / 外观 / 桌宠 / 权限 / 语言 / 接口文档 / 提示词预览各面板、通用配置表单（ConfigForm）、单 namespace 配置面板与
- * 「拉取原生配方」弹窗（文案在 o5-recipe.ts）。键名按 组件.用途 命名，带参数写函数；其它语言文件结构必须与之一致（TS 类型强制）。
+ * 键名按 组件.用途 命名，带参数写函数；其它语言文件结构必须与之一致（TS 类型强制）。
  *
  * 不在这里的：配置字段 / namespace 的标签与说明来自服务端注册表（i18n/config 覆盖层按语言替换）；
  * 体检项的 detail / action 文案是服务端按语言给的原文；「正常 / 待处理 / 未配置 / 未开启」在 common.status。
  */
-import { o5Recipe } from './o5-recipe';
 export const settings = {
   /** 设置页外框（PageFrame 标题 / 说明）与空态。 */
   page: {
@@ -74,7 +73,7 @@ export const settings = {
   /** 左栏 11 个分组：label 进导航（带图标），description 是右侧解释面板的分组兜底说明。key 与 settingsSections.SETTINGS_SECTIONS 一致。 */
   sections: {
     models: { label: '模型与端点', description: '前台语音模型负责听与说，后台任务模型负责干活；各保存一条、点「使用」即可开始，新增或编辑在二级页完成；语音转写、记忆检索与任务分派判定在「更多模型能力」，会话预热、轮数与超时等其余参数在各分区标题行的「高级设置」里；音色单独在左栏「音色」' },
-    voice: { label: '音色', description: '语音模型说话用哪种声音：选一个预置音色，或导入 / 录一段自己的；只对 semantic-v4 语音模型生效，改了从下一场会话开始', keywords: '音色 声音 嗓音 人声 参考音频 录音 voice timbre' },
+    voice: { label: '音色', description: '语音模型说话用哪种声音：选一个预置音色，或导入 / 录一段自己的；只对 semantic-v5 语音模型生效，改了从下一场会话开始', keywords: '音色 声音 嗓音 人声 参考音频 录音 voice timbre' },
     conversation: { label: '对话', description: '会话怎么接、换会话时记忆怎么延续；提示词在「系统提示词」，唤醒词与人脸检测在「自动化」页 › 设置，声纹锁在「权限与安全」' },
     prompts: { label: '系统提示词', description: '语音模型的任务提示词与委派纪律（分语种：中文 / English / 自定义语种）、任务模型的系统提示词，以及按语种拼出的提示词预览' },
     permission: { label: '权限与安全', description: '后台干活前要不要先问你（档位；高风险工具前缀与授权超时在「高级设置」里）、命令执行的允许清单与阻断规则、只听主人声音的声纹锁' },
@@ -593,14 +592,6 @@ export const settings = {
     tagsPlaceholder: '回车添加一段',
     /** 右栏说明里附加的两行。 */
     lockReason: (reason: string): string => `锁定原因：${reason}`,
-    /**
-     * semantic-v4 协议下 MiniCPM-o 5.5 两个音频键（System 参考音频 / TTS Prompt 音频）读本机文件：输入框占位 + 说明首行（v3 / realtime-plain 不出）。
-     * 参数 = 随包文件引用 `builtin:ref_minicpm_signature_fix.wav`。
-     */
-    o5LocalAudio: {
-      placeholder: (builtin: string): string => `本机 WAV 绝对路径，或 ${builtin}（随包训练参考音频）`,
-      help: (builtin: string): string => `当前协议 semantic-v4：填本机 WAV 绝对路径（~/ 开头也行），或 ${builtin}（随包训练参考音频）；开始会话时读出，以 base64 WAV 随 init 上传，不再是部署服务器上的路径。`,
-    },
   },
   /** 能力页 › 子智能体：档位卡（内置六个 CLI + 自定义档位；本机检测 / 实际运行模式 / 提问审批能力 / 启用开关）。 */
   agents: {
@@ -699,26 +690,6 @@ export const settings = {
       /** 「使用」成功 toast：`已切换到「DeepSeek」`。 */
       activated: (label: string): string => `已切换到「${label}」`,
       activateFailed: (reason: string): string => `切换失败：${reason}`,
-      /**
-       * 「使用」MiniCPM-o 5.5 条目后的提示（savedModels.staleAudioFieldsOnUse；不自动改写）：条目没存这几个音频键，沿用的现值口径对不上条目协议。
-       * fields = 字段名（当前语言的字段标签）。Local = 条目是 semantic-v4（要本机文件），builtin = 随包参考音频引用；
-       * Server = 条目是 v3 / realtime-plain（要部署服务器上的路径），dialect = 条目协议。
-       */
-      staleAudioLocal: (fields: readonly string[], builtin: string): string =>
-        `「${fields.join('」「')}」沿用了之前按部署服务器路径填的值，semantic-v4 要本机 WAV 的路径或 ${builtin}：请在本分区「高级设置」里改好，否则开会话会报错`,
-      staleAudioServer: (fields: readonly string[], dialect: string): string =>
-        `「${fields.join('」「')}」沿用了之前的本机路径或 builtin: 引用，${dialect} 要模型部署服务器上的路径：请在本分区「高级设置」里改好，否则开会话会报错`,
-      /**
-       * 「使用」一个协议变了、又没存全配方的 MiniCPM-o 5.5 条目后，前台分区顶部的提示（savedModels.recipeSuggestionOf）：
-       * 标题 `已切换到「v4」（semantic-v3 → semantic-v4），但这条配置没存全配方`；说明里 fields = 没存的配方项字段名（当前语言），from = 之前的协议。
-       */
-      recipeSwitchTitle: (label: string, from: string, to: string): string => `已切换到「${label}」（${from} → ${to}），但这条配置没存全配方`,
-      recipeSwitchDetail: (fields: readonly string[], from: string): string =>
-        `「${fields.join('」「')}」还是 ${from} 时的值，可能连不上或不开口。可以一键应用推荐配方（按这条的协议与地址预选来源）；端点、Token 与 TLS 证书仍由这条配置决定`,
-      applyRecipe: '应用推荐配方',
-      /** 推荐配方写入后记回条目成功 / 失败。 */
-      recipeRemembered: (label: string): string => `已把配方记到「${label}」，以后「使用」它会一并恢复`,
-      recipeRememberFailed: (reason: string): string => `配方已写入，但没能记到条目：${reason}`,
       helpActive: '正在使用这条配置，状态来自就绪体检 / 会话链路；右侧按钮可编辑、测试连通性或删除',
       helpInactive: '点这一行（或「使用」）把它写进运行配置，下次连接生效；条目没存密钥时保留现值',
       helpVirtual: '旧核心没有保存列表的键：这一行直接显示运行键当前值，「编辑」打开完整配置面',
@@ -735,7 +706,7 @@ export const settings = {
       /** `编辑 · DeepSeek`。 */
       editTitle: (label: string): string => `编辑 · ${label}`,
       fallbackVoice:
-        '选服务商、填名称与 WS 地址即可保存（本发行带预设时，可在顶部「从预设填入」一次带全）；「保存」只进列表，「保存并使用」同时写入运行键。配方由列表标题行的「拉取原生配方」写入运行键；条目正在使用时可「记下当前配方」，以后「使用」它会一并恢复',
+        '选服务商、填名称与 WS 地址即可保存（本发行带预设时，可在顶部「从预设填入」一次带全）；「保存」只进列表，「保存并使用」同时写入运行键。条目正在使用时可「记下当前配方」，以后「使用」它会一并恢复',
       fallbackBrain: '选服务商自动填端点与默认模型名、补 API Key 即可保存；「保存」只进列表，「保存并使用」同时写入运行键',
       fields: {
         label: '名称',
@@ -745,14 +716,14 @@ export const settings = {
         tokenHelp: '后端鉴权 Token，明文存本地单机库（导出配置时脱敏）；留空则「使用」时不改运行键里已有的 Token',
         dialect: '协议',
         dialectHelp:
-          '网关通信协议：semantic-v3 / semantic-v4（audio/omni，本机 WAV 或 builtin:）/ semantic-v5（默认；ref_audio_lang 选中文或英文音色，不传本机 WAV）/ realtime-plain，须与部署侧一致',
+          '网关通信协议：semantic-v5（默认；ref_audio_lang 选中文或英文音色，不传本机 WAV）/ gpt-live / moss-live / gemini-live / qwen-omni-realtime，须与部署侧一致',
         refAudioLang: '参考音频语言',
         refAudioLangHelp: 'semantic-v5 用 URL 参数选中文或英文音色，不上传本机参考音频',
         refAudioLangOptions: { zh: '中文', en: '英文' },
         recipe: '配方',
         recipeHelp:
           'Checkpoint Profile 默认跟随部署：开始会话时不带 profile，部署按它启动时注册的那份走，换端点不用手填。只有条目里钉了 profile（如早先从「当前配置」导入的）才会发给部署，且必须与部署一致、否则会话被拒——点「改为跟随部署」去掉即可。' +
-          '壳文本、TTS Prompt 音频 / System 参考音频路径、unit 策略（v4 另有解码策略）是快照：存了的「使用」时一并写回，没存的沿用当前值（含义随训练线与协议变：v3 是小钢炮壳 + 部署服务器上的路径，v4 训练预设无壳、音频是本机 WAV 或 builtin:、unit 策略 {} 跟随部署）。' +
+          '壳文本、unit 策略、解码策略是快照：存了的「使用」时一并写回，没存的沿用当前值。' +
           '条目正在使用时点「记下当前配方」把当前运行的这几项记进条目，「清除配方」回到沿用当前值',
         note: '备注',
         noteHelp: '可选，只给自己看',
@@ -768,11 +739,11 @@ export const settings = {
         tls: '跳过 TLS 证书校验',
         tlsHelp:
           '自签证书 / 内网 CA 的 wss 部署选「跳过」，公网端点选「不跳过」；「沿用当前设置」= 「使用」时不改这个开关（老条目默认）。' +
-          '跟着这条端点存，「使用」时写进运行键，「测试连接」也按这里测；配方不会写这个开关，只能由条目带。仅限本地实验；也可改用系统 CA：启动时配 NODE_EXTRA_CA_CERTS',
+          '跟着这条端点存，「使用」时写进运行键，「测试连接」也按这里测。仅限本地实验；也可改用系统 CA：启动时配 NODE_EXTRA_CA_CERTS',
         standalone: '独立文本通道（standalone）',
         standaloneHelp:
-          '允许 CPM-o Desktop 经 input.standalone 直接向语音模型送文字 / 事件：键入文字、后台提问口播、主动进度与后台通知。v4 默认开（新增或改选 semantic-v4 时自动选「开启」）；' +
-          '「沿用当前设置」= 「使用」时不改这个开关（老条目默认）。工具调用关着的会话不发。跟着这条端点存，「使用」时写进运行键',
+          '允许 CPM-o Desktop 经 input.standalone 直接向语音模型送文字 / 事件：键入文字、后台提问口播、主动进度与后台通知。默认开（semantic-v5 工具调用开着的会话 / GPT-Live / Gemini Live / Qwen-Omni Realtime）；' +
+          '「沿用当前设置」= 「使用」时不改这个开关（老条目默认）。跟着这条端点存，「使用」时写进运行键',
       },
       placeholder: { label: '给这条配置起个名字', wsUrl: 'wss://host:port/v1/realtime', endpoint: 'https://api.example.com/v1', model: '输入或选择模型名', note: '可选' },
       /** 已保存密钥的输入框占位：`已保存（sk-***abc），输入以更换`。 */
@@ -785,16 +756,13 @@ export const settings = {
       /** 条目钉了 profile：`Profile 固定为 o5_job…`。 */
       profilePinned: (id: string): string => `Profile 固定为 ${id}`,
       unpinProfile: '改为跟随部署',
-      ttsPrompt: (path: string): string => `TTS Prompt ${path}`,
-      /** 条目快照的 System 参考音频（o5-adapter.systemRefAudioPath）：`System 参考音频 builtin:…`。 */
-      systemRef: (path: string): string => `System 参考音频 ${path}`,
       /** 条目快照的壳文本（o5-adapter.systemSegments）：[] → 无壳；N 段 → `壳文本 1 段`。 */
       segmentsNone: '无壳',
       segments: (n: number): string => `壳文本 ${n} 段`,
       /** 条目快照的 unit 策略（o5-adapter.unitPolicy）：{} → 跟随部署；N 项 → `unit 策略 6 项`。 */
       unitPolicyFollow: 'unit 策略跟随部署',
       unitPolicyCustom: (n: number): string => `unit 策略 ${n} 项`,
-      /** 条目快照的解码策略（v4 / v5）：`解码 constrained_decoding`。 */
+      /** 条目快照的解码策略（semantic-v5）：`解码 constrained_decoding`。 */
       decoding: (policy: string): string => `解码 ${policy}`,
       /** 要算的配方项一项都没存（配方摘要末尾）。 */
       recipeNotSaved: '配方未记录（使用时沿用当前值）',
@@ -837,7 +805,7 @@ export const settings = {
       providerHelp: 'MiniCPM-o（Omni / MiniCPM-o 5.5）：双工实时语音模型，经 FC duplex 网关接入，填部署暴露的 WS 地址；协议与配方只对它生效。OpenAI GPT-Live（gpt-live-1）：OpenAI 的实时语音模型，Bearer 鉴权，官方端点或兼容网关均可；会话按分钟计费，不支持视频，查资料 / 执行操作照常交给后台。MOSS Live：MOSS 官方实时语音，默认 wss://api.mosi.cn/v1/realtime，Bearer 鉴权，协议固定。Gemini Live：Google 的实时语音模型，默认模型 models/gemini-4-live、默认音色 Zephyr，x-goog-api-key 鉴权，支持工具调用，不支持视频。Qwen-Omni Realtime：通义千问的实时语音模型，默认模型 qwen3.8-omni-flash-realtime、默认音色 Tina，Bearer 鉴权，支持工具调用，不支持视频',
       /** WS 地址行的说明（按服务商）。 */
       wsUrlHelp: {
-        omni: 'MiniCPM-o 5.5 backend WebSocket 地址，须以 ws:// 或 wss:// 开头。部署端口会漂，连不通先确认部署存活再核对端口。MiniCPM-o 5.5 Realtime API v4 部署形如 wss://<主机>:<端口>/e/<端点>/v1/realtime（协议选 semantic-v4；自签证书把下方「跳过 TLS 证书校验」选成「跳过」）',
+        omni: 'MiniCPM-o 5.5 backend WebSocket 地址，须以 ws:// 或 wss:// 开头。部署端口会漂，连不通先确认部署存活再核对端口。MiniCPM-o 5.5 部署形如 wss://<主机>:<端口>/e/<端点>/v1/realtime（协议选 semantic-v5；自签证书把下方「跳过 TLS 证书校验」选成「跳过」）',
         'gpt-live': 'GPT-Live 会话 WebSocket 地址：官方 wss://api.openai.com/v1/live/sessions，或兼容网关的同路径地址（如 wss://<你的网关>/v1/live/sessions）',
         'moss-live': 'MOSS Live 的 ruiyu 直连 WebSocket 地址：wss://ruiyumaas.com/v1/realtime。model 查询参数默认 moss-live-1.0，地址里已经写了 model= 时以地址为准',
         'gemini-live': 'Gemini Live 的官方 WebSocket 地址：wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent。模型名写进 setup.model（下方「模型名」，默认 models/gemini-4-live），音色默认 Zephyr',
@@ -946,8 +914,6 @@ export const settings = {
     notConnected: '不通',
     checkFailed: '检测请求失败',
   },
-  /** 语音模型卡片的「拉取部署原生配方」动作与预览弹窗。 */
-  o5Recipe,
   /** 紧凑配置行（控件在前 · 一行说明 · 改完即存）与二级「高级设置」弹窗（components/settings/compact）。 */
   compact: {
     /** 「高级设置（12）›」文本按钮：N = 点开后二级弹窗里会显示的字段数。 */

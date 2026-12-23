@@ -24,7 +24,6 @@ import { useConfigMutation } from '../../../hooks/useConfig';
 import { useMessages, type Messages } from '../../../i18n/messages';
 import type { ConfigFieldDescriptor } from '../../../types/api';
 import { fileProvidedHint } from '../../ConfigForm';
-import type { FieldInputHint } from '../models/voiceProviders';
 import { ConfirmOffSwitch } from './ConfirmOffSwitch';
 import { enabledSwitchOf } from './enabledSwitch';
 import { JsonValueEditor } from './JsonValueEditor';
@@ -71,7 +70,6 @@ export function fieldHelpMeta(namespace: string, field: ConfigFieldDescriptor, t
 
 /**
  * 解释面板正文：[按当前值联动的首行] + 一句话说明 + 锁定原因 + 配置文件提示（按行拼；都没有时空串 → 面板显示「此项没有更多说明」）。
- * lead = 协议联动提示（如 semantic-v4 下音频键「填本机 WAV 或 builtin:」），放最前面。
  */
 export function fieldHelpText(row: Pick<CompactRow, 'field' | 'locked' | 'fromFile'>, lockReasonLine: (reason: string) => string, lead?: string): string {
   const parts: string[] = [];
@@ -91,8 +89,6 @@ export interface CompactFieldRowProps {
   dense?: boolean;
   /** focusField 命中：加高亮类（由 CompactNamespaceRows 定时清掉）。 */
   focused?: boolean;
-  /** 按配置面现值联动的输入提示（单行文本框的占位 + 解释面板首行；如 semantic-v4 下的音频键）；没有就照旧。 */
-  inputHint?: FieldInputHint;
   /** 文本字段恒走多行「编辑文本」弹窗（提示词一类：空值也不出单行框）。 */
   multiline?: boolean;
   /** 值≠默认值时名称旁给「恢复默认」（确认后写回默认值；只读行不出）。 */
@@ -105,7 +101,7 @@ export interface CompactFieldRowProps {
 
 const sameJson = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
 
-export function CompactFieldRow({ namespace, row, enumLabels, dense, focused, inputHint, multiline, restorable, extraMeta, groupName }: CompactFieldRowProps) {
+export function CompactFieldRow({ namespace, row, enumLabels, dense, focused, multiline, restorable, extraMeta, groupName }: CompactFieldRowProps) {
   const m = useMessages();
   const t = m.settings.compact;
   const tf = m.settings.configForm;
@@ -237,8 +233,6 @@ export function CompactFieldRow({ namespace, row, enumLabels, dense, focused, in
             size="small"
             style={{ width: CONTROL_WIDTH.text }}
             value={draft !== undefined ? String(draft) : typeof field.value === 'string' ? field.value : String(field.value ?? '')}
-            // 占位较长、280px 会截断：全文在解释面板首行（inputHint.help），悬停 / 聚焦即见
-            placeholder={inputHint?.placeholder}
             disabled={disabled}
             onChange={(event) => setDraft(event.target.value)}
             onBlur={commit}
@@ -355,7 +349,7 @@ export function CompactFieldRow({ namespace, row, enumLabels, dense, focused, in
       dense={dense}
       label={label}
       helpTitle={label}
-      help={fieldHelpText(row, tf.lockReason, inputHint?.help)}
+      help={fieldHelpText(row, tf.lockReason)}
       helpMeta={fieldHelpMeta(namespace, field, t, m.common)}
       meta={meta}
       control={renderControl()}

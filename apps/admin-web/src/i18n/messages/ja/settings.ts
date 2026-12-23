@@ -1,7 +1,6 @@
 /** 「settings」面の文案（構造は zh-CN/settings.ts と一致させる）。 */
 import type { settings as zh } from '../zh-CN/settings';
 import type { Shape } from '../zh-CN';
-import { o5Recipe } from './o5-recipe';
 
 export const settings: Shape<typeof zh> = {
   page: {
@@ -47,7 +46,7 @@ export const settings: Shape<typeof zh> = {
   },
   sections: {
     models: { label: 'モデルとエンドポイント', description: '音声モデルが聞いて話し、タスクモデルが作業します。それぞれ 1 件保存して「使用」を押せば開始でき、追加・編集は二階層目のページで行います。音声文字起こし、メモリ検索、タスク振り分け判定は「その他のモデル機能」に、セッションのウォームアップ、ラウンド上限とタイムアウトなどその他のパラメータは各セクション見出し行の「詳細設定」にあります' },
-    voice: { label: '音色', description: '音声モデルがどの声で話すか：プリセットから選ぶか、自分の声を読み込み / 録音します。semantic-v4 の音声モデルだけに効き、変更は次のセッションから反映されます', keywords: '音色 ボイス 声 話者 参照音声 録音 voice' },
+    voice: { label: '音色', description: '音声モデルがどの声で話すか：プリセットから選ぶか、自分の声を読み込み / 録音します。semantic-v5 の音声モデルだけに効き、変更は次のセッションから反映されます', keywords: '音色 ボイス 声 話者 参照音声 録音 voice' },
     conversation: { label: '会話', description: 'セッションの接続方法と、セッション切り替え時の記憶の引き継ぎ。プロンプトは「システムプロンプト」、ウェイクワードと顔検出は「自動化」ページ › 設定、話者ロックは「権限とセキュリティ」にあります' },
     prompts: { label: 'システムプロンプト', description: '言語別（中文 / English / カスタム言語）の音声モデルのタスクプロンプトと委任ルール、タスクモデルのシステムプロンプト、言語別のプロンプトプレビュー' },
     permission: { label: '権限とセキュリティ', description: 'バックグラウンドが動く前に確認するかどうか（段階。高リスクツールのプレフィックスと承認タイムアウトは「詳細設定」）、コマンド実行の許可リストとブロックルール、持ち主の声だけを聞く話者ロック' },
@@ -473,11 +472,6 @@ export const settings: Shape<typeof zh> = {
     invalidJson: 'JSON の形式が正しくありません',
     tagsPlaceholder: 'Enter で 1 件追加',
     lockReason: (reason: string): string => `ロックの理由：${reason}`,
-    o5LocalAudio: {
-      placeholder: (builtin: string): string => `このコンピューター上の WAV の絶対パス、または ${builtin}（同梱の学習用参照音声）`,
-      help: (builtin: string): string =>
-        `現在のプロトコル semantic-v4：このコンピューター上の WAV ファイルの絶対パス（~/ で始めても可）、または ${builtin}（同梱の学習用参照音声）を指定します。セッション開始時に読み込み、base64 WAV として init と一緒にアップロードします。デプロイサーバー上のパスではなくなりました。`,
-    },
   },
   agents: {
     title: 'サブエージェントのプロファイル',
@@ -564,16 +558,6 @@ export const settings: Shape<typeof zh> = {
       fileLocked: 'リストは設定ファイルから提供されており、ここでは読み取り専用です',
       activated: (label: string): string => `「${label}」に切り替えました`,
       activateFailed: (reason: string): string => `切り替えに失敗：${reason}`,
-      staleAudioLocal: (fields: readonly string[], builtin: string): string =>
-        `「${fields.join('」「')}」は以前の値（デプロイ先サーバー上のパスとして入力されたもの）のままです。semantic-v4 にはこのコンピューターの WAV のパスか ${builtin} が必要です。このセクションの「詳細設定」で直してください。直さないとセッション開始時にエラーになります`,
-      staleAudioServer: (fields: readonly string[], dialect: string): string =>
-        `「${fields.join('」「')}」は以前のローカルパスまたは builtin: 参照のままです。${dialect} プロトコルにはモデルのデプロイ先サーバー上のパスが必要です。このセクションの「詳細設定」で直してください。直さないとセッション開始時にエラーになります`,
-      recipeSwitchTitle: (label: string, from: string, to: string): string => `「${label}」に切り替えました（${from} → ${to}）が、この設定にはレシピが揃っていません`,
-      recipeSwitchDetail: (fields: readonly string[], from: string): string =>
-        `「${fields.join('」「')}」は ${from} のときの値のままで、つながらない・話さない可能性があります。推奨レシピをワンクリックで適用できます（この項目のプロトコルとアドレスで事前選択）。エンドポイント・トークン・TLS 証明書はこの設定のままです`,
-      applyRecipe: '推奨レシピを適用',
-      recipeRemembered: (label: string): string => `レシピを「${label}」に記録しました。今後「使う」と一緒に復元されます`,
-      recipeRememberFailed: (reason: string): string => `レシピは書き込みましたが、項目への記録に失敗しました：${reason}`,
       helpActive: 'この項目を使用中です。状態は準備チェック / セッション接続に基づきます。右のボタンで編集・接続テスト・削除ができます',
       helpInactive: '行（または「使う」）をクリックすると実行設定に書き込み、次の接続から反映されます。項目にキーが保存されていなければ現在の値を保持します',
       helpVirtual: '旧コアには保存リストのキーがありません。この行は実行キーの現在値をそのまま表示し、「編集」で完全な設定面を開きます',
@@ -586,7 +570,7 @@ export const settings: Shape<typeof zh> = {
       newVoice: '音声モデルを追加',
       newBrain: 'タスクモデルを追加',
       editTitle: (label: string): string => `編集 · ${label}`,
-      fallbackVoice: 'プロバイダーを選び、名前と WS アドレスを入れれば保存できます。「保存」はリストに入れるだけ、「保存して使う」は実行キーにも書き込みます。レシピはリスト見出しの「ネイティブレシピを取得」で実行キーに書き込みます。プリセットが含まれている場合は、上部の「プリセットから入力」で一度に入力できます。項目が使用中なら「現在のレシピを記録」しておくと、次に「使う」ときに一緒に復元されます',
+      fallbackVoice: 'プロバイダーを選び、名前と WS アドレスを入れれば保存できます。「保存」はリストに入れるだけ、「保存して使う」は実行キーにも書き込みます。プリセットが含まれている場合は、上部の「プリセットから入力」で一度に入力できます。項目が使用中なら「現在のレシピを記録」しておくと、次に「使う」ときに一緒に復元されます',
       fallbackBrain: 'プロバイダーを選ぶとエンドポイントと既定のモデル名が入り、API キーを足せば保存できます。「保存」はリストに入れるだけ、「保存して使う」は実行キーにも書き込みます',
       fields: {
         label: '名前',
@@ -596,12 +580,12 @@ export const settings: Shape<typeof zh> = {
         tokenHelp: 'バックエンド認証トークン。ローカル単機 DB に平文で保存（エクスポート時はマスク）。空にすると「使う」時に実行キーの既存 Token を変更しません',
         dialect: 'プロトコル',
         dialectHelp:
-          'ゲートウェイのプロトコル：semantic-v3 / semantic-v4（audio/omni、ローカル WAV または builtin:）/ semantic-v5（既定；ref_audio_lang で中国語か英語の音色を選択、ローカル WAV は送りません）/ realtime-plain。デプロイ側と一致させてください',
+          'ゲートウェイのプロトコル：semantic-v5（既定；ref_audio_lang で中国語か英語の音色を選択、ローカル WAV は送りません）/ gpt-live / moss-live / gemini-live / qwen-omni-realtime。デプロイ側と一致させてください',
         refAudioLang: '参照音声の言語',
         refAudioLangHelp: 'semantic-v5 は URL パラメータで中国語か英語の音色を選び、ローカルの参照音声はアップロードしません',
         refAudioLangOptions: { zh: '中国語', en: '英語' },
         recipe: 'レシピ',
-        recipeHelp: 'Checkpoint プロファイルは既定でデプロイに従います。セッション開始時にプロファイルを送らず、デプロイが起動時に登録したものを使うので、エンドポイントを切り替えても手入力は不要です。項目にプロファイルが固定されている場合（以前「現在の設定」から取り込んだものなど）だけ送信され、デプロイと一致しないとセッションは拒否されます——「デプロイに従う」で外せます。TTS Prompt 音声 / システム参照音声のパスはスナップショットです（意味はプロトコルで変わります：v3 はモデルのデプロイ先サーバー上のパス、v4 はこのコンピューターの WAV か builtin:）。シェルと unit policy（v4 ではデコード方針も）もスナップショットです。保存した項目は「使う」ときに書き戻し、保存していない項目は現在の値を維持します。項目が使用中なら「現在のレシピを記録」で実行中の値を項目に記録でき、「レシピをクリア」で現在の値の維持に戻せます',
+        recipeHelp: 'Checkpoint プロファイルは既定でデプロイに従います。セッション開始時にプロファイルを送らず、デプロイが起動時に登録したものを使うので、エンドポイントを切り替えても手入力は不要です。項目にプロファイルが固定されている場合（以前「現在の設定」から取り込んだものなど）だけ送信され、デプロイと一致しないとセッションは拒否されます——「デプロイに従う」で外せます。シェル、unit policy、デコード方針はスナップショットです。保存した項目は「使う」ときに書き戻し、保存していない項目は現在の値を維持します。項目が使用中なら「現在のレシピを記録」で実行中の値を項目に記録でき、「レシピをクリア」で現在の値の維持に戻せます',
         note: 'メモ',
         noteHelp: '任意。自分用のメモ',
         provider: 'プロバイダー',
@@ -614,9 +598,9 @@ export const settings: Shape<typeof zh> = {
         apiKeyHelp: 'ローカル単機 DB に平文で保存（エクスポート時はマスク）。空にすると「使う」時に実行キーの既存キーを変更しません',
         protocol: 'プロトコル',
         tls: 'TLS 証明書検証をスキップ',
-        tlsHelp: '自己署名 / 社内 CA 証明書の wss デプロイは「スキップする」、公開エンドポイントは「スキップしない」を選びます。「現在の設定を維持」は「使う」ときにこのスイッチを変えません（古い項目の既定）。このエンドポイントと一緒に保存され、「使う」ときに実行キーへ書き込まれ、「接続テスト」もこの設定で行います。レシピはこのスイッチを書き込まず、項目だけが持ちます。ローカル実験専用です。システム CA を使うなら起動時に NODE_EXTRA_CA_CERTS を設定します',
+        tlsHelp: '自己署名 / 社内 CA 証明書の wss デプロイは「スキップする」、公開エンドポイントは「スキップしない」を選びます。「現在の設定を維持」は「使う」ときにこのスイッチを変えません（古い項目の既定）。このエンドポイントと一緒に保存され、「使う」ときに実行キーへ書き込まれ、「接続テスト」もこの設定で行います。ローカル実験専用です。システム CA を使うなら起動時に NODE_EXTRA_CA_CERTS を設定します',
         standalone: '独立テキストチャネル（standalone）',
-        standaloneHelp: 'CPM-o Desktop が input.standalone で音声モデルへ直接テキスト / イベントを送れるようにします（入力テキスト、バックグラウンドの質問の読み上げ、能動的な進捗、バックグラウンド通知）。v4 は既定でオン（追加時や semantic-v4 に切り替えたときに自動で「オン」になります）。「現在の設定を維持」は「使う」ときにこのスイッチを変えません（古い項目の既定）。ツール呼び出しがオフのセッションでは送りません。このエンドポイントと一緒に保存され、「使う」ときに実行キーへ書き込まれます',
+        standaloneHelp: 'CPM-o Desktop が input.standalone で音声モデルへ直接テキスト / イベントを送れるようにします（入力テキスト、バックグラウンドの質問の読み上げ、能動的な進捗、バックグラウンド通知）。semantic-v5 では既定でオンです。「現在の設定を維持」は「使う」ときにこのスイッチを変えません（古い項目の既定）。ツール呼び出しがオフのセッションでは送りません。このエンドポイントと一緒に保存され、「使う」ときに実行キーへ書き込まれます',
       },
       placeholder: { label: 'この設定に名前を付ける', wsUrl: 'wss://host:port/v1/realtime', endpoint: 'https://api.example.com/v1', model: 'モデル名を入力または選択', note: '任意' },
       secretSaved: (masked: string): string => `保存済み（${masked}）。入力すると置き換え`,
@@ -626,8 +610,6 @@ export const settings: Shape<typeof zh> = {
       profileFollow: 'プロファイル：デプロイに従う',
       profilePinned: (id: string): string => `プロファイル固定：${id}`,
       unpinProfile: 'デプロイに従う',
-      ttsPrompt: (path: string): string => `TTS Prompt ${path}`,
-      systemRef: (path: string): string => `システム参照音声 ${path}`,
       segmentsNone: 'シェルなし',
       segments: (n: number): string => `シェル ${n} 段`,
       unitPolicyFollow: 'unit policy はデプロイに従う',
@@ -665,7 +647,7 @@ export const settings: Shape<typeof zh> = {
       providers: { omni: 'MiniCPM-o（Omni / MiniCPM-o 5.5）', 'gpt-live': 'OpenAI GPT-Live', 'moss-live': 'MOSS Live', 'gemini-live': 'Gemini Live', 'qwen-omni-realtime': 'Qwen-Omni Realtime' },
       providerHelp: 'MiniCPM-o（Omni / MiniCPM-o 5.5）：全二重のリアルタイム音声モデル。FC duplex ゲートウェイ経由で接続し、デプロイが公開している WS アドレスを入力します。プロトコルとレシピはこれにだけ効きます。OpenAI GPT-Live（gpt-live-1）：OpenAI のリアルタイム音声モデル。Bearer 認証で、公式エンドポイントまたは互換ゲートウェイに接続します。セッションは分単位で課金され、ビデオには対応しません。調べもの・操作はこれまでどおりバックグラウンドに任せます。Gemini Live：Google のリアルタイム音声モデル。既定のモデルは models/gemini-4-live、既定のボイスは Zephyr。x-goog-api-key 認証で、ツール呼び出しに対応し、ビデオは非対応。Qwen-Omni Realtime：Alibaba Qwen のリアルタイム音声モデル。既定のモデルは qwen3.8-omni-flash-realtime、既定のボイスは Tina。Bearer 認証で、ツール呼び出しに対応し、ビデオは非対応',
       wsUrlHelp: {
-        omni: 'MiniCPM-o 5.5 backend の WebSocket アドレス。ws:// または wss:// で始まる必要があります。デプロイのポートは変わることがあります。つながらない場合はまずデプロイの生存を確認し、次にポートを確認してください。MiniCPM-o 5.5 Realtime API v4 のデプロイは wss://<ホスト>:<ポート>/e/<エンドポイント>/v1/realtime の形です（プロトコルは semantic-v4 を選択。自己署名証明書なら下の「TLS 証明書検証をスキップ」を「スキップする」にしてください）',
+        omni: 'MiniCPM-o 5.5 backend の WebSocket アドレス。ws:// または wss:// で始まる必要があります。デプロイのポートは変わることがあります。つながらない場合はまずデプロイの生存を確認し、次にポートを確認してください。MiniCPM-o 5.5 のデプロイは wss://<ホスト>:<ポート>/e/<エンドポイント>/v1/realtime の形です（プロトコルは semantic-v5 を選択。自己署名証明書なら下の「TLS 証明書検証をスキップ」を「スキップする」にしてください）',
         'gpt-live': 'GPT-Live セッションの WebSocket アドレス。公式の wss://api.openai.com/v1/live/sessions、または互換ゲートウェイの同じパス（例：wss://<ゲートウェイ>/v1/live/sessions）',
         'moss-live': 'MOSS Live の ruiyu 直結 WebSocket アドレス：wss://ruiyumaas.com/v1/realtime。model クエリの既定は moss-live-1.0。アドレスに model= がある場合はそちらを優先',
         'gemini-live': 'Gemini Live の公式 WebSocket アドレス：wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent。モデル名は setup.model に書きます（下の「モデル名」、既定は models/gemini-4-live）。既定のボイスは Zephyr',
@@ -760,7 +742,6 @@ export const settings: Shape<typeof zh> = {
     notConnected: '接続不可',
     checkFailed: '接続テストのリクエストに失敗しました',
   },
-  o5Recipe,
   compact: {
     advanced: (n: number): string => `詳細設定（${n}）`,
     advancedTitle: '詳細設定',

@@ -1,7 +1,7 @@
 /**
- * 前台运行协议 hook：读 o5-adapter.dialect（semantic-v3 / semantic-v4 / realtime-plain / gpt-live；配置面没到 → 空串）。
+ * 前台运行协议 hook：读 o5-adapter.dialect（semantic-v5 / gpt-live / moss-live / gemini-live / qwen-omni-realtime；配置面没到 → 空串）。
  * 开始页 / 会话选项按它判断当前前台是不是 GPT-Live（不支持视频、摘要里标出来）；判定用 voiceProviders.isGptLiveDialect——
- * 除 gpt-live 外都算 MiniCPM-o 5.5（semantic-v4 同 v3）；要区分 v4 用 voiceProviders.isSemanticV4Dialect。
+ * 除第三方 provider 外都算 MiniCPM-o 5.5（semantic-v5）。
  */
 import { useConfig } from './useConfig';
 

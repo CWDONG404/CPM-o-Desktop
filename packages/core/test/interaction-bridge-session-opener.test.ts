@@ -2,8 +2,8 @@
  * 会话开场预热（interaction.sessionOpenerEnabled / sessionOpenerPrompt）：O5 会话 session.created 后、用户开口前，
  * 自动注入一条 standalone 引子（origin=typed，由方言 codec 包成「当作用户在跟你说话」），让语音模型主动说一句开场白，
  * 缓解「停在 listen 不回复」。纪律：
- * - 开关开 + O5 语音模型（semantic-v4）+ standaloneEnabled 开 + 首个后端会话建立 → 发一次（默认文案 / 自定义文案）；记 session_opener_sent。
- * - 方言不支持（semantic-v3 / realtime-plain）或总开关关 → 不发，记 session_opener_skipped(channel_unsupported)。
+ * - 开关开 + O5 语音模型（semantic-v5）+ standaloneEnabled 开 + 首个后端会话建立 → 发一次（默认文案 / 自定义文案）；记 session_opener_sent。
+ * - 总开关关（standaloneEnabled=false）→ 不发，记 session_opener_skipped(channel_unsupported)。
  * - gpt-live（支持 standalone 但非 O5 语音模型）→ 不发，记 session_opener_skipped(dialect_excluded)。
  * - 细开关关（sessionOpenerEnabled=false）→ 不发，记 session_opener_skipped(disabled)。
  * - 每会话只注入一次：第二次 session.created（轮换 / 重连）不重发，记 session_opener_skipped(already_fired)。
@@ -32,8 +32,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const BUILTIN = 'builtin:ref_minicpm_signature_fix.wav';
-const V4 = { dialect: 'semantic-v4', systemRefAudioPath: BUILTIN, ttsPromptAudioPath: BUILTIN };
+const V4 = { dialect: 'semantic-v5' };
 const LIVE = { dialect: 'gpt-live', backendWsUrl: 'wss://live.invalid/v1/live/sessions' };
 /** 与 interaction-bridge DEFAULT_SESSION_OPENER_PROMPT 逐字一致（内置默认引子）。 */
 const DEFAULT_OPENER = '用户刚刚接通语音，还没开口。请你主动、自然地用一句话简短打招呼，并询问有什么可以帮忙的。保持口语、简短。';
@@ -151,16 +150,9 @@ describe('会话开场预热：session.created 后主动注入一条开场引子
     expect(notes('session_opener_skipped')).toEqual([expect.objectContaining({ reason: 'dialect_excluded' })]);
   });
 
-  it('semantic-v3（方言不支持 standalone）+ 开关开：不发，记 skipped(channel_unsupported)', async () => {
-    // 缺省方言已是 semantic-v5（支持 standalone）：显式钉住 semantic-v3 才是本用例要的「方言不支持」场景
-    const { outbound, notes } = await createHarness({ dialect: 'semantic-v3', standaloneEnabled: true });
-    expect(standalones(outbound)).toEqual([]);
-    expect(notes('session_opener_sent')).toEqual([]);
-    expect(notes('session_opener_skipped')).toEqual([expect.objectContaining({ reason: 'channel_unsupported' })]);
-  });
 
-  it('v4 + standalone 总开关关（默认）：文本通道不可用，不发，记 skipped(channel_unsupported)', async () => {
-    const { outbound, notes } = await createHarness({ ...V4 });
+  it('semantic-v5 + standalone 总开关关：文本通道不可用，不发，记 skipped(channel_unsupported)', async () => {
+    const { outbound, notes } = await createHarness({ ...V4, standaloneEnabled: false });
     expect(standalones(outbound)).toEqual([]);
     expect(notes('session_opener_skipped')).toEqual([expect.objectContaining({ reason: 'channel_unsupported' })]);
   });

@@ -1,9 +1,8 @@
 /**
  * 音色库（设置 › 音色、开始页「音色」快捷选择）。
  *
- * 背景：O5 semantic-v4 的音色由 session.init 里的参考音频决定——system.segments 里的 audio 段（sysalign 布局才有）与
- * tts_prompt_audio 两处要一起换；semantic-v3 / realtime-plain 的参考音频是部署服务器上的路径、gpt-live 有自己的音色名，
- * 音色库只对 semantic-v4 生效。
+ * 背景：音色库面向 MiniCPM-o 5.5（semantic-v5）：v5 通过 URL 参数 ref_audio_lang（zh / en）选用模型音色，
+ * 不上传本机参考音频；gpt-live 等第三方 provider 有自己的音色名。
  *
  * - 解码转换只在服务端（前端上传原文件字节，不用 WebAudio 解码）：WAV 自己解，其它格式交 macOS afconvert，其次 ffmpeg；
  *   首尾静音也在服务端剪（某侧超过 VOICE_TRIM_MIN_SEC=1 秒才剪，剪完留 VOICE_TRIM_PAD_SEC=0.5 秒）。
@@ -12,8 +11,8 @@
  * - 预置音色：7 个随包音色（builtin:<文件名>：「默认 · 温柔女声」= builtin:ref_minicpm_signature_fix.wav，另有中文女 2 / 中文男 2 /
  *   英式女 1 / 英式男 1，来自 AISHELL-3（Apache-2.0）与 Common Voice（CC0））排在库的最前面，可试听、可选用，不可改名、不可删；
  *   用户导入 / 录制的排在后面，可改名、可删。没选过音色 = 跟随模型设置（行为不变）。
- * - 选用：配置键 o5-adapter.voice —— 空串 = 跟随模型设置（照旧用 systemRefAudioPath / ttsPromptAudioPath）；否则是库里的音色 id。
- *   生效规则（core o5-adapter）：semantic-v4 且生成音频时，用选中音色替换 tts_prompt_audio；system 参考音频只在模型设置本来就带
+ * - 选用：配置键 o5-adapter.voice —— 空串 = 跟随模型设置（按 ref_audio_lang 选语言音色）；否则是库里的音色 id。
+ *   生效规则（core o5-adapter）：semantic-v5 通过 ref_audio_lang 选择中英文音色；
  *   参考音频段时替换（task_only 布局不加）。会话开始时定下，本场会话之后的每一代连接（会话切换 / 预热交接 / 中途换媒体模式）都沿用。
  * - 核对：v4 session.created 回报的 sha256 与发出去的不一致 / 没回报 → session.state.voice.check（replaced / unreported），
  *   界面提示 + wire note，不假装成功。
@@ -65,8 +64,8 @@ export const VOICE_RECORD_SUGGESTED_SEC = [6, 10] as const;
 export const VOICE_SOURCES = ['builtin', 'import', 'record'] as const;
 export type VoiceSource = (typeof VOICE_SOURCES)[number];
 
-/** 音色库能生效的方言（只有 semantic-v4 读本机参考音频）。 */
-export const VOICE_DIALECTS = ['semantic-v4', 'semantic-v5'] as const;
+/** 音色库能生效的方言（semantic-v5 通过 ref_audio_lang 选用音色）。 */
+export const VOICE_DIALECTS = ['semantic-v5'] as const;
 
 /** 预置音色（随包，7 个：中文女 3 / 中文男 2 / 英式女 1 / 英式男 1）的键：前端按它出各语言的名字。 */
 export const VOICE_PRESET_KEYS = ['o5-signature', 'zh-female-bright', 'zh-female-calm', 'zh-male-young', 'zh-male-deep', 'en-female', 'en-male'] as const;
@@ -189,7 +188,7 @@ export function isVoiceLibraryError(error: unknown): error is VoiceLibraryErrorS
 }
 
 /**
- * 本场会话的音色（session.state.voice；只有 semantic-v4 会话带）：
+ * 本场会话的音色（session.state.voice；semantic-v5 会话带）：
  * - id：会话开始时定下的 o5-adapter.voice（'' = 跟随模型设置）；name / builtin：随包 / 库里的音色才有。
  * - check：模型服务在 session.created 里回报的参考音频与发出去的对不对得上——ok 对上；replaced 对不上（服务端换掉了，
  *   例如网关配方没放行自定义音色）；unreported 服务端没回报（选了音色时才报，跟随模型设置时只记 wire note）。

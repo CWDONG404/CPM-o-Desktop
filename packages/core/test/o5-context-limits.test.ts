@@ -26,7 +26,7 @@ describe('MiniCPM-o 5.5 context limits and wire sidecar', () => {
     expect(infoContextLimits(info)).toEqual({ contextTokens: 32768, maxSessionSec: 3600 });
     expect(createdContextLimits({ model })).toEqual({ contextTokens: 32768, maxSessionSec: 3600 });
     const get = vi.fn(async (url: string) => ({ status: 200, body: JSON.stringify(info), url }));
-    expect(await fetchContextLimits({ backendWsUrl: 'wss://o5.invalid/e/bridge/v1/realtime', dialect: 'semantic-v4',
+    expect(await fetchContextLimits({ backendWsUrl: 'wss://o5.invalid/e/bridge/v1/realtime', dialect: 'semantic-v5',
       headers: {}, tlsInsecureSkipVerify: false }, get)).toEqual({ contextTokens: 32768, maxSessionSec: 3600 });
     expect(infoContextLimits({ models: [{ model }, { model: { max_session_sec: 1800 } }] }).maxSessionSec).toBe(1800);
   });
@@ -41,18 +41,18 @@ describe('MiniCPM-o 5.5 context limits and wire sidecar', () => {
 
   it('uses existing URL derivation, auth/TLS options and tight HTTP bounds', async () => {
     const get = vi.fn(async (url: string) => ({ status: 200, body: '{"llm_cache_len":4096}', url }));
-    const options = { backendWsUrl: 'wss://o5.invalid/e/model/v1/realtime?mode=video', dialect: 'semantic-v4',
+    const options = { backendWsUrl: 'wss://o5.invalid/e/model/v1/realtime?mode=video', dialect: 'semantic-v5',
       headers: { Authorization: 'Bearer test-token' }, tlsInsecureSkipVerify: true };
     expect(await fetchContextLimits(options, get)).toEqual({ contextTokens: 4096 });
     expect(get).toHaveBeenCalledWith('https://o5.invalid/e/model/v1/info', {
       headers: options.headers, tlsInsecureSkipVerify: true, timeoutMs: CONTEXT_INFO_TIMEOUT_MS, maxBytes: CONTEXT_INFO_MAX_BYTES,
     });
-    await fetchContextLimits({ ...options, backendWsUrl: 'ws://o5.invalid/expose/job/ws', dialect: 'semantic-v3' }, get);
-    expect(get.mock.calls[1]?.[0]).toBe('http://o5.invalid/expose/job/info');
+    await fetchContextLimits({ ...options, backendWsUrl: 'ws://o5.invalid/expose/job/ws', dialect: 'semantic-v5' }, get);
+    expect(get.mock.calls[1]?.[0]).toBe('http://o5.invalid/expose/job/v1/info');
   });
 
   it('keeps absent, invalid, failed and GPT-Live info best-effort and unguessed', async () => {
-    const options = { backendWsUrl: 'ws://o5.invalid/ws', dialect: 'semantic-v3', headers: {}, tlsInsecureSkipVerify: false };
+    const options = { backendWsUrl: 'ws://o5.invalid/ws', dialect: 'semantic-v5', headers: {}, tlsInsecureSkipVerify: false };
     const get = vi.fn();
     for (const response of [{ status: 404, body: '{}' }, { status: 200, body: 'invalid' },
       { status: 200, body: '{"model":"128k"}' }]) {
@@ -66,7 +66,7 @@ describe('MiniCPM-o 5.5 context limits and wire sidecar', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it.each(['semantic-v3', 'semantic-v4'] as const)('preserves optional created/committed telemetry in %s without new events', (dialect) => {
+  it.each(['semantic-v5', 'semantic-v5'] as const)('preserves optional created/committed telemetry in %s without new events', (dialect) => {
     const codec = createWireCodec(dialect);
     const context_usage = { llm_position: 0, llm_cache_len: 8192 };
     const raw = { type: 'session.created', session_id: 'assigned-worker', context_usage, model: { llm_static_cache: 4096 } };
@@ -109,7 +109,7 @@ describe('/v1/info 探测的鉴权头（缺省 boundedGet 对本机 http 桩真�
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     servers.push(server);
     const port = (server.address() as AddressInfo).port;
-    const options = { backendWsUrl: `ws://127.0.0.1:${port}/e/pool/v1/realtime`, dialect: 'semantic-v4', tlsInsecureSkipVerify: false };
+    const options = { backendWsUrl: `ws://127.0.0.1:${port}/e/pool/v1/realtime`, dialect: 'semantic-v5', tlsInsecureSkipVerify: false };
 
     expect(await fetchContextLimits({ ...options, headers: { Authorization: 'Bearer demo_channel_key' } })).toEqual({ contextTokens: 4096 });
     expect(await fetchContextLimits({ ...options, headers: {} })).toEqual({ contextTokens: 4096 });

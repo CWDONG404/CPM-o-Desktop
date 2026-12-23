@@ -180,7 +180,7 @@ describe.skipIf(selfSigned === undefined)('o5-adapter 测试连接：自签证�
     try {
       const { port } = server.address() as { port: number };
       const url = `wss://127.0.0.1:${port}/e/demo/v1/realtime?mode=audio`;
-      const rejected = await gateway.check('o5-adapter', { backendWsUrl: url, dialect: 'semantic-v4' });
+      const rejected = await gateway.check('o5-adapter', { backendWsUrl: url, dialect: 'semantic-v5' });
       expect(rejected.ok).toBe(false);
       // 原因原文随 Node 版本略有不同（新版在后面补一句 --use-system-ca），提示一律收在末尾括号里
       expect(rejected.detail).toMatch(/^连接失败：self-signed certificate/);
@@ -189,7 +189,7 @@ describe.skipIf(selfSigned === undefined)('o5-adapter 测试连接：自签证�
           '勾选「跳过 TLS 证书校验」后「保存并使用」，或打开分区「高级设置」里的同名开关；' +
           '不想跳过校验就在启动时配 NODE_EXTRA_CA_CERTS=<CA 证书路径>）',
       ), rejected.detail).toBe(true);
-      const skipped = await gateway.check('o5-adapter', { backendWsUrl: url, dialect: 'semantic-v4', tlsInsecureSkipVerify: true });
+      const skipped = await gateway.check('o5-adapter', { backendWsUrl: url, dialect: 'semantic-v5', tlsInsecureSkipVerify: true });
       expect(skipped.ok, skipped.detail).toBe(true);
       expect(skipped.detail).toContain('WS 握手成功');
     } finally {

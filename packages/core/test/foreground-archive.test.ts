@@ -55,7 +55,7 @@ describe('foreground L0 archive', () => {
     expect(archive.status('s1')).toEqual({ pendingBytes: 0 });
   });
 
-  it('semantic-v4 媒体（append 的 audio_base64、init 的 {source:base64, data} WAV、fc=false 垫片 voice.*_base64）进 media.bin，events.jsonl 不内联', async () => {
+  it('semantic-v5 媒体（append 的 audio_base64、init 的 {source:base64, data} WAV、fc=false 垫片 voice.*_base64）进 media.bin，events.jsonl 不内联', async () => {
     const { archive, root } = await setup();
     const b64 = (text: string): string => Buffer.from(text).toString('base64');
     const wav = b64('RIFF....WAVEfmt v4-ref-wav-bytes');

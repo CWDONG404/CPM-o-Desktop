@@ -29,8 +29,6 @@ export function fakeVoicePreset(overrides: Partial<VoicePreset> = {}): VoicePres
     tlsInsecureSkipVerify: false,
     standaloneEnabled: false,
     systemSegments: [],
-    systemRefAudioPath: '',
-    ttsPromptAudioPath: '',
     unitPolicy: {},
     checkpointProfileId: '',
     decodingPolicy: 'constrained_decoding',

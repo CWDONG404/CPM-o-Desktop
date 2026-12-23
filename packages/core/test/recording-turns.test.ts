@@ -1,6 +1,6 @@
 /**
  * 录音按 spoken turn 聚合（guidebook ch2：`<|spoken_slot_eos|>` 只是本 unit 的片段结束、turn 未结束；
- * `<|spoken_turn_eos|>` 才是整个回合结束）。交互桥 + 录音插件真实接线：下行走 wire 帧（semantic-v3 codec 解码，
+ * `<|spoken_turn_eos|>` 才是整个回合结束）。交互桥 + 录音插件真实接线：下行走 wire 帧（semantic-v5 codec 解码，
  * 形状同真机台账：每 unit 文字 delta → 音频 delta → spoken.end），上行走 audio.chunk（真实分帧出 unit + VAD）。
  * - slot_eos 不收、turn_eos 收（一回合一行：文字拼接、音频累加、unit 区间覆盖整段、turn 列 = 回合号）；
  * - 让位（slot_eos 后直接 listen）收、用户打断收（残留不进录音）、会话结束收；

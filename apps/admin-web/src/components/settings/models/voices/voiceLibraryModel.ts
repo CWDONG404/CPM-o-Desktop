@@ -3,7 +3,7 @@
  * - 卡片分三段：「跟随模型设置」一张（默认，没选过就是它）→ 预置音色（随包 7 个，服务端顺序；名字按 preset.key 出当前语言，
  *   卡上标性别 · 语种、来源与许可（有链接就带），默认那个多一个「默认」小标签；可试听、可选用，没有改名 / 删除）→
  *   我的音色（导入 / 录制，可改名、可删；使用中的不能删）；空时一行引导（导入一段或录一段）；
- * - 提示：老核心没有 o5-adapter.voice → 不能选用；运行协议不是 semantic-v4 → 选用禁用 + 一句原因（库照常管理）；
+ * - 提示：老核心没有 o5-adapter.voice → 不能选用；运行协议不是 semantic-v5 → 选用禁用 + 一句原因（库照常管理）；
  *   配置文件锁定 → 选用禁用 + 说明；会话进行中且选中的 ≠ 本场会话用的 → 「这场会话用的是 X，新选的从下一场开始」。
  */
 import type { SessionVoiceState, VoiceInfo, VoicePresetInfo } from '@cpmo/protocol';
@@ -74,10 +74,6 @@ export function unavailableText(reason: VoiceUnavailable, dialect: string, words
   switch (reason) {
     case 'loading':
       return words.unavailable.loading;
-    case 'semantic-v3':
-      return words.unavailable.semanticV3;
-    case 'realtime-plain':
-      return words.unavailable.realtimePlain;
     case 'gpt-live':
       return words.unavailable.gptLive;
     default:

@@ -14,7 +14,7 @@ The [interaction bridge](../packages/core/src/plugins/interaction-bridge/) strea
 
 ### 2.5 Wire dialects
 
-[Codecs](../packages/core/src/plugins/o5-adapter/wire-dialect.ts) translate provider frames into internal events. For MiniCPM-o, semantic-v3, v4 and v5 support tool calling. With tool calling enabled, v4 and v5 also support standalone text events. In v5, the media mode is fixed per connection: an audio unit has no video frame and an omni unit has exactly one. GPT-Live maps delegation to a provider event; MOSS Live and realtime-plain do not offer the foreground tool surface.
+[Codecs](../packages/core/src/plugins/o5-adapter/wire-dialect.ts) translate provider frames into internal events. For MiniCPM-o, semantic-v5 supports tool calling and, with tool calling enabled, standalone text events. The media mode is fixed per connection: an audio unit has no video frame and an omni unit has exactly one. GPT-Live maps delegation to a provider event; MOSS Live, Gemini Live and Qwen-Omni Realtime offer their own realtime tool-calling protocols.
 
 ## 3. Background
 

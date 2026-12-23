@@ -41,7 +41,7 @@ export function VoiceBar({ onEndSession, textChannel }: { onEndSession(): void; 
   const t = useMessages().chat.voiceBar;
   const status = useInteractionSessionStore((state) => state.status);
   const inputPaused = useInteractionSessionStore((state) => state.session?.switching === true || state.session?.active === false);
-  // 语音模型侧还在排队 / 建会话（init 预填 system：semantic-v4 实测十几到二十几秒）；老服务端 / gpt-live 不报这项时按就绪处理
+  // 语音模型侧还在排队 / 建会话（init 预填 system：实测十几到二十几秒）；老服务端 / gpt-live 不报这项时按就绪处理
   const backendPhase = useInteractionSessionStore((state) => state.session?.backendPhase);
   const units = useInteractionSessionStore((state) => state.units);
   const muted = useInteractionSessionStore((state) => state.muted);

@@ -8,7 +8,6 @@
  *   │      gw.example.com · gpt-live-1 · cedar  · 连通 · 120ms          │ ← 第二行：地址摘要 + 行内测试结果
  *   │  显示全部 15 条 ⌄                                                      │ ← 超过 ENTRY_COLLAPSE_AT 条折叠
  *   │ ───────────────────────────────────────────────────────────────────── │
- *   │ ⚡ 一键添加（预设） · 拉取原生配方                                     │ ← 前台的次要工具收进卡片底栏
  *   └───────────────────────────────────────────────────────────────────────┘
  *
  * - 行：服务商标记（ProviderMark）+ 名称 + 服务商短名 +「使用中」徽标（体检 / 链路有问题时徽标后跟一句状态，如「连不上」）；
@@ -19,7 +18,7 @@
  * - 空列表：标题行不再重复「添加模型」，空态里一句引导 + 一个（普通权重的）「添加模型」——登录账户才是给普通用户的路径，这里不抢主按钮；
  * - activeEntryId 记的是代管来源时没有条目使用中，卡片顶部一句由账户提供方给的说明（空列表时不出：没有「下面」可点）；原始列表里认不出的条目在底部计数提示
  *   （原样保留，见 savedListWrite.ts）；
- * - 前台卡（ModelListPane 传进来）：底栏的「⚡ 一键添加（预设）」（presetAction，VoicePresetEntry）与「拉取原生配方」（headerExtra；底栏没工具就不出）、
+ * - 前台卡（ModelListPane 传进来）：底栏的「⚡ 一键添加（预设）」（presetAction，VoicePresetEntry）、
  *   标题下方「应用推荐配方」提示（notice）；
  * - 标题行「高级设置（N）›」（「添加模型」之前）：整面二级弹窗（tier=all），扣掉条目自己管的键（savedModels.ROLE_ENTRY_MANAGED_FIELDS）与归能力页的工具开关；
  *   前台再按当前运行协议扣掉不生效的那组（savedModels.advancedExcludeOf），N 跟着变；unsupported 态不出（虚拟行的 [编辑] 已经打开整面）。
@@ -95,7 +94,7 @@ export interface SavedListModel {
   fileHint?: string;
   /** 「高级设置（N）」要扣掉的键（缺省 ROLE_ENTRY_MANAGED_FIELDS[role]；前台按运行协议再扣一组，见 advancedExcludeOf）。 */
   advancedExclude?: readonly string[];
-  /** 前台运行协议（o5-adapter.dialect；gpt-live 时标题行不出「拉取原生配方」）；后台没有。 */
+  /** 前台运行协议（o5-adapter.dialect）；后台没有。 */
   dialect?: string;
 }
 
@@ -174,7 +173,7 @@ export function entrySummary(entry: SavedEntry, m: Messages): string {
 /**
  * 右侧解释面板的小条目（服务商 / 端点 / 模型 / 音色 / 协议 / 配方 / TLS / standalone / 凭据 / 备注 / 创建 / 更新 [+ 状态]）：
  * 模型 / 音色只对 GPT-Live 列出；协议只对能选协议的服务商（MiniCPM-o 5.5）列出；配方只对支持配方的服务商列出；
- * TLS 只在条目存了时列出（两种服务商都有）；standalone 只在 v4 条目存了时列出。
+ * TLS 只在条目存了时列出（两种服务商都有）；standalone 只在 semantic-v5 条目存了时列出。
  */
 export function entryHelpMeta(entry: SavedEntry, m: Messages, state?: ModelCardState): Array<{ label: string; value: string }> {
   const t = m.settings.modelsPanel;
@@ -211,7 +210,7 @@ export function entryHelpMeta(entry: SavedEntry, m: Messages, state?: ModelCardS
 }
 
 /**
- * 行第二行的地址摘要（服务商已在第一行的短名里，这里不重复）：MiniCPM-o 5.5「wss://… · semantic-v4」（端口会漂，给全地址；存了协议才带）；
+ * 行第二行的地址摘要（服务商已在第一行的短名里，这里不重复）：MiniCPM-o 5.5「wss://… · semantic-v5」（端口会漂，给全地址）；
  * 有模型 / 音色预设的服务商（GPT-Live / Gemini Live / Qwen-Omni Realtime）「host · 模型 · 音色」；MOSS「host」；
  * 后台「deepseek-chat · api.deepseek.com」。
  */
@@ -248,7 +247,7 @@ export interface SavedModelListViewProps {
   title: string;
   /** 标题下的一句说明。 */
   description?: string;
-  /** 底栏的工具（前台：拉取原生配方）。 */
+  /** 底栏的工具。 */
   headerExtra?: ReactNode;
   /** 底栏最前面的入口（前台：按预设一键添加）；列表只读 / 旧核心时不出。 */
   presetAction?: ReactNode;

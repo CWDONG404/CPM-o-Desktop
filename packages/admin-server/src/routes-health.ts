@@ -10,9 +10,7 @@
  * 检查项（顺序即展示顺序）：
  * 1. sqlite      —— 库文件可写（未创建时看目录可写，warn）
  * 2. config-seed —— 配置中心 seed 完整（核心 namespace 全部注册且已落库）
- * 3. o5-adapter  —— 语音模型端点已配置（backendWsUrl + 方言；留空 = 未配置 → fail）；semantic-v4 另查两个参考音频能读出来
- *                   （builtin: 随包文件存在、本机文件存在且是 WAV，读法与开会话同一份 core init-audio），读不出来 → fail；
- *                   semantic-v3 填了 builtin:（v3 要部署服务器路径）→ fail
+ * 3. o5-adapter  —— 语音模型端点已配置（backendWsUrl + 方言；留空 = 未配置 → fail）；第三方 provider 查 API Key
  * 4. brain       —— 任务模型端点 + API Key（配置中心 brain.apiKey 或环境变量 BRAIN_API_KEY 其一即 ok；
  *                   都缺 → fail：后台任务会直接失败并提示未配置，没有任何替身回复）
  * 5. executor    —— 子智能体 CLI（Claude Code / Codex / Grok / OpenCode / OpenHands / dsh）：逐个检测可执行文件 + 版本
@@ -52,7 +50,6 @@ import {
   type AgentRunnerGateway,
   type ConfigGateway,
   type ConfigNamespaceDescriptor,
-  type VoiceLibraryGateway,
   type AsrGateway,
   type AsrRemoteFailureKind,
   type AsrStatus,
@@ -151,9 +148,6 @@ interface PrecheckText {
     goEnable: string;
     viewConfig: string;
     fillApiKey: string;
-    fillTtsPrompt: string;
-    /** 参考音频读不出来（v4 本机文件 / v3 填了 builtin:）：落到对应字段。 */
-    fixAudio: string;
     fillToken: string;
     viewDataLocation: string;
     viewTopology: string;
@@ -169,26 +163,12 @@ interface PrecheckText {
   configSeed: { missing: (list: string) => string; unseeded: (list: string) => string; ok: (expected: number, total: number) => string };
   o5: {
     unconfigured: string;
-    ttsPromptMissing: (wsUrl: string) => string;
     ok: (wsUrl: string, dialect: string) => string;
     /** dialect=gpt-live 且没有 Token（配置中心 backendToken 与环境变量 O5_BACKEND_TOKEN 都空）。 */
     liveTokenMissing: (wsUrl: string) => string;
     liveOk: (wsUrl: string, model: string) => string;
     providerTokenMissing: (wsUrl: string, dialect: string, envNames: string) => string;
     providerOk: (wsUrl: string, dialect: string, model: string) => string;
-    /** semantic-v4 生成音频但 TTS Prompt 音频为空（开会话直接报错）。 */
-    v4TtsPromptMissing: (wsUrl: string) => string;
-    /** 参考音频读不出来：reason 是 core init-audio 的原因原文（中文，带配置键名与改法）。 */
-    audioUnusable: (wsUrl: string, dialect: string, reason: string) => string;
-    /** semantic-v3 的音频键填了 builtin:。 */
-    v3Builtin: (field: string, value: string) => string;
-    /** 一个读得出来的参考音频的摘要。 */
-    audioSummary: (value: string, seconds: number, converted: boolean) => string;
-    v4Ok: (wsUrl: string, audio: string) => string;
-    /** 选用的音色（o5-adapter.voice）不在音色库里了 / 文件丢了（开会话会被拒）。 */
-    voiceMissing: (wsUrl: string) => string;
-    /** 选用的音色的摘要（替换参考音频的那份）。 */
-    voiceSummary: (name: string, seconds: number) => string;
     /** standalone 总开关打开但方言不支持：开关形同虚设（warn）。 */
     standaloneUnsupported: (dialect: string) => string;
     /** 方言支持但总开关关着：提示可开（ok + off）。 */
@@ -326,8 +306,6 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
       goEnable: '去开启',
       viewConfig: '看配置',
       fillApiKey: '去填 API Key',
-      fillTtsPrompt: '去补 TTS Prompt 音频',
-      fixAudio: '去改参考音频',
       fillToken: '去填 Token',
       viewDataLocation: '看数据位置',
       viewTopology: '看链路拓扑',
@@ -351,8 +329,6 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
     },
     o5: {
       unconfigured: '语音模型未配置：在「设置 › 模型与端点 › 前台语音模型」填写模型端点（o5-adapter.backendWsUrl）',
-      ttsPromptMissing: (wsUrl) =>
-        `端点 ${wsUrl}；generate_audio 开启但未配 TTS Prompt 音频（o5-adapter.ttsPromptAudioPath，v3 硬性必填，init 会被拒）——填模型部署服务器上的绝对路径，或关闭生成音频`,
       ok: (wsUrl, dialect) => `端点 ${wsUrl}（方言 ${dialect}）`,
       liveTokenMissing: (wsUrl) =>
         `端点 ${wsUrl}（GPT-Live）；未配 Token（o5-adapter.backendToken 或环境变量 O5_BACKEND_TOKEN 其一即可）——GPT-Live 用 Bearer 鉴权，没有 Token 开会话会被 401 拒绝`,
@@ -360,23 +336,12 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
       providerTokenMissing: (wsUrl, dialect, envNames) =>
         `端点 ${wsUrl}（${dialect}）；未配 API Key（o5-adapter.backendToken，或环境变量 O5_BACKEND_TOKEN / ${envNames} 其一即可），开会话会被拒绝`,
       providerOk: (wsUrl, dialect, model) => `端点 ${wsUrl}（${dialect}，模型 ${model}），API Key 已配置`,
-      v4TtsPromptMissing: (wsUrl) =>
-        `端点 ${wsUrl}（semantic-v4）；generate_audio 开启但未配 TTS Prompt 音频（o5-adapter.ttsPromptAudioPath），开会话会直接报错——` +
-        `v4 上传本机 WAV：填本机 WAV 的绝对路径，或填 ${BUILTIN_REF_AUDIO_VALUE}（随包训练参考音频）；不要语音输出可关闭生成音频`,
-      audioUnusable: (wsUrl, dialect, reason) => `端点 ${wsUrl}（方言 ${dialect}）；参考音频用不了，开会话会被拒：${reason}`,
-      v3Builtin: (field, value) =>
-        `semantic-v3 需要部署服务器上的路径：${field} 填的是 ${value}（随包音频只给 semantic-v4 用）——改成模型部署服务器上的绝对路径，或把「后端方言」切到 semantic-v4`,
-      audioSummary: (value, seconds, converted) => `${value}（${seconds.toFixed(1)} 秒${converted ? '，上传前转成 16 kHz 单声道 PCM16' : ''}）`,
-      v4Ok: (wsUrl, audio) => `端点 ${wsUrl}（方言 semantic-v4）${audio !== '' ? `；参考音频 ${audio}` : ''}`,
-      voiceMissing: (wsUrl) =>
-        `端点 ${wsUrl}（semantic-v4）；选用的音色已经不在音色库里了（可能被删了），开会话会被拒——去「设置 › 音色」重新选一个，或选「跟随模型设置」`,
-      voiceSummary: (name, seconds) => `音色「${name}」（${seconds.toFixed(1)} 秒）`,
       standaloneUnsupported: (dialect) =>
         `o5-adapter.standaloneEnabled 已打开，但当前方言 ${dialect} 不支持 input.standalone（发了会被掐会话），不会发送：键入文字框不可用、` +
-        '后台提问只弹卡或借管道回填、主动进度与后台无管道通知一律不发。只有 semantic-v4（工具调用开着）与 gpt-live 支持；要么切方言，要么关掉开关免得误判',
+        '后台提问只弹卡或借管道回填、主动进度与后台无管道通知一律不发。只有 semantic-v5（工具调用开着）与 gpt-live / gemini-live / qwen-omni-realtime 支持；要么切方言，要么关掉开关免得误判',
       standaloneAvailable: (dialect) =>
         `当前方言 ${dialect} 支持 input.standalone，但总开关 o5-adapter.standaloneEnabled 关着：键入文字、后台提问口播、主动进度、后台无管道通知都不会发。确认部署支持后可打开`,
-      standaloneOk: (dialect) => `o5-adapter.standaloneEnabled 已打开，方言 ${dialect} 支持${dialect === 'semantic-v4' ? '（只在工具调用开着的会话发）' : ''}`,
+      standaloneOk: (dialect) => `o5-adapter.standaloneEnabled 已打开，方言 ${dialect} 支持${dialect === 'semantic-v5' ? '（只在工具调用开着的会话发）' : ''}`,
     },
     brain: {
       noEndpoint: '未配置模型端点（brain.endpoint）',
@@ -516,8 +481,6 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
       goEnable: 'Turn on',
       viewConfig: 'View settings',
       fillApiKey: 'Add API key',
-      fillTtsPrompt: 'Add TTS prompt audio',
-      fixAudio: 'Fix reference audio',
       fillToken: 'Add token',
       viewDataLocation: 'Show data location',
       viewTopology: 'Open topology',
@@ -541,8 +504,6 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
     },
     o5: {
       unconfigured: 'Voice model not configured: enter the model endpoint under Settings › Models & endpoints › Voice models (o5-adapter.backendWsUrl)',
-      ttsPromptMissing: (wsUrl) =>
-        `Endpoint ${wsUrl}; generate_audio is on but no TTS prompt audio is set (o5-adapter.ttsPromptAudioPath, required by v3, init will be rejected). Enter the absolute path on the model server, or turn audio generation off`,
       ok: (wsUrl, dialect) => `Endpoint ${wsUrl} (dialect ${dialect})`,
       liveTokenMissing: (wsUrl) =>
         `Endpoint ${wsUrl} (GPT-Live); no token (set o5-adapter.backendToken or the O5_BACKEND_TOKEN environment variable). GPT-Live uses Bearer auth, so sessions will be rejected with 401 without a token`,
@@ -550,25 +511,13 @@ const TEXT: Record<PrecheckLang, PrecheckText> = {
       providerTokenMissing: (wsUrl, dialect, envNames) =>
         `Endpoint ${wsUrl} (${dialect}); no API key (set o5-adapter.backendToken, or one of the environment variables O5_BACKEND_TOKEN / ${envNames}), so sessions will be rejected`,
       providerOk: (wsUrl, dialect, model) => `Endpoint ${wsUrl} (${dialect}, model ${model}), API key configured`,
-      v4TtsPromptMissing: (wsUrl) =>
-        `Endpoint ${wsUrl} (semantic-v4); generate_audio is on but no TTS prompt audio is set (o5-adapter.ttsPromptAudioPath), so sessions will fail to start. ` +
-        `v4 uploads a local WAV: enter the absolute path of a WAV on this computer, or ${BUILTIN_REF_AUDIO_VALUE} (bundled training reference audio); or turn audio generation off`,
-      audioUnusable: (wsUrl, dialect, reason) => `Endpoint ${wsUrl} (dialect ${dialect}); the reference audio can't be used, so sessions will be rejected: ${reason}`,
-      v3Builtin: (field, value) =>
-        `semantic-v3 needs a path on the model server: ${field} is ${value} (bundled audio only works with semantic-v4). Enter the absolute path on the model server, or switch the backend dialect to semantic-v4`,
-      audioSummary: (value, seconds, converted) => `${value} (${seconds.toFixed(1)} s${converted ? ', converted to 16 kHz mono PCM16 before upload' : ''})`,
-      v4Ok: (wsUrl, audio) => `Endpoint ${wsUrl} (dialect semantic-v4)${audio !== '' ? `; reference audio ${audio}` : ''}`,
-      voiceMissing: (wsUrl) =>
-        `Endpoint ${wsUrl} (semantic-v4); the selected voice is no longer in the voice library (it may have been deleted), so sessions will be rejected. ` +
-        'Choose another voice in Settings › Voice, or choose "Follow model settings"',
-      voiceSummary: (name, seconds) => `voice "${name}" (${seconds.toFixed(1)} s)`,
       standaloneUnsupported: (dialect) =>
         `o5-adapter.standaloneEnabled is on, but the current dialect ${dialect} does not support input.standalone (sending would get the session closed), so nothing is sent: ` +
         'the typed-text box is unavailable, background questions only show a card or borrow a pipe, and proactive progress / orphan notices are never sent. ' +
-        'Only semantic-v4 (with tool calls on) and gpt-live support it; switch the dialect or turn the switch off to avoid confusion',
+        'Only semantic-v5 (with tool calls on) and gpt-live / gemini-live / qwen-omni-realtime support it; switch the dialect or turn the switch off to avoid confusion',
       standaloneAvailable: (dialect) =>
         `The current dialect ${dialect} supports input.standalone, but the master switch o5-adapter.standaloneEnabled is off: typed text, spoken background questions, proactive progress and orphan notices are not sent. Turn it on once the deployment is confirmed to support it`,
-      standaloneOk: (dialect) => `o5-adapter.standaloneEnabled is on and dialect ${dialect} supports it${dialect === 'semantic-v4' ? ' (sent only in sessions with tool calls on)' : ''}`,
+      standaloneOk: (dialect) => `o5-adapter.standaloneEnabled is on and dialect ${dialect} supports it${dialect === 'semantic-v5' ? ' (sent only in sessions with tool calls on)' : ''}`,
     },
     brain: {
       noEndpoint: 'Model endpoint not configured (brain.endpoint)',
@@ -701,8 +650,6 @@ export interface HealthRouteOptions {
   searchEmbedding?: SearchEmbeddingGateway;
   /** 声纹锁网关（开着时看模型是否就绪、是否真在生效；缺席 / mode=off 时不出这一项）。 */
   speakerLock?: SpeakerLockGateway;
-  /** 音色库网关（semantic-v4 选了库里的音色时查它还在不在、文件读不读得出来；缺席时只查随包音色）。 */
-  voices?: VoiceLibraryGateway;
   /** 环境变量来源（测试可注入；缺省 process.env）。 */
   env?: NodeJS.ProcessEnv;
   /** 子智能体网关（各 CLI 检测；缺席时 executor 项按配置粗查 PATH）。 */
@@ -833,7 +780,7 @@ const THIRD_PARTY_FRONTEND_PROVIDERS: Readonly<Record<string, { env: readonly st
   'qwen-omni-realtime': { env: ['DASHSCOPE_API_KEY'], defaultModel: 'qwen3.8-omni-flash-realtime' },
 };
 
-function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: PrecheckText, voices?: VoiceLibraryGateway): HealthPrecheckItem {
+function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: PrecheckText): HealthPrecheckItem {
   const base = { key: 'o5-adapter', label: t.labels.o5, action: { label: t.actions.goSettings, href: settingsLink('o5-adapter', 'backendWsUrl') } };
   if (!config) return { ...base, status: 'fail', detail: t.coreNotWired };
   const descriptor = config.describe('o5-adapter');
@@ -873,49 +820,16 @@ function checkO5(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: P
     const model = stringField(descriptor, 'providerModel').trim() || provider.defaultModel;
     return { ...base, status: 'ok', detail: t.o5.providerOk(wsUrl, dialect, model), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
   }
-  // 与 core 的 resolveAudioPlan 一致：v5 通过 ref_audio_lang 选用模型音色，不读取本机音色或参考音频。
-  if (dialect === 'semantic-v5') {
-    return { ...base, status: 'ok', detail: t.o5.ok(wsUrl, dialect), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
-  }
-  const generateAudio = fieldValue(descriptor, 'generateAudio') === true;
-  const ttsPromptAudioPath = stringField(descriptor, 'ttsPromptAudioPath');
-  // 参考音频两个键（生成音频关着时 TTS Prompt 不发、不查）
-  const audioFields: Array<[string, string]> = [
-    ['systemRefAudioPath', stringField(descriptor, 'systemRefAudioPath')],
-    ['ttsPromptAudioPath', generateAudio ? ttsPromptAudioPath : ''],
-  ];
-  const fixAudio = (key: string) => ({ label: t.actions.fixAudio, href: settingsLink('o5-adapter', key) });
-  if (dialect === 'semantic-v4') return checkO5V4Audio(base, wsUrl, generateAudio, audioFields, t, stringField(descriptor, 'voice').trim(), voices);
-  // semantic-v3：两个键是部署服务器路径；填了 builtin:（随包音频只给 v4 用）开会话即被拒
-  if (dialect === '' || dialect === 'semantic-v3') {
-    const builtin = audioFields.find(([, value]) => value.trim().startsWith(BUILTIN_AUDIO_PREFIX));
-    if (builtin !== undefined) {
-      return {
-        ...base,
-        status: 'fail',
-        detail: t.o5.audioUnusable(wsUrl, 'semantic-v3', t.o5.v3Builtin(`o5-adapter.${builtin[0]}`, builtin[1].trim())),
-        action: fixAudio(builtin[0]),
-      };
-    }
-  }
-  // v3 硬性约束：generate_audio=true 必须带 tts_prompt_audio，否则 init 会被后端拒绝
-  if (generateAudio && ttsPromptAudioPath === '') {
-    return {
-      ...base,
-      status: 'warn',
-      detail: t.o5.ttsPromptMissing(wsUrl),
-      action: { label: t.actions.fillTtsPrompt, href: settingsLink('o5-adapter', 'ttsPromptAudioPath') },
-    };
-  }
-  return { ...base, status: 'ok', detail: t.o5.ok(wsUrl, dialect === '' ? 'semantic-v3' : dialect), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
+  // semantic-v5 通过 ref_audio_lang 选用模型音色，不上传本机参考音频。
+  return { ...base, status: 'ok', detail: t.o5.ok(wsUrl, dialect === '' ? 'semantic-v5' : dialect), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
 }
 
 type WireDialectModule = typeof import('@cpmo/core/dist/plugins/o5-adapter/wire-dialect');
 
 /**
  * 支持 input.standalone 的方言：直接从 core 的 DIALECTS_WITH_STANDALONE 取，不在体检里维护硬编码副本
- * （semantic-v4 另要求会话工具调用开着）。懒加载同 initAudioModule：本文件在 desktop.ts chdir 之前就随
- * index.ts 载入，顶层不能 import @cpmo/core；取不到（core 未构建 / 旧构建）时返回空表。
+ * （semantic-v5 另要求会话工具调用开着）。懒加载：本文件在 desktop.ts chdir 之前就随
+ * index.ts 载入，顶层不能 import @cpmo/core；取不到（core 未构建）时返回空表。
  */
 let standaloneDialectsCache: readonly string[] | undefined;
 function standaloneDialects(): readonly string[] {
@@ -932,14 +846,14 @@ function standaloneDialects(): readonly string[] {
 
 /**
  * standalone 总开关 × 方言能力对账：开着但方言不支持 → warn（开关形同虚设，别误以为后台能插话）；
- * 关着但方言支持 → ok + off（提示可开）；开着且支持 → ok；关着且不支持（v3 用户的常态）→ 不出现这一项。
+ * 关着但方言支持 → ok + off（提示可开）；开着且支持 → ok；关着且不支持 → 不出现这一项。
  */
 function checkO5Standalone(config: ConfigGateway | undefined, t: PrecheckText): HealthPrecheckItem | undefined {
   if (!config) return undefined;
   const descriptor = config.describe('o5-adapter');
   if (stringField(descriptor, 'backendWsUrl').trim() === '') return undefined;
   const enabled = fieldValue(descriptor, 'standaloneEnabled') === true;
-  const dialect = stringField(descriptor, 'dialect') || 'semantic-v3';
+  const dialect = stringField(descriptor, 'dialect') || 'semantic-v5';
   const supported = standaloneDialects().includes(dialect);
   const base = { key: 'o5-standalone', label: t.labels.o5Standalone };
   const field = { label: t.actions.goSettings, href: settingsLink('o5-adapter', 'standaloneEnabled') };
@@ -947,88 +861,6 @@ function checkO5Standalone(config: ConfigGateway | undefined, t: PrecheckText): 
   if (!enabled && supported) return { ...base, status: 'ok', off: true, detail: t.o5.standaloneAvailable(dialect), action: { label: t.actions.goEnable, href: field.href } };
   if (enabled && supported) return { ...base, status: 'ok', detail: t.o5.standaloneOk(dialect), action: { label: t.actions.viewConfig, href: field.href } };
   return undefined;
-}
-
-/** 随包音频前缀与首个随包文件（与 core o5-adapter/init-audio 的 BUILTIN_AUDIO_PREFIX / BUILTIN_REF_AUDIO 同值）。 */
-const BUILTIN_AUDIO_PREFIX = 'builtin:';
-const BUILTIN_REF_AUDIO_VALUE = `${BUILTIN_AUDIO_PREFIX}ref_minicpm_signature_fix.wav`;
-/** 体检里拼进原因的配置键人话名（与 core o5-adapter 开会话报错同口径）。 */
-const AUDIO_FIELD_LABELS: Record<string, string> = {
-  systemRefAudioPath: 'System 参考音频（o5-adapter.systemRefAudioPath）',
-  ttsPromptAudioPath: 'TTS Prompt 音频（o5-adapter.ttsPromptAudioPath）',
-};
-
-type InitAudioModule = typeof import('@cpmo/core/dist/plugins/o5-adapter/init-audio');
-
-/**
- * core 的 init 音频加载器（与开会话同一份：builtin 解析 / WAV 校验 / 缓存）。懒加载且只取这一个小模块：本文件在
- * desktop.ts chdir 之前就随 index.ts 载入，模块顶层不能 import @cpmo/core（core 常量按 cwd 求值）；体检运行时 core 早已载入。
- * 取不到（运行中的 core 是加 v4 之前的旧构建）返回 undefined：不校验文件，只查必填。
- */
-function initAudioModule(): InitAudioModule | undefined {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require('@cpmo/core/dist/plugins/o5-adapter/init-audio') as InitAudioModule;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * semantic-v4 体检：两个音频键 = 本机文件（builtin: / 绝对路径 / ~/），开会话时读出以 base64 WAV 上传——读不出来会话开不起来，fail。
- * 选了音色（o5-adapter.voice 非空，与 core o5-adapter 同口径）：生成音频时 TTS Prompt 换成它（不再要求 ttsPromptAudioPath），
- * System 参考音频本来填了的也换成它；库里的音色经音色库网关取文件（不在了 = fail，指到音色区块）。
- */
-function checkO5V4Audio(
-  base: Pick<HealthPrecheckItem, 'key' | 'label' | 'action'>,
-  wsUrl: string,
-  generateAudio: boolean,
-  audioFields: Array<[string, string]>,
-  t: PrecheckText,
-  voiceId = '',
-  voices?: VoiceLibraryGateway,
-): HealthPrecheckItem {
-  const voiceAction = { label: t.actions.fixAudio, href: settingsLink('o5-adapter', 'voice') };
-  let voice: { value: string; name: string } | undefined;
-  if (voiceId !== '') {
-    const info = voices?.list().find((item) => item.id === voiceId);
-    if (voiceId.startsWith(BUILTIN_AUDIO_PREFIX)) {
-      voice = { value: voiceId, name: info?.name ?? voiceId };
-    } else if (voices !== undefined) {
-      const file = voices.audioFile(voiceId);
-      if (info === undefined || file === undefined) return { ...base, status: 'fail', detail: t.o5.voiceMissing(wsUrl), action: voiceAction };
-      voice = { value: file, name: info.name };
-    }
-  }
-  if (voice === undefined && voiceId === '' && generateAudio && audioFields[1]![1].trim() === '') {
-    return { ...base, status: 'fail', detail: t.o5.v4TtsPromptMissing(wsUrl), action: { label: t.actions.fillTtsPrompt, href: settingsLink('o5-adapter', 'ttsPromptAudioPath') } };
-  }
-  const loader = initAudioModule();
-  const summaries: string[] = [];
-  const seen = new Set<string>();
-  // 选了音色：两处里本来有值的（TTS Prompt 只在生成音频时）都换成音色那份；音色网关缺席（库里的音色取不到文件）时不校验文件
-  const fields: Array<[string, string, string | undefined]> = audioFields.map(([key, value]) => {
-    const used = key === 'ttsPromptAudioPath' ? generateAudio : value.trim() !== '';
-    if (voiceId === '' || !used) return [key, value, undefined];
-    return [key, voice?.value ?? '', voice?.name];
-  });
-  for (const [key, value, voiceName] of fields) {
-    const trimmed = value.trim();
-    if (trimmed === '' || loader === undefined) continue;
-    try {
-      const audio = loader.loadInitAudio(trimmed, { label: AUDIO_FIELD_LABELS[key] ?? key });
-      if (!seen.has(trimmed)) summaries.push(voiceName !== undefined ? t.o5.voiceSummary(voiceName, audio.durationSec) : t.o5.audioSummary(trimmed, audio.durationSec, audio.converted));
-      seen.add(trimmed);
-    } catch (error) {
-      return {
-        ...base,
-        status: 'fail',
-        detail: t.o5.audioUnusable(wsUrl, 'semantic-v4', error instanceof Error ? error.message : String(error)),
-        action: voiceName !== undefined ? voiceAction : { label: t.actions.fixAudio, href: settingsLink('o5-adapter', key) },
-      };
-    }
-  }
-  return { ...base, status: 'ok', detail: t.o5.v4Ok(wsUrl, summaries.join(t.prompts.itemSep)), action: { label: t.actions.viewConfig, href: settingsLink('o5-adapter') } };
 }
 
 function checkBrain(config: ConfigGateway | undefined, env: NodeJS.ProcessEnv, t: PrecheckText): HealthPrecheckItem {
@@ -1470,7 +1302,7 @@ export function runPrecheck(options: HealthRouteOptions = {}, lang: PrecheckLang
   const probes: Array<() => HealthPrecheckItem | undefined> = [
     () => checkSqlite(dbFile, t),
     () => checkConfigSeed(options.config, t),
-    () => checkO5(options.config, env, t, options.voices),
+    () => checkO5(options.config, env, t),
     () => checkO5Standalone(options.config, t),
     () => checkBrain(options.config, env, t),
     () => checkExecutor(options.config, env, t, options.agents),

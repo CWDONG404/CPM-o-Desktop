@@ -32,7 +32,7 @@ import { setTimeout as retryDelay } from 'node:timers/promises';
 import { buildSessionMemory, contextTokens } from './session-memory';
 import { RETRIEVE_MEMORY_TOOL_DEFINITION, retrieveMemoryArgsSchema } from './retrieve-memory-tool';
 import { UserSpeechGate } from './user-speech';
-import { isBase64SemanticDialect } from '../o5-adapter/wire-dialect';
+import { isSemanticDialect } from '../o5-adapter/wire-dialect';
 import { Context } from 'cordis';
 import { z } from 'zod';
 import {
@@ -111,8 +111,6 @@ import {
 import type { Database } from 'better-sqlite3';
 import { ConfigurablePlugin, assertNotFileProvided, defineConfigSpec } from '../../services/configurable';
 import {
-  BUILTIN_REF_AUDIO,
-  InitAudioError,
   certificateHint,
   describeFetchError,
   float32Base64RmsDb,
@@ -337,8 +335,8 @@ const CUA_VIDEO_FRAME_INTERVAL_MS = 1_000;
 
 /**
  * 冷启动追帧（2026-10-15 查用户本机台账定的数）：session.created 到达时 ACK 冷启动缓冲里压着的上行 unit 数达到这个值，
- * 才先不对前端宣布就绪。台账 49 场 semantic-v3 会话 created 时积压都是 2–3 拍（~1–2 秒追平），低于门槛、行为不变；
- * 6 场 semantic-v4 都是 23–24 拍（created 要 24–26 秒），追平要 12–16 秒——这期间界面早已显示就绪，用户开口要晚
+ * 才先不对前端宣布就绪。台账 49 场 旧方言 会话 created 时积压都是 2–3 拍（~1–2 秒追平），低于门槛、行为不变；
+ * 6 场 semantic-v5 都是 23–24 拍（created 要 24–26 秒），追平要 12–16 秒——这期间界面早已显示就绪，用户开口要晚
  * 6–24 秒才被听到、常常回两遍。
  */
 export const CATCH_UP_GATE_MIN_UNITS = 5;
@@ -405,16 +403,13 @@ function profileConflictHint(message: string): string | undefined {
 
 /**
  * 协议与部署的协议版本不匹配（init 的 protocol_version 部署不认）：服务端原文 `requires protocol_version='<版本>'`——
- * v4 部署收到 v3 init：「FC Semantic Realtime API requires protocol_version='4' (audio as base64 WAV; …); received '3'」（10-13 实测 A）；
- * v3 部署收到 v4 init：「FC Semantic Realtime API requires protocol_version='3'; received '4'」（MiniCPM-o-Demo
- * py_backend/fc_duplex_runtime.py 源码同文）。按部署要的版本给出该切到哪个协议、参考音频怎么填。
+ * 按部署要的版本给出该切到哪个协议；旧版本部署明确提示已不再支持。
  */
-const PROTOCOL_VERSION_REQUIRED_PATTERN = /requires protocol_version='([345])'/;
+const PROTOCOL_VERSION_REQUIRED_PATTERN = /requires protocol_version='([^']+)'/;
 function protocolVersionHint(message: string): string | undefined {
   const required = PROTOCOL_VERSION_REQUIRED_PATTERN.exec(message)?.[1];
-  if (required === '4') return `这是 v4 部署：把后端协议切到 semantic-v4，参考音频填本机 WAV 或 ${BUILTIN_REF_AUDIO}`;
-  if (required === '5') return `这是 v5 部署：把后端协议切到 semantic-v5，参考音频填本机 WAV 或 ${BUILTIN_REF_AUDIO}`;
-  if (required === '3') return '这是 v3 部署：把后端协议切回 semantic-v3，参考音频填模型部署服务器上的路径（v3 不收本机文件 / 随包音频）';
+  if (required === '5') return '这是 v5 部署：后端协议设为 semantic-v5 即可';
+  if (required !== undefined) return `该部署要求旧协议（protocol_version='${required}'）：本版本只支持 semantic-v5，请升级部署`;
   return undefined;
 }
 
@@ -422,7 +417,7 @@ function protocolVersionHint(message: string): string | undefined {
  * 语音模型关闭会话的说明：原因原文（reason + message）照旧透出，按网关 error.code 补一句怎么办——
  * worker_busy / queue_full = 部署忙；session_failed 且原文带 403 = 上一个会话还没释放（10-02 一次真实部署实测）；
  * 原文是 Checkpoint Profile 冲突 = 本地 profile 与部署注册的不一致（10-10 一次真实部署 实测），提示改成跟随部署；
- * 原文是 requires protocol_version='4' / '3' = 协议与部署不匹配（见 protocolVersionHint）。
+ * 原文是 requires protocol_version=… = 协议与部署不匹配（见 protocolVersionHint）。
  */
 export function describeBackendClosed(reason: string, message?: string): string {
   const base = `语音模型关闭了会话：${reason}${message !== undefined ? `（${message}）` : ''}`;
@@ -431,11 +426,6 @@ export function describeBackendClosed(reason: string, message?: string): string 
   else if (reason === 'session_failed' && /\b403\b/.test(message ?? '')) hint = BACKEND_PREVIOUS_SESSION_HINT;
   else if (message !== undefined) hint = profileConflictHint(message) ?? protocolVersionHint(message) ?? '';
   return hint !== '' ? `${base}。提示：${hint}` : base;
-}
-
-/** 会话切换时新一代 init 组装不出来（参考音频读不出来等配置问题）的说明：重试也一样，改好配置后重开会话。 */
-function initAudioSwitchFailure(error: InitAudioError): string {
-  return `会话切换失败：语音模型配置有误：${error.message}。改好后重新开始会话。`;
 }
 
 /** 非负整数（排队位置 / 队列长度的协议口径；别的形状当没给）。 */
@@ -1026,12 +1016,12 @@ export const interactionConfigSpec = defineConfigSpec({
     sessionOpenerPrompt: z.string().max(2000),
     /** 前台模型放弃了某任务的全部委派调用时，是否同时停止该后台任务（默认否：取消必须来自明确意图）。 */
     cancelOnAbort: z.boolean(),
-    /** 后台提问要不要念给用户（按协议能力分档；没有 standalone 的协议（semantic-v3 等）默认只在有多条开放管道时借较早一条回填）。 */
+    /** 后台提问要不要念给用户（按协议能力分档；没有 standalone 的协议（旧方言 等）默认只在有多条开放管道时借较早一条回填）。 */
     voicePromptMode: z.enum(['auto', 'backfill', 'off']),
     backendInjectionTiming: z.enum(['immediate', 'after_spoken']),
     /**
-     * 主动进度口播（默认 standalone）：只在协议支持 standalone 时真正发（semantic-v3 / realtime-plain 永远不走，红线 §14.8，只留痕；
-     * semantic-v4 只在工具调用开着的会话）。节奏见 proactive-progress.ts。
+     * 主动进度口播（默认 standalone）：只在协议支持 standalone 时真正发（旧方言 永远不走，红线 §14.8，只留痕；
+     * semantic-v5 只在工具调用开着的会话）。节奏见 proactive-progress.ts。
      */
     proactiveProgress: z.enum(['off', 'standalone']),
     /** 主动进度首报：任务开跑多久还没收尾就报第一句（ms；0 = 第一步就报）。 */
@@ -1156,13 +1146,13 @@ export const interactionConfigSpec = defineConfigSpec({
     profiles: [],
   },
   uiHints: {
-    sessionPrefillEnabled: { label: '两阶段会话预热', help: 'semantic-v4 FC 音频会话达到切换阈值后后台预热；用户静音且前台不说话时注入增量交接。后台任务继续运行。不受 o5-adapter.standaloneEnabled 总开关影响。其他情况沿用单轮切换。', tier: 'advanced' },
+    sessionPrefillEnabled: { label: '两阶段会话预热', help: 'semantic-v5 FC 音频会话达到切换阈值后后台预热；用户静音且前台不说话时注入增量交接。后台任务继续运行。不受 o5-adapter.standaloneEnabled 总开关影响。其他情况沿用单轮切换。', tier: 'advanced' },
     sessionPrefillDeltaMaxChars: { label: '预热增量字符上限', help: '近期原文、任务状态和待交接结果的总字符上限，超限废弃预热并重建快照，不截断对话。', tier: 'advanced' },
     sessionOpenerEnabled: {
       label: '会话开场预热（模型主动开口）',
       help:
         'MiniCPM-o 5.5 会话建立后自动注入一条引子，让语音模型主动说一句简短开场白，缓解会话开始后模型「停在 listen 不回复」。' +
-        '仅对 MiniCPM-o 5.5 语音模型（semantic-v4）生效，且需 o5-adapter.standaloneEnabled 打开；gpt-live / semantic-v3 / realtime-plain 不注入，只记日志；' +
+        '仅对 MiniCPM-o 5.5 语音模型（semantic-v5）生效，且需 o5-adapter.standaloneEnabled 打开；gpt-live / 旧方言 不注入，只记日志；' +
         '每会话只注入一次，不在 64k 轮换的新连接上重复。默认开。变更下次会话生效。',
       tier: 'common',
     },
@@ -1170,7 +1160,7 @@ export const interactionConfigSpec = defineConfigSpec({
       label: '开场白引子文案',
       help:
         '注入给模型的引子内容，决定模型开场说什么——作为「当作用户在跟你说话」的正文交给文本通道（不要自带包装标记）。' +
-        '留空则用内置默认引子。仅在「会话开场预热」打开、且为 MiniCPM-o 5.5 语音模型（semantic-v4）并打开 o5-adapter.standaloneEnabled 时生效。变更下次会话生效。',
+        '留空则用内置默认引子。仅在「会话开场预热」打开、且为 MiniCPM-o 5.5 语音模型（semantic-v5）并打开 o5-adapter.standaloneEnabled 时生效。变更下次会话生效。',
       tier: 'common',
     },
     enabled: {
@@ -1386,7 +1376,7 @@ export const interactionConfigSpec = defineConfigSpec({
       label: '后台提问口播',
       help:
         '后台用 ask_user 提问时要不要念给用户。auto（默认）：语音模型支持文本通道（standalone）时直接念；' +
-        '不支持（semantic-v3 现网部署；semantic-v4 关了工具调用的会话）时，该任务有 2 条以上未闭合的前台调用才借较早的一条回填一句澄清话' +
+        '不支持（旧方言部署；semantic-v5 关了工具调用的会话）时，该任务有 2 条以上未闭合的前台调用才借较早的一条回填一句澄清话' +
         '（最新一条留给最终结论），否则只弹卡——用户在卡片上选或直接说出答案都行，追问进度时也会听到问题。' +
         'backfill（实验档，真机 A/B 用）：只有 1 条调用也用它回填澄清句，最终结论改由用户回答那次调用承接' +
         '（用户只在卡片上答时结论不再口播）。off：只弹卡。授权卡一律只弹卡（授权只认点选）。' +
@@ -1408,8 +1398,8 @@ export const interactionConfigSpec = defineConfigSpec({
         '任务开跑「主动进度首报时间」（默认 20 秒）后还没收尾才报第一句；之后距前台上次听到它的进度（上一句主动进度 / 查进度回答 / 补报）' +
         '满「主动进度间隔」（默认 40 秒，每报一次 ×1.5，最长 3 倍）且内容有变化才再报，内容一直没变但沉默满两个间隔会照报一句带用时的。' +
         '用户正在说话或刚说完、模型正在说、前台刚收到结论或通知、任务在收尾或在等你回答 / 授权时都不报，会话内两句至少隔 15 秒；任务完成 / 取消即停，用户打断顺延一个间隔。' +
-        '只有语音模型支持文本通道时才真正发：需 o5-adapter.standaloneEnabled 打开；semantic-v4（工具调用开着的会话）经 input.standalone_event 发，' +
-        '实测模型会把进度念出来；GPT-Live 只进上下文、不念。semantic-v3 现网部署不支持（发了会被掐会话），不会发，只在任务过程里记一行' +
+        '只有语音模型支持文本通道时才真正发：需 o5-adapter.standaloneEnabled 打开；semantic-v5（工具调用开着的会话）经 input.standalone_event 发，' +
+        '实测模型会把进度念出来；GPT-Live 只进上下文、不念。旧方言部署不支持（发了会被掐会话），不会发，只在任务过程里记一行' +
         '「当前语音通道不支持主动播报」。off：关闭。变更下次会话生效。',
       tier: 'advanced',
     },
@@ -1440,7 +1430,7 @@ export const interactionConfigSpec = defineConfigSpec({
       label: '规则闸 speak 通知',
       help:
         '规则闸命中 speak 动作（唤醒词 / 人脸 / 定时 / 事件规则的「说一句」）时，把规则文本经文本通道通知语音模型念出；同一规则 60 秒内只发一次。' +
-        '需 o5-adapter.standaloneEnabled 打开且协议支持（semantic-v3 / realtime-plain 部署下 speak 规则只记日志）。默认开。变更立即生效。',
+        '需 o5-adapter.standaloneEnabled 打开且协议支持（旧方言 部署下 speak 规则只记日志）。默认开。变更立即生效。',
       tier: 'advanced',
     },
     noticeOnSessionStartRecap: {
@@ -1455,7 +1445,7 @@ export const interactionConfigSpec = defineConfigSpec({
       help:
         '用户语音问进度（「进度怎么样了」「好了没」）且本会话有在办的后台任务、或最近一个任务两分钟内刚结束时，若前台模型 4 秒内没去查' +
         '（没调 delegate_task），系统把后台的真实进度经文本通道递给语音模型一句（≤60 字）让它念出来，免得它说「还在处理中，具体进度看不到」' +
-        '或对已办完的事说「还在处理」。只在语音通道支持独立通知时生效（需 o5-adapter.standaloneEnabled 打开且协议支持；semantic-v3 不支持）；' +
+        '或对已办完的事说「还在处理」。只在语音通道支持独立通知时生效（需 o5-adapter.standaloneEnabled 打开且协议支持；旧方言 不支持）；' +
         '不论开关与协议，每次都在该任务的过程里留一行记录。键入文字不触发。默认开。变更立即生效。',
       tier: 'advanced',
     },
@@ -1465,7 +1455,7 @@ export const interactionConfigSpec = defineConfigSpec({
         '用户语音问一道算式（整句就是两个数的加减乘除，如「帮我算一下 3125 乘以 2512 是多少」，中文数字也认）而前台模型 4 秒内没调 calculate' +
         '（也没委派；或调了但算的不是这两个数，比如把 2512 听成 512）时，系统用同一个计算器算一遍，等它说完再看：说出口的数里有正确结果就不打扰；说错了或没给结果，就经文本通道递一句' +
         '「【计算结果】3125×2512=7850000」让它更正 / 补上（它说的 / 算的不是转写里那两个数时，说不准是谁听错了，改为请它向用户核对）。只在语音通道支持独立通知时生效（需 o5-adapter.standaloneEnabled 打开且协议支持；' +
-        'semantic-v3 不支持），calculate 不在前台工具面时不触发。不论开关与协议，每次都在 wire 台账留一条记录（bridge.calc_question）；' +
+        '旧方言 不支持），calculate 不在前台工具面时不触发。不论开关与协议，每次都在 wire 台账留一条记录（bridge.calc_question）；' +
         '前台说「算出来了」却没调过工具也会留一条（bridge.calc_claim_unbacked）。键入文字不触发。默认开。变更立即生效。',
       tier: 'advanced',
     },
@@ -1689,7 +1679,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
   private readonly directToolNames = new Set<string>();
   /** 文本通道可用（协议支持 input.standalone）。 */
   private textChannel = false;
-  /** 本场会话的音色（semantic-v4 会话才有；会话开始时定下，核对结果随 session.state.voice 下发）。 */
+  /** 本场会话的音色（semantic-v5 会话才有；会话开始时定下，核对结果随 session.state.voice 下发）。 */
   private voiceState: SessionVoiceState | undefined;
   /** 会话标题（自动起名后随 session.state 下发）。 */
   private title: string | undefined;
@@ -1954,7 +1944,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
         this.rotation.noteUserInput();
         break;
       case 'card.event':
-        // 可交互卡片点选：浏览器 → 本桥 → brain（完全绕过 O5 worker——semantic-v3 真机不支持 input.standalone）。
+        // 可交互卡片点选：浏览器 → 本桥 → brain（完全绕过 O5 worker——旧方言 真机不支持 input.standalone）。
         // 委托 brain 处理事件并产新卡；不回任何直接文案（点选的回应是后来下发的 card.update）。
         this.delegateCardEvent(message);
         break;
@@ -2145,26 +2135,13 @@ class CoreInteractionDuplex implements InteractionDuplex {
       );
       return;
     }
-    // init 参考音频读不出来（semantic-v4 读本机 WAV / builtin:；semantic-v3 填了 builtin:）：开会话前就说清楚，不连接、不占通道；
-    // errorField = 出错的配置键（前端「去设置」深链到该字段）
-    const initAudioIssue = ctx.o5.initAudioIssue?.();
-    if (initAudioIssue !== undefined) {
-      this.emitRejected(muteOnConnect, 'unconfigured', `语音模型配置有误：${initAudioIssue.message}`, initAudioIssue.field);
-      return;
-    }
     if (!this.center.acquire(this)) {
       // 单 O5 通道纪律：同一时刻只有一个会话持有小脑连接
       this.emitRejected(muteOnConnect, 'busy', '语音模型通道被占用：已有进行中的语音会话，请先结束它再开始。');
       return;
     }
-    // 拿到通道后才定下本场会话的参考音频与音色（读进内存；之后每一代连接都用它，中途改设置只影响下一场）——
-    // 通道被占时不能碰：那会覆盖正在进行的那场会话定下的音色。预检之后才变坏的（文件刚被删等）同样如实拒绝
-    const pinIssue = ctx.o5.pinSessionAudio?.();
-    if (pinIssue !== undefined) {
-      this.center.release(this);
-      this.emitRejected(muteOnConnect, 'unconfigured', `语音模型配置有误：${pinIssue.message}`, pinIssue.field);
-      return;
-    }
+    // 拿到通道后定下本场会话的语音参数（之后每一代连接都用它，中途改设置只影响下一场）
+    ctx.o5.pinSessionAudio?.();
     this.muted = muteOnConnect;
     const record = ctx.taskSession.create();
     this.sessionId = record.id;
@@ -2203,7 +2180,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     }
     this.textChannel = adapter.textChannelSupported;
     adapter.setSession(this.sessionId);
-    // 本场会话的音色（只有 semantic-v4）：落 wire note 对账（选了哪个、发出去的参考音频是哪份），核对结果随 session.state.voice 下发
+    // 本场会话的音色：落 wire note 对账，核对结果随 session.state.voice 下发
     const voice = adapter.sessionVoice;
     this.voiceState = voice !== undefined ? { ...voice } : undefined;
     if (voice !== undefined) {
@@ -2269,7 +2246,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
         }, { subscriber: 'interaction-bridge' }),
       );
     }
-    // 主动进度口播与前台通知器（standalone 协议专属：gpt-live / 开着工具调用的 semantic-v4；semantic-v3 永远不走——红线 §14.8）；
+    // 主动进度口播与前台通知器（standalone 协议专属：gpt-live / 开着工具调用的 semantic-v5；旧方言 永远不走——红线 §14.8）；
     // 屏蔽后台的档位（frontend-only / duplex-only）两者都不挂：评测只测前台模型本身，不让后台进度 / 规则闸 / 开场回顾混进来
     if (!this.backendOff) {
       this.attachProactiveProgress();
@@ -2345,12 +2322,10 @@ class CoreInteractionDuplex implements InteractionDuplex {
     try {
       this.attachTransport('');
     } catch (error) {
-      // init 组装失败（预检之后参考音频才变坏等）：不去连接，如实报错（同连接失败的出口：会话留着等用户结束；进程绝不能崩）；
-      // InitAudioError 带出错的配置键 → errorField
+      // init 组装失败：不去连接，如实报错（同连接失败的出口：会话留着等用户结束；进程绝不能崩）
       const reason = error instanceof Error ? error.message : String(error);
       ctx.traceLog?.append('interaction.connect.failed', `组装语音模型 init 失败：${reason.slice(0, 200)}`, { sessionId: this.sessionId });
-      const errorField = error instanceof InitAudioError ? error.field : undefined;
-      this.emitState({ error: `语音模型配置有误：${reason}`, errorKind: 'unconfigured', ...(errorField !== undefined ? { errorField } : {}) });
+      this.emitState({ error: `语音模型配置有误：${reason}`, errorKind: 'unconfigured' });
       return;
     }
     // 屏蔽后台的档位工具面在 init 定死：动态工具的热发布不再注入本会话
@@ -2771,11 +2746,6 @@ class CoreInteractionDuplex implements InteractionDuplex {
     this.backendUp = false;
     this.active = false;
     ctx.turnTrace?.endTurn(this.sessionId, 'rejected');
-    // 新一代 init 组装不出来（参考音频读不出来等）= 配置问题：原因原文 + 出错的配置键，前端据此深链到字段（同自动切换的口径）
-    if (error instanceof InitAudioError) {
-      this.emitState({ error: initAudioSwitchFailure(error), errorKind: 'unconfigured', ...(error.field !== undefined ? { errorField: error.field } : {}) });
-      return;
-    }
     this.emitState({ error: describeCutoverFailure(error), errorKind: 'closed' });
   }
 
@@ -2869,9 +2839,9 @@ class CoreInteractionDuplex implements InteractionDuplex {
     }
   }
 
-  /** 预热交接走 input.standalone_event，只看协议能力（v4 且工具调用开着），不看 standalone 总开关（它只管面向用户的注入）。 */
+  /** 预热交接走 input.standalone_event，只看协议能力（semantic-v5 且工具调用开着），不看 standalone 总开关（它只管面向用户的注入）。 */
   private prefillEnabled(): boolean {
-    return this.center.config.sessionPrefillEnabled && isBase64SemanticDialect(this.center.context.o5.dialect) &&
+    return this.center.config.sessionPrefillEnabled && isSemanticDialect(this.center.context.o5.dialect) &&
       this.center.context.o5.standaloneDialectSupported && this.mediaMode === 'audio' && this.fcEnabled;
   }
 
@@ -3054,7 +3024,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
   }
 
   private flushHandoffResults(): void {
-    if (this.handoff || this.stopping || !this.backendUp || this.backendClosed || !isBase64SemanticDialect(this.center.context.o5.dialect) ||
+    if (this.handoff || this.stopping || !this.backendUp || this.backendClosed || !isSemanticDialect(this.center.context.o5.dialect) ||
         !this.center.context.o5.standaloneDialectSupported || this.delayingBackendInputs) return;
     for (const result of this.handoffResults.pending(this.modelGeneration)) {
       this.center.context.o5.ws.send({ type: 'input.standalone', text: result.text, origin: 'notice', event_id: result.id });
@@ -3194,8 +3164,6 @@ class CoreInteractionDuplex implements InteractionDuplex {
           attempt.abort(error);
           this.transport.detach();
           transport.close();
-          // init 组装失败（参考音频读不出来等）是配置问题，重试也一样：立即终止换代（不退避重试到切换超时、不再加代次号）
-          if (error instanceof InitAudioError) throw error;
           check();
         } finally {
           clearTimeout(attemptTimer);
@@ -3238,14 +3206,9 @@ class CoreInteractionDuplex implements InteractionDuplex {
         this.backendUp = false;
         this.backendClosed = true;
         this.active = false;
-        if (error instanceof InitAudioError) {
-          // 配置问题（新一代 init 组装不出来）：原因原文 + 出错的配置键，前端据此深链到字段
-          this.emitState({ error: initAudioSwitchFailure(error), errorKind: 'unconfigured', ...(error.field !== undefined ? { errorField: error.field } : {}) });
-        } else {
-          const reason = this.handoffFailure ?? (controller.signal.aborted ? controller.signal.reason : error);
-          const lastAttempt = lastInitError ? `；最近初始化错误：${describeFetchError(lastInitError)}` : '';
-          this.emitState({ error: `会话切换失败：${describeFetchError(reason)}${lastAttempt}。请结束后重新开始会话。`, errorKind: 'closed' });
-        }
+        const reason = this.handoffFailure ?? (controller.signal.aborted ? controller.signal.reason : error);
+        const lastAttempt = lastInitError ? `；最近初始化错误：${describeFetchError(lastInitError)}` : '';
+        this.emitState({ error: `会话切换失败：${describeFetchError(reason)}${lastAttempt}。请结束后重新开始会话。`, errorKind: 'closed' });
       }
     } finally {
       clearTimeout(timer);
@@ -5817,7 +5780,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
    * 主动进度挂载（会话开始时按配置决定，下次会话生效）：proactiveProgress=standalone（默认）就挂上节奏器
    * （proactive-progress.ts：首报 / 间隔 / 撞车 / 内容没变不报）。本会话的顶层任务一有中间消息就开始跟踪，
    * 完成 / 失败 / 进入停止即撤。句子 = speakTaskProgress（带主题、≤54 字），与查进度同一套。
-   * 通道不支持（semantic-v3 / realtime-plain / standaloneEnabled 关着）时不发，首报到点时在任务过程里如实记一行（每任务一次）。
+   * 通道不支持（旧方言 / standaloneEnabled 关着）时不发，首报到点时在任务过程里如实记一行（每任务一次）。
    */
   private attachProactiveProgress(): void {
     const ctx = this.center.context;
@@ -5912,7 +5875,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
 
   /**
    * 挂前台通知器与四条通知源（会话开始时按配置决定）。全部受 o5-adapter.standaloneEnabled 总开关 × 协议能力控制
-   * （notifier.enabled = adapter.textChannelSupported）：开关关着或 v3 / realtime-plain 部署下通知器把每条都丢弃、
+   * （notifier.enabled = adapter.textChannelSupported）：开关关着或 旧方言 部署下通知器把每条都丢弃、
    * 一个 wire 帧都不发——与开关出现之前的行为完全一致。各源另有 interaction.noticeOn* 细开关（默认开）。
    * 红线：这些都是 standalone 通知，不是 tool_result——绝不走 backfill、绝不捏造 tool_call_id（§14.8）。
    */
@@ -6091,7 +6054,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
    * 会话开场引子（sessionOpenerEnabled）：首个后端会话建立就绪后注入一次，让语音模型主动说一句开场白。
    * 每会话只处理一次（openerFired），轮换 / 预热交接产生的 session.created 走 handoffReady 分支、根本不进这里；
    * 真发走前台通知器同一条 standalone 发送路径，origin=typed——由协议 codec 包成「当作用户在跟你说话，立刻口头回应」
-   * （v4 实测唯一稳定让模型开口的约定），不自己再包一层。通道不支持（开关关 / v3 / realtime-plain）时只记一行 wire note。
+   * （v4 实测唯一稳定让模型开口的约定），不自己再包一层。通道不支持（开关关 / 旧方言）时只记一行 wire note。
    */
   private maybeSendSessionOpener(): void {
     if (this.openerFired) {
@@ -6127,7 +6090,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
       this.recordWireNote('session_opener_skipped', { reason: 'channel_unsupported' });
       return;
     }
-    if (!isBase64SemanticDialect(ctx.o5.dialect)) {
+    if (!isSemanticDialect(ctx.o5.dialect)) {
       // 开场引子是 O5 语音模型特性（缓解「停在 listen 不回复」）；gpt-live 等非 O5 协议虽支持 standalone 也不注入
       this.recordWireNote('session_opener_skipped', { reason: 'dialect_excluded' });
       return;
@@ -6364,7 +6327,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
 
   /**
    * 交互卡片点选：浏览器 WS `card.event` 上行 → 本桥 → brain。
-   * 完全绕过 O5 worker（semantic-v3 真机不支持 input.standalone，发进会杀会话）。点选的回应是后台处理后
+   * 完全绕过 O5 worker（旧方言 真机不支持 input.standalone，发进会杀会话）。点选的回应是后台处理后
    * 下发的 `card.update`（新卡片）——这里不回填任何 MiniCPM-o 5.5 tool_result，只把事件交给 brain。
    */
   private delegateCardEvent(message: CardEventMessage): void {
@@ -6625,7 +6588,7 @@ class CoreInteractionDuplex implements InteractionDuplex {
     const wrap = (text: string): string => (wraps ? this.wrapSpeakDirective(text) : text);
     // 原子回填（多管道）：包上口播指令后仍 ≤2048B——超出就截断正文并注明省略（适配器不会再拆 delta）
     const wire = wrap(metric.atomic === true ? fitAtomic(result, wrap) : result);
-    const tracked = isBase64SemanticDialect(this.center.context.o5.dialect)
+    const tracked = isSemanticDialect(this.center.context.o5.dialect)
       ? this.handoffResults.add(toolCallId, JSON.stringify({ taskId: metric.refId, callId: toolCallId, tool: metric.name,
         request: metric.refId ? this.center.context.brain.observe(metric.refId)?.request : undefined,
         status, result: wire })) : undefined;
@@ -7319,8 +7282,8 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
       : []
     ).filter((segment) => segment !== '');
     // 双工协议：O5 有工具面的协议、日常档位、且不是评测桥带来的整段任务提示词（那是评测平台的原文，不往前加东西）。
-    // 「unit / slot」口径是 O5 训练协议：第三方前台模型（gemini-live / qwen-omni-realtime，o5Recipe=false）不拼
-    const duplexProtocol = foregroundTools && adapter.configuredCapabilities.o5Recipe && !backendOff && extras.taskPrompt === undefined
+    // 「unit / slot」口径是 O5 训练协议：第三方前台模型（gemini-live / qwen-omni-realtime，o5Native=false）不拼
+    const duplexProtocol = foregroundTools && adapter.configuredCapabilities.o5Native && !backendOff && extras.taskPrompt === undefined
       ? segments.duplexProtocol.trim()
       : '';
     // 委派协议之后的大块（训练侧 2026-10-16 版式）：语气风格（日常档位）/ 结构化卡片（启用 show_card）/ 进度纪律、多任务委派纪律（委派时）

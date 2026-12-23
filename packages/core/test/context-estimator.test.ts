@@ -185,7 +185,7 @@ describe('local context estimate', () => {
     expect(count).toHaveBeenCalledTimes(2);
   });
 
-  it('counts the semantic-v4 wire shapes: audio_base64 / standalone_event.content / string tool_result.content', async () => {
+  it('counts the semantic-v5 wire shapes: audio_base64 / standalone_event.content / string tool_result.content', async () => {
     const e = new LocalContextEstimator(counter, () => {});
     const wav = { kind: 'audio', audio: { source: 'base64', format: 'wav', data: Buffer.alloc(1000).toString('base64') } };
     e.input({ type: 'session.init', payload: { protocol_version: '4', fc_duplex: true, system: { segments: [{ kind: 'text', text: 'hello' }, wav], tools: [] } } });

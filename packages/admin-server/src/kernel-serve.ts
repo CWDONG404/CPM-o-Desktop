@@ -13,7 +13,7 @@
  *   双工回路换成 kernel duplex 工厂（session-bridge 的 pickDuplex：注入工厂 > core 交互桥网关）。
  *   core 的 fork→o5-adapter 回路因此不再被 /ws/interaction 创建——同一会话不会出现两个后端；
  *   裁剪是结构性的（连接本就惰性：core 回路不实例化就不会连 O5），不需要配置层禁用 o5-adapter
- *   （它还在被管理面读：原生配方网关 / 体检 / 设置页配置面）。
+ *   （它还在被管理面读：体检 / 设置页配置面）。
  *   起法：`CPMO_MODE=hybrid CPM_KERNEL_SERVE_WS=ws://127.0.0.1:8090 … node dist/index.js`。
  */
 import { createAdminServer, startServer, type AdminServer, type StartedServer, installShutdownSignals } from './index';

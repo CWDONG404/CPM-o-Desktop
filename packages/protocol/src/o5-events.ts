@@ -1,9 +1,8 @@
 /**
- * O5 Semantic Realtime API v3 事件（zod schema + TS 类型；v4 复用同一事件模型，差异只在 init 的音频引用与 wire 编码）。
+ * O5 Semantic 事件模型（zod schema + TS 类型；semantic-v5 使用本事件模型）。
  *
- * 参考：Go 版 internal/o5runtime/adapter.go（v3 prepare shape）
- *      docs/cpm模型定义文档（duplex tool-calling / special token 结构）
- *      MiniCPM-o 5.5 v4 规格（v4：protocol_version '4' + base64 WAV 音频，wire 差异见 core SemanticV4Codec）。
+ * 参考：Go 版 internal/o5runtime/adapter.go（prepare shape）
+ *      docs/cpm模型定义文档（duplex tool-calling / special token 结构）。
  */
 import { z } from 'zod';
 import { SP_TOKEN_VALUES } from './sp-tokens';
@@ -19,10 +18,7 @@ export const audioPathRefSchema = z.object({
 });
 export type AudioPathRef = z.infer<typeof audioPathRefSchema>;
 
-/**
- * v4 音频引用：WAV 文件整体（含 RIFF 头）base64。v4 不再接受服务器路径（protocol_version '3' / path 引用
- * 0.1s 即 session.closed「audio as base64 WAV; server paths are not accepted」）。
- */
+/** 音频引用（历史兼容类型）：WAV 文件整体（含 RIFF 头）base64。 */
 export const audioBase64WavRefSchema = z.object({
   source: z.literal('base64'),
   format: z.literal('wav'),
@@ -32,7 +28,7 @@ export type AudioBase64WavRef = z.infer<typeof audioBase64WavRefSchema>;
 /** Compatibility name used by the initial memory prewarming implementation. */
 export const audioBase64RefSchema = audioBase64WavRefSchema;
 
-/** init 里的音频引用：semantic-v3 = 部署服务器路径（path）；semantic-v4 = 本机读出的 base64 WAV。 */
+/** init 里的音频引用（历史兼容类型）。 */
 export const audioRefSchema = z.discriminatedUnion('source', [audioPathRefSchema, audioBase64WavRefSchema]);
 export type AudioRef = z.infer<typeof audioRefSchema>;
 
@@ -71,12 +67,11 @@ export type ToolDefinition = z.infer<typeof toolDefinitionSchema>;
 // ─────────────────────────────────────────────────────────────
 
 /**
- * v3 / v4 init：prompt/tools 进 system 容器；generate_audio=true 时 tts_prompt_audio 必填。
- * protocol_version：semantic-v3 发 '3'（音频走 path），semantic-v4 发 '4'（音频走 base64 WAV）。
+ * semantic-v5 init：prompt/tools 进 system 容器。
  */
 export const sessionInitEventSchema = z.object({
   type: z.literal('session.init'),
-  protocol_version: z.enum(['3', '4', '5']),
+  protocol_version: z.literal('5'),
   input_mode: z.enum(['audio', 'omni']).optional(),
   checkpoint_profile_id: z.string().min(1).optional(),
   mode: z.string().default('full_duplex'),
@@ -86,9 +81,9 @@ export const sessionInitEventSchema = z.object({
     segments: z.array(systemSegmentSchema),
     tools: z.array(toolDefinitionSchema),
   }),
-  /** generate_audio=true 时必填（Token2Wav prompt；v3 path-only，v4 base64 WAV-only）。 */
+  /** 历史可选字段（语义模型 v5 不上传参考音频）。 */
   tts_prompt_audio: audioRefSchema.optional(),
-  /** v3 FC 对齐官方训练样例：默认不发 config/unit_policy，仅显式配置时透传。 */
+  /** 默认不发 config/unit_policy，仅显式配置时透传。 */
   config: z.record(z.unknown()).optional(),
   unit_policy: z.record(z.unknown()).optional(),
 });
@@ -96,7 +91,7 @@ export type SessionInitEvent = z.infer<typeof sessionInitEventSchema>;
 
 /** input.append 的 input 容器（FC runtime 只读 message.input，input_id 必须在容器内）。 */
 export const inputPayloadSchema = z.object({
-  /** base64 float32 LE，16kHz mono，恰好 1 秒（unit）。semantic-v4 上 wire 改名 audio_base64 + sample_rate:16000（codec 负责）。 */
+  /** base64 float32 LE，16kHz mono，恰好 1 秒（unit）。semantic-v5 wire 上改名 audio_base64 + sample_rate:16000（codec 负责）。 */
   audio: z.string(),
   input_id: z.string().min(1),
   force_listen: z.boolean().optional(),
@@ -120,8 +115,8 @@ export type InputAppendEvent = z.infer<typeof inputAppendEventSchema>;
  * - progress：后台进度（gpt-live → session.thinking.append，只进上下文、不念）；
  * - notice：后台无管道通知（任务在没有前台管道时收尾 / 规则闸 speak 反射弧 / 新会话开场的后台回顾；
  *   gpt-live → session.commentary.append，会被转述念出）。
- * semantic-v3 / realtime-plain 不发 standalone，来源对它们无意义；semantic-v4 统一编码成 input.standalone_event，
- * 来源只进 event_id 前缀（`<origin>-<seq>`，排障用；实测模型会把进度事件也念出来）。
+ * semantic-v5 统一编码成 input.standalone_event，来源只进 event_id 前缀（`<origin>-<seq>`，排障用；
+ * 实测模型会把进度事件也念出来）。
  * 任何来源都只在 `o5-adapter.standaloneEnabled` 打开且方言支持时上 wire（o5-adapter.textChannelSupported）。
  */
 export const STANDALONE_ORIGINS = ['typed', 'prompt', 'progress', 'notice'] as const;
@@ -137,7 +132,7 @@ export const inputStandaloneEventSchema = z.object({
 export type InputStandaloneEvent = z.infer<typeof inputStandaloneEventSchema>;
 
 /**
- * 打断当前口播（内部事件）：用户点了打断。O5（semantic-v3 / v4 / realtime-plain）的打断是下一拍 unit 带 force_listen，
+ * 打断当前口播（内部事件）：用户点了打断。O5 semantic-v5 的打断是下一拍 unit 带 force_listen，
  * 这条事件编码为 null 不上 wire；没有 unit 级 force_listen 的方言（gpt-live）编码成一条系统级指示让模型立刻停下。
  */
 export const inputInterruptEventSchema = z.object({
@@ -339,7 +334,7 @@ export const responseUnitStartedEventSchema = z.object({
     z.object({ type: z.string(), tool_call_id: z.string() }),
   ),
   /**
-   * semantic-v4：本 unit prefill 消化掉的 input.standalone_event 回执（`[{event_id}]`，实测在发出后的下一 unit 出现）。
+   * semantic-v5：本 unit prefill 消化掉的 input.standalone_event 回执（`[{event_id}]`，实测在发出后的下一 unit 出现）。
    * 预热交接用 event_id 关联消费确认，再等待同 unit committed；v3 下行没有这个字段。
    */
   standalone_events: z.array(z.object({ event_id: z.string() })).optional(),

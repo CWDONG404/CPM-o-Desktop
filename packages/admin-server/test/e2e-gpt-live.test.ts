@@ -126,7 +126,6 @@ async function startStack(options: { liveUrl: string; token?: string; llmEndpoin
       ...(options.token !== undefined ? { backendToken: options.token } : {}),
       // 残留的 O5 配方（切到 gpt-live 前用过 O5）：不得混进 session.start
       systemSegments: ['<MiniCPM-o 5.5 训练壳原文>'],
-      ttsPromptAudioPath: '/stub/ref.wav',
     },
     brain: { endpoint: options.llmEndpoint ?? 'http://127.0.0.1:9/v1', model: 'stub-model', apiKey: API_KEY, warmupEnabled: false },
     perception: { enabled: false },

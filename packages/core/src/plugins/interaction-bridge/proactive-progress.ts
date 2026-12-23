@@ -16,7 +16,7 @@
  * - 任务完成 / 失败 / 进入停止即撤（clearTask）；用户打断 → 所有任务顺延一个间隔（hush）；会话结束清空（clearAll）。
  *
  * 通道（红线 §14.8）：deliver 只在 adapter.textChannelSupported（standaloneEnabled × 方言支持）时真正发并回 true；
- * semantic-v3 / realtime-plain / 总开关关着时回 false——首报到点时经 onUnsupported 如实留痕（每任务一次），
+ * 总开关关着或方言不支持时回 false——首报到点时经 onUnsupported 如实留痕（每任务一次），
  * 此后不再尝试；绝不借 tool_result 回填硬塞（无主回填会被掐会话，借未闭合管道会提前闭合它）。
  */
 

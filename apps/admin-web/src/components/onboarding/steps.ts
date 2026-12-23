@@ -77,7 +77,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
     key: 'voice',
     kind: 'config',
     namespace: 'o5-adapter',
-    only: ['backendWsUrl', 'backendToken', 'dialect', 'ttsPromptAudioPath'],
+    only: ['backendWsUrl', 'backendToken', 'dialect'],
     optional: false,
     precheckKey: 'o5-adapter',
     branch: 'custom',

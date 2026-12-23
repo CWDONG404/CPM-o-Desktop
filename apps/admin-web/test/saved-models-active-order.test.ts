@@ -34,16 +34,16 @@ function field(key: string, value: unknown, extra: Partial<ConfigFieldDescriptor
 }
 
 const POOL = 'wss://gw.example.com/e/v4/v1/realtime';
-const V4_A: SavedVoiceEndpoint = { id: 've_a', label: '池子 A', provider: 'omni', backendWsUrl: `${POOL}?mode=audio`, dialect: 'semantic-v4', createdAt: 1, updatedAt: 100 };
-const V4_B: SavedVoiceEndpoint = { id: 've_b', label: '池子 A（备用）', provider: 'omni', backendWsUrl: POOL, dialect: 'semantic-v4', createdAt: 2, updatedAt: 200 };
-const V3: SavedVoiceEndpoint = { id: 've_3', label: 'F9T3', provider: 'omni', backendWsUrl: 'wss://h:1/v1/realtime', dialect: 'semantic-v3', createdAt: 3, updatedAt: 300 };
+const V4_A: SavedVoiceEndpoint = { id: 've_a', label: '池子 A', provider: 'omni', backendWsUrl: `${POOL}?mode=audio`, dialect: 'semantic-v5', createdAt: 1, updatedAt: 100 };
+const V4_B: SavedVoiceEndpoint = { id: 've_b', label: '池子 A（备用）', provider: 'omni', backendWsUrl: POOL, dialect: 'semantic-v5', createdAt: 2, updatedAt: 200 };
+const V3: SavedVoiceEndpoint = { id: 've_3', label: 'F9T3', provider: 'omni', backendWsUrl: 'wss://h:1/v1/realtime', dialect: 'semantic-v5', createdAt: 3, updatedAt: 300 };
 const LIVE: SavedVoiceEndpoint = { id: 've_l', label: 'Live', provider: 'gpt-live', backendWsUrl: 'wss://gw/v1/live/sessions', dialect: 'gpt-live', voice: 'cedar', createdAt: 4, updatedAt: 50 };
 const LC_1: SavedBrainModel = { id: 'bm_1', label: '网关模型', provider: 'custom', endpoint: 'https://gw.example.com/v1', model: 'gw-model-v1', createdAt: 1, updatedAt: 10 };
 const LC_2: SavedBrainModel = { id: 'bm_2', label: '网关模型（个人 Key）', provider: 'custom', endpoint: 'https://gw.example.com/v1/', model: 'gw-model-v1', createdAt: 2, updatedAt: 20 };
 const DS: SavedBrainModel = { id: 'bm_ds', label: 'DeepSeek', provider: 'deepseek', endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat', createdAt: 3, updatedAt: 30 };
 
 function voiceDescriptor(opts: { url?: string; dialect?: string; active?: string | null; list?: unknown; listSource?: ConfigFieldDescriptor['source']; activeSource?: ConfigFieldDescriptor['source'] } = {}): ConfigNamespaceDescriptor {
-  const { url = `${POOL}?mode=audio`, dialect = 'semantic-v4', active = '', list = [V4_A, V4_B, V3, LIVE], listSource, activeSource } = opts;
+  const { url = `${POOL}?mode=audio`, dialect = 'semantic-v5', active = '', list = [V4_A, V4_B, V3, LIVE], listSource, activeSource } = opts;
   return {
     namespace: 'o5-adapter',
     label: 'voice',
@@ -134,7 +134,7 @@ describe('activationWithActiveId', () => {
     expect(activationWithActiveId('brain', DS, brainDescriptor())).toEqual({ endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat', activeEntryId: 'bm_ds' });
     expect(activationWithActiveId('brain', DS, brainDescriptor({ active: null }))).not.toHaveProperty('activeEntryId');
     expect(activationWithActiveId('voice', V3, voiceDescriptor({ activeSource: 'file' }))).not.toHaveProperty('activeEntryId');
-    // omni 的协议词表只剩 semantic-v5：条目存的旧协议（这里 semantic-v3）不在词表里，「使用」写服务商默认 semantic-v5
+    // omni 的协议词表只剩 semantic-v5：条目「使用」写 semantic-v5
     expect(activationWithActiveId('voice', V3, voiceDescriptor())).toMatchObject({ backendWsUrl: 'wss://h:1/v1/realtime', dialect: 'semantic-v5', activeEntryId: 've_3' });
   });
 });

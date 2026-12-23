@@ -289,21 +289,6 @@ describe('主动进度 · 整栈', () => {
     expect(h.sent).toHaveLength(1);
   });
 
-  it('v3（文本通道不支持）：一句 standalone 都不发（红线 §14.8），只在首报到点时记一行「当前语音通道不支持主动播报」（每任务一次）', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    const h = await setup({ channel: 'v3' });
-    const taskId = await searching(h);
-    vi.advanceTimersByTime(PROACTIVE_PROGRESS_FIRST_MS);
-    await vi.waitFor(() => expect(h.notes('proactive_progress')).toHaveLength(1));
-    vi.advanceTimersByTime(300_000);
-    expect(h.outbound.some((event) => event.type === 'input.standalone')).toBe(false);
-    expect(h.controls(taskId).filter((line) => line.startsWith('主动汇报进度'))).toEqual([
-      expect.stringMatching(/^主动汇报进度：当前语音通道不支持主动播报（只能等用户问），仅记录：「查一下明天北京的天气」还在办：正在搜「北京 明天 天气」/u),
-    ]);
-    expect(h.notes('proactive_progress')).toEqual([expect.objectContaining({ taskId, outcome: 'unsupported' })]);
-    // 没有借 tool_result 硬塞：原委派调用仍开着（留给结论）
-    expect(h.results().map((result) => result.tool_call_id)).not.toContain('tc_main');
-  });
 
   it('用户 10 s 时刚查过进度（查询形态回填）：主动进度顺延到那次回答后一个间隔，不在 20 s 时重复说', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });

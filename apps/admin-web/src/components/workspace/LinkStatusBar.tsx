@@ -21,7 +21,7 @@ import { LoadingOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useQueueCancel, useVoiceLink, voiceLinkLabel, type VoiceLinkInfo } from '../../hooks/useVoiceLink';
 // O5_SETTINGS_PATH = 语音模型配置面（设置 › 模型与端点 › 前台语音模型，落到端点字段）：看详情 / 未配置「去设置」的落点——这里能改端点、
-// 测试连接、拉取部署原生配方；服务端指明了出错字段时「去设置」改走 voiceLinkSettingsPath 深链到那个字段
+// 测试连接；服务端指明了出错字段时「去设置」改走 voiceLinkSettingsPath 深链到那个字段
 import { O5_SETTINGS_PATH, voiceLinkCertProblem, voiceLinkReasonPrefixes, voiceLinkSettingsPath, voiceLinkSourceLabel } from '../../store/voiceLink';
 import { useInteractionSessionStore } from '../../store/interactionSession';
 import { useMessages, type Messages } from '../../i18n/messages';
@@ -160,7 +160,7 @@ export function LinkStatusBar({
     );
   }
 
-  // 已分配 worker、语音模型还在建会话（init 预填 system：semantic-v4 实测十几到二十几秒）：
+  // 已分配 worker、语音模型还在建会话（init 预填 system：实测十几到二十几秒）：
   // 这档也要让人看见——此时麦克风与其它操作都禁着（语音栏只留「结束会话」），不说一声用户会以为卡死了。
   if (link.state === 'connecting' && link.phase === 'preparing') {
     return (

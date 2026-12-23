@@ -104,7 +104,7 @@ describe('引导步骤定义', () => {
   });
 
   it('每步暴露的字段', () => {
-    expect(stepAt(stepIndexOf('voice'))).toMatchObject({ namespace: 'o5-adapter', only: ['backendWsUrl', 'backendToken', 'dialect', 'ttsPromptAudioPath'], precheckKey: 'o5-adapter', branch: 'custom' });
+    expect(stepAt(stepIndexOf('voice'))).toMatchObject({ namespace: 'o5-adapter', only: ['backendWsUrl', 'backendToken', 'dialect'], precheckKey: 'o5-adapter', branch: 'custom' });
     expect(stepAt(stepIndexOf('brain'))).toMatchObject({ namespace: 'brain', only: ['endpoint', 'model', 'apiKey'], precheckKey: 'brain', branch: 'custom' });
     expect(stepAt(stepIndexOf('asr'))).toMatchObject({ namespace: 'asr', only: ['enabled', 'provider', 'localModel', 'remoteProvider', 'endpoint', 'model', 'apiKey'], precheckKey: 'asr' });
     expect(stepAt(stepIndexOf('embedding'))).toMatchObject({ namespace: 'search', only: ['embeddingProvider', 'localModel', 'embeddingEndpoint', 'embeddingApiKey', 'embeddingModel'], precheckKey: 'embedding' });

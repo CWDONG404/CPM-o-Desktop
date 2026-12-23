@@ -33,7 +33,6 @@ import {
   type McpGateway,
   type MemoryGateway,
   type MetricsGateway,
-  type O5RecipeGateway,
   type FaceRegisterRequest,
   type PerceptionGateway,
   type CuaGateway,
@@ -103,7 +102,6 @@ import {
   WIRE_EVENTS_MAX_LIMIT,
   WIRE_SESSIONS_MAX_LIMIT,
 } from './constants';
-import { registerO5RecipeRoutes } from './routes-o5-recipe';
 import { registerBrainApiRoutes } from './routes-brain-api';
 import { registerSessionReplayRoutes } from './routes-replay';
 import { adminApiDocsMarkdown, renderAdminDocsHtml } from './api-docs';
@@ -204,8 +202,6 @@ export interface ApiRouterOptions {
   /** 内容块网关（由 core 注入；缺省时 /content-blocks 路由返回 503）。
       大段内容卡片的重连/回看反查入口——帧只到发起连接，历史靠这里取。 */
   contentBlocks?: ContentBlockGateway;
-  /** O5 部署原生配方网关（由 core 注入；缺省时 /o5/native-recipe 返回 503）。 */
-  o5Recipe?: O5RecipeGateway;
   /**
    * 本发行自带的附加路由组（extra-routes.ts，见本文件尾 loadExtraRoutes）的注入物。
    * 键由注册方自己认，本文件只负责原样转交——不带附加路由的发行里给什么都不会被用到。
@@ -486,7 +482,6 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
     ...(options.searchEmbedding !== undefined ? { searchEmbedding: options.searchEmbedding } : {}),
     ...(options.speakerLock !== undefined ? { speakerLock: options.speakerLock } : {}),
     ...(options.agents !== undefined ? { agents: options.agents } : {}),
-    ...(options.voices !== undefined ? { voices: options.voices } : {}),
     ...options.health,
   });
   registerAgentRoutes(router, options.agents);
@@ -570,7 +565,6 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
   registerTopologyRoutes(router, options.topology);
   registerMcpRoutes(router, options.mcp);
   registerBusRegistryRoutes(router, options.busRegistry);
-  registerO5RecipeRoutes(router, options.o5Recipe);
   // 本发行自带的附加路由组（有就挂，没有就没有这几条路由）
   for (const register of extraRouteRegistrars) register(router, options);
 

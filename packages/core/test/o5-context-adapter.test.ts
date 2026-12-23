@@ -18,7 +18,7 @@ vi.mock('../src/plugins/o5-adapter/context-limits', async (importOriginal) => ({
 const contexts: Context[] = [];
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-async function createCtx(estimate = true, dialect = 'semantic-v4',
+async function createCtx(estimate = true, dialect = 'semantic-v5',
   tokenCounter: TextTokenCounter = { count: async () => ({ tokens: 3, method: 'sdk' }) }): Promise<Context> {
   const ctx = new Context();
   contexts.push(ctx);
@@ -39,7 +39,7 @@ afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.stop(); 
 describe('MiniCPM-o 5.5 adapter context telemetry', () => {
   it('does not expose pending init as body growth or consume the bridge fresh-context check on cap-only created', async () => {
     let release!: (value: { tokens: number; method: 'sdk' }) => void;
-    const ctx = await createCtx(true, 'semantic-v4', { count: () => new Promise((resolve) => { release = resolve; }) });
+    const ctx = await createCtx(true, 'semantic-v5', { count: () => new Promise((resolve) => { release = resolve; }) });
     ctx.plugin(bridgePlugin); await tick();
     ctx.configCenter.set('interaction', 'sessionContextTokenLimit', 20000);
     const duplex = ctx.interactionBridge.createDuplex() as any;
@@ -159,7 +159,7 @@ describe('MiniCPM-o 5.5 adapter context telemetry', () => {
 
   it('ignores a pending SDK completion after transport replacement', async () => {
     let release!: (value: { tokens: number; method: 'sdk' }) => void;
-    const ctx = await createCtx(true, 'semantic-v4', { count: () => new Promise((resolve) => { release = resolve; }) });
+    const ctx = await createCtx(true, 'semantic-v5', { count: () => new Promise((resolve) => { release = resolve; }) });
     for (const handler of (ctx.o5.ws as any).rawHandlers) handler('in', {
       type: 'session.init', payload: { system: { segments: [{ kind: 'text', text: 'hello' }], tools: [] } },
     });

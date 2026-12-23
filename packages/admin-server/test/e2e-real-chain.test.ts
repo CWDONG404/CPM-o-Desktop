@@ -1,7 +1,7 @@
 /**
  * 端到端 · 真实链路（去 mock 之后的回归网）：
  *   浏览器（ws 客户端）⇄ admin-server /ws/interaction（session-bridge）⇄ core interaction-bridge
- *     ⇄ o5-adapter（真实 O5WsClient + SemanticV3Codec）⇄ 桩 O5（semantic-v3 wire，fixtures/o5-stub-server）
+ *     ⇄ o5-adapter（真实 O5WsClient + SemanticV5Codec）⇄ 桩 O5（semantic-v5 wire，fixtures/o5-stub-server）
  *     └ delegate_task → brain（真实 OpenAiLlmClient）⇄ 桩 LLM（OpenAI 兼容 HTTP，fixtures/llm-stub-server）
  * 整栈经 startServer() 拉起（桌面 sidecar 同一入口，装载 core 全部插件）；不注入任何 duplex / connect / llm
  * 替身，只有链路两端的服务器是桩。配置只走配置文件层（文件 > DB > 默认）；数据全落临时目录，结束清理。
@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { INTERACTION_WS_PATH, O5_PROTOCOL_VERSION, OUTPUT_SAMPLE_RATE, UNIT_PCM16_BYTES } from '@cpmo/protocol';
+import { INTERACTION_WS_PATH, O5_PROTOCOL_VERSION_V5, OUTPUT_SAMPLE_RATE, UNIT_PCM16_BYTES } from '@cpmo/protocol';
 import type { InteractionClientMessage, InteractionServerMessage, UtteranceItem } from '@cpmo/protocol';
 import { startServer, type StartedServer } from '../src/index';
 import { DEFAULT_STUB_LLM_REPLY, messageText, startLlmStub, type LlmStubServer, type StubLlmRequest } from './fixtures/llm-stub-server';
@@ -161,12 +161,8 @@ async function startStack(options: StackOptions): Promise<Stack> {
   const configFile = path.join(caseDir, 'config.json');
   const config = {
     'o5-adapter': {
-      // 本文件测的是 semantic-v3 真实链路（SemanticV3Codec：init protocol_version '3'、tts_prompt_audio 走服务器路径、
-      // video 档 URL 是 ?mode=video）。缺省协议已改成 semantic-v5，所以这里显式钉住被测的那一档；
-      // 个别用例要换协议时，o5Config 里写 dialect 覆盖即可。
-      dialect: 'semantic-v3',
+      dialect: 'semantic-v5',
       ...(options.o5Url !== undefined ? { backendWsUrl: options.o5Url } : {}),
-      ttsPromptAudioPath: '/stub/ref.wav',
       ...options.o5Config,
     },
     brain: {
@@ -319,13 +315,12 @@ describe('e2e 真实链路（桩 MiniCPM-o 5.5 + 桩 LLM，产品适配器全走
     const active = await waitFor('session.state(active)', () => browser.firstActive());
     expect([active.error, active.errorKind]).toEqual([undefined, undefined]);
     expect(active.sessionId).toBeTruthy();
-    // ② 桩 O5 收到 v3 init 信封：该连接首帧即 init，工具面带 delegate_task
+    // ② 桩 O5 收到 v5 init 信封：该连接首帧即 init，工具面带 delegate_task
     const init = await waitFor('桩 MiniCPM-o 5.5 收到 session.init', () => o5.framesOfType('session.init')[0]);
     expect(o5.frames[0]?.frame.type).toBe('session.init');
     const payload = init.payload as { system: { tools: Array<{ function: { name: string } }> } } & Record<string, unknown>;
-    expect(payload).toMatchObject({ protocol_version: O5_PROTOCOL_VERSION, fc_duplex: true });
+    expect(payload).toMatchObject({ protocol_version: O5_PROTOCOL_VERSION_V5, input_mode: 'audio', fc_duplex: true });
     expect(payload.system.tools.map((tool) => tool.function.name)).toContain('delegate_task');
-    expect(payload.tts_prompt_audio).toEqual({ source: 'path', file_path: '/stub/ref.wav' });
 
     // ③ 推流直到小脑口播出结论、且出现 speak 节拍
     await pumpUntil(
@@ -335,11 +330,12 @@ describe('e2e 真实链路（桩 MiniCPM-o 5.5 + 桩 LLM，产品适配器全走
         browser.ofType('transcript.delta').some((frame) => frame.role === 'assistant' && frame.text.includes(CONCLUSION)) &&
         browser.ofType('unit.tick').some((frame) => frame.lane === 'speak'),
     );
-    // unit 上行 wire：input_id 只在 input 容器里，音频为 1 秒 16k f32le
-    const firstUnit = o5.framesOfType('input.append')[0] as { input_id?: unknown; input: { input_id: string; audio: string } };
+    // unit 上行 wire：input_id 只在 input 容器里，音频为 1 秒 16k f32le（文档形 audio_base64）
+    const firstUnit = o5.framesOfType('input.append')[0] as { input_id?: unknown; input: { input_id: string; audio_base64: string; sample_rate: number } };
     expect(firstUnit.input_id).toBeUndefined();
     expect(firstUnit.input.input_id).toBe('unit_001');
-    expect(Buffer.from(firstUnit.input.audio, 'base64').length).toBe((UNIT_PCM16_BYTES / 2) * 4);
+    expect(firstUnit.input.sample_rate).toBe(16000);
+    expect(Buffer.from(firstUnit.input.audio_base64, 'base64').length).toBe((UNIT_PCM16_BYTES / 2) * 4);
     // unit 节拍：tool_call/think 在前、speak 在后，序号单调递增
     const ticks = browser.ofType('unit.tick');
     const busyAt = ticks.findIndex((tick) => tick.lane === 'tool_call' || tick.lane === 'think');
@@ -360,7 +356,7 @@ describe('e2e 真实链路（桩 MiniCPM-o 5.5 + 桩 LLM，产品适配器全走
     expect(chat?.body?.model).toBe('stub-model');
     // ⑥ 桩 O5 收到回填：原子 input.tool_result（content 文本项），恰好一次，文本含结论
     const toolResult = o5.framesOfType('input.tool_result').find((frame) => frame.tool_call_id === TOOL_CALL_ID);
-    expect(toolResult?.content).toEqual([{ kind: 'text', text: expect.stringContaining(CONCLUSION) }]);
+    expect(toolResult?.content).toEqual(expect.stringContaining(CONCLUSION));
     expect(o5.toolResults.map((result) => result.toolCallId)).toEqual([TOOL_CALL_ID]);
     // ⑦ 浏览器：口播转写 + 下行音频（f32le → 24k PCM16，200ms），全程无报错状态
     const audio = browser.ofType('audio.out');
@@ -529,16 +525,15 @@ describe('e2e 真实链路（桩 MiniCPM-o 5.5 + 桩 LLM，产品适配器全走
     expect(o5.toolResults.find((result) => result.toolCallId === ratesCall.id)?.text).toContain(RATES_CONCLUSION);
   }, 45_000);
 
-  // 回归（10-02 一次真实部署的真链路坐实）：fc=false 时部署下行 realtime-plain 形状的 response.output.delta，
-  // SemanticV3Codec 曾原样透传、交互桥不认识，整场收不到口播文字和音频。
-  it('会话级关工具调用（fc=false）：init 带 fc_duplex=false 无工具；部署回 realtime-plain 形状 → 浏览器照常收到口播转写与音频', async () => {
+  it('会话级关工具调用（fc=false）：init 带 fc_duplex=false 与 system_prompt 垫片、无工具；口播转写与音频照常', async () => {
     const reply = '嗨，我是AI助手，可以帮你解答问题或聊天。';
-    const o5 = track(await startO5Stub({ plainWhenFcOff: { text: reply, responseDone: true } }));
+    const o5 = track(await startO5Stub({ spokenScript: { texts: [reply] }, speakUnits: 2 }));
     const { browser } = await startStack({ o5Url: o5.url, fc: false });
     const active = await waitFor('session.state(active)', () => browser.firstActive());
     expect(active.fcEnabled).toBe(false);
     const init = await waitFor('桩 MiniCPM-o 5.5 收到 session.init', () => o5.framesOfType('session.init')[0]);
-    expect(init.payload).toMatchObject({ protocol_version: O5_PROTOCOL_VERSION, fc_duplex: false, system: { tools: [] } });
+    expect(init.payload).toMatchObject({ protocol_version: O5_PROTOCOL_VERSION_V5, input_mode: 'audio', fc_duplex: false, system: { tools: [] } });
+    expect(typeof (init.payload as { system_prompt?: unknown }).system_prompt).toBe('string');
 
     // 口播转写 + 下行音频（f32le → 24k PCM16），回合收尾后节拍回到 listen
     await pumpUntil(browser, '口播转写 + 音频 + speak 后回到 listen', () => {
@@ -554,9 +549,6 @@ describe('e2e 真实链路（桩 MiniCPM-o 5.5 + 桩 LLM，产品适配器全走
     const audio = browser.ofType('audio.out');
     expect(audio[0]!.sampleRate).toBe(OUTPUT_SAMPLE_RATE);
     expect(Buffer.from(audio[0]!.pcm, 'base64').length).toBe((OUTPUT_SAMPLE_RATE / 1000) * 200 * 2);
-    // 桩确实按普通双工回帧：没有 unit 四件套 / ACK（产品侧 one-in-flight 已旁路，推流不卡）
-    expect(o5.sent.some((frame) => frame.type === 'response.unit.committed')).toBe(false);
-    expect(o5.sent.filter((frame) => frame.type === 'response.output.delta').length).toBeGreaterThan(3);
     expect(o5.unitCount()).toBeGreaterThan(3);
     expect(browser.firstError()).toBeUndefined();
   }, 30_000);
@@ -778,7 +770,7 @@ describe('e2e 真实链路（桩 MiniCPM-o 5.5 + 桩 LLM，产品适配器全走
     const configFile = path.join(caseDir, 'config.json');
     fs.writeFileSync(
       configFile,
-      JSON.stringify({ 'o5-adapter': { backendWsUrl: o5.url, ttsPromptAudioPath: '/stub/ref.wav' }, perception: { enabled: false } }),
+      JSON.stringify({ 'o5-adapter': { backendWsUrl: o5.url }, perception: { enabled: false } }),
     );
     const appOptions = { dbPath: path.join(caseDir, 'harness.db'), workspacesRoot: path.join(caseDir, 'ws'), configFile };
     const server = await startServer({ port: 0, host: '127.0.0.1', guard: false, appOptions });
@@ -1084,8 +1076,8 @@ describe('e2e 会话中途启用视频（control media.video.on → 经会话切
     expect(states.at(-1)?.mediaMode).toBe('video');
     // ③ 桩 O5：两条连接——第 1 条不带 mode、第 2 条 ?mode=video；第 2 条每个 unit 都带恰好一帧，首拍就是浏览器那张；第 1 条从不带帧
     expect(o5.connectionCount()).toBe(2);
-    expect(o5.modeParamOf(1)).toBeNull();
-    expect(o5.modeParamOf(2)).toBe('video');
+    expect(o5.modeParamOf(1)).toBe('audio');
+    expect(o5.modeParamOf(2)).toBe('omni');
     const units = o5.unitsOf(2);
     expect(units.length).toBeGreaterThanOrEqual(2);
     expect(units.every((unit) => Array.isArray(unit.video_frames) && (unit.video_frames as unknown[]).length === 1)).toBe(true);

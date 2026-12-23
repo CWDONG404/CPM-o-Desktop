@@ -45,7 +45,7 @@ function failed(error: string): SessionStateMessage {
 
 function renderBar(): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(['config', 'o5-adapter'], { namespace: 'o5-adapter', label: '语音模型', fields: [{ key: 'backendWsUrl', value: ENDPOINT }, { key: 'dialect', value: 'semantic-v4' }] });
+  client.setQueryData(['config', 'o5-adapter'], { namespace: 'o5-adapter', label: '语音模型', fields: [{ key: 'backendWsUrl', value: ENDPOINT }, { key: 'dialect', value: 'semantic-v5' }] });
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -71,7 +71,7 @@ describe('证书问题判定', () => {
 
 describe('「去设置」深链', () => {
   it('failed + 证书原因 → 「跳过 TLS 证书校验」开关；设置页解析回同一字段、模型组的面落二级「高级设置」', () => {
-    const link = deriveVoiceLink({ configLoaded: true, backendWsUrl: ENDPOINT, dialect: 'semantic-v4', status: 'connected', session: failed(CERT_ERROR) });
+    const link = deriveVoiceLink({ configLoaded: true, backendWsUrl: ENDPOINT, dialect: 'semantic-v5', status: 'connected', session: failed(CERT_ERROR) });
     expect(link.state).toBe('failed');
     expect(voiceLinkCertProblem(link)).toBe(true);
     expect(voiceLinkSettingsPath(link)).toBe(O5_TLS_SETTINGS_PATH);
@@ -86,7 +86,7 @@ describe('「去设置」深链', () => {
   it('别的 failed → 端点字段；unconfigured + errorField 照旧深链到那个字段（证书判定只看 failed）', () => {
     expect(voiceLinkSettingsPath({ state: 'failed', reason: '连不上语音模型：ECONNREFUSED' })).toBe(O5_SETTINGS_PATH);
     expect(voiceLinkCertProblem({ state: 'unconfigured', reason: CERT_ERROR })).toBe(false);
-    expect(voiceLinkSettingsPath({ state: 'unconfigured', errorField: 'o5-adapter.ttsPromptAudioPath', reason: CERT_ERROR })).toBe('/settings?ns=o5-adapter&field=ttsPromptAudioPath');
+    expect(voiceLinkSettingsPath({ state: 'unconfigured', errorField: 'o5-adapter.decodingPolicy', reason: CERT_ERROR })).toBe('/settings?ns=o5-adapter&field=decodingPolicy');
   });
 });
 

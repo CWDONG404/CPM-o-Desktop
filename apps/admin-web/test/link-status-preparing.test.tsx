@@ -1,6 +1,6 @@
 /**
  * 「模型准备中」这一档（session.state.backendPhase=preparing：worker 已分配、语音模型还在建会话——
- * semantic-v4 的 init 要预填 system，实测十几到二十几秒）：
+ * semantic-v5 的 init 要预填 system，实测十几到二十几秒）：
  * - 状态条（problemsOnly 也渲染）：转圈 + 「模型准备中…」+ 一句说明（这期间能结束会话）；
  * - 语音栏的开口闸 voiceControlsReady：preparing / queued 一律不给，ready 或老服务端不报这项时照常给；
  *   会话切换（switching）与会话已结束（active=false）继续沿用原来的 inputPaused 判定；
@@ -52,7 +52,7 @@ function renderBar(): string {
     label: '语音模型',
     fields: [
       { key: 'backendWsUrl', value: ENDPOINT },
-      { key: 'dialect', value: 'semantic-v4' },
+      { key: 'dialect', value: 'semantic-v5' },
     ],
   });
   return renderToStaticMarkup(
@@ -83,7 +83,7 @@ describe('模型准备中的状态条', () => {
   });
 
   it('deriveVoiceLink 把 preparing 归到 connecting/phase=preparing', () => {
-    const link = deriveVoiceLink({ configLoaded: true, backendWsUrl: ENDPOINT, dialect: 'semantic-v4', status: 'connected', session: state() });
+    const link = deriveVoiceLink({ configLoaded: true, backendWsUrl: ENDPOINT, dialect: 'semantic-v5', status: 'connected', session: state() });
     expect(link).toMatchObject({ state: 'connecting', phase: 'preparing' });
   });
 });

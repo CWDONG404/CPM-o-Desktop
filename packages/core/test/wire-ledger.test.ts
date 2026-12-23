@@ -124,13 +124,13 @@ describe('sanitizeWireEvent', () => {
     });
   });
 
-  it('semantic-v4：{source:base64} 音频引用的 data、*_base64 键（audio_base64 / voice.*_audio_base64）摘要化，path 引用原样', () => {
+  it('base64 音频引用与 *_base64 键摘要化，path 引用原样', () => {
     const wav = b64(200_000);
     const pcm = b64(64_000);
     const { sanitized, stats } = sanitizeWireEvent({
       type: 'session.init',
       payload: {
-        protocol_version: '4',
+        protocol_version: '5',
         system: {
           segments: [
             { kind: 'text', text: '任务' },
@@ -351,10 +351,10 @@ describe('o5-adapter 接入', () => {
     expect(rows.map((row) => row.ordinal)).toEqual([1, 2, 3]);
   });
 
-  it('semantic-v3 sp_tokens 帧原样落账（红线 §14.3「只存」——会话导出的数据源）', async () => {
+  it('sp_tokens 帧原样落账（红线 §14.3「只存」——会话导出的数据源）', async () => {
     const ctx = await createTestContext([o5AdapterPlugin]);
     ctx.o5.setSession('sess-sp');
-    // semantic-v3 下 sp_tokens 帧不产生语义事件，走 decode 透传后在下行观测口落账（不译、不丢）
+    // sp_tokens 帧不产生语义事件，走 decode 透传后在下行观测口落账（不译、不丢）
     ctx.o5.ws.dispatch({ type: 'response.output.sp_tokens', token: 'no_action' });
     ctx.o5.ws.dispatch({ type: 'response.output.sp_tokens', token: 'spoken_turn_eos' });
     const rows = ctx.wireLedger.listEvents({ sessionId: 'sess-sp' });

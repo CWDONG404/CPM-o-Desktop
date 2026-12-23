@@ -7,7 +7,7 @@
  * open_url 六个工具）按中文翻译、风格贴原文。
  * 2026-10-16 中文 delegate_task 跟训练侧收成只有 message 一个入参：英文原文里「只带 task_id 查进度」与新定义冲突，
  * delegate_task 两段描述改按新版中文翻译；show_card 默认定义不再有 tool_call_id / card=null，描述回到英文原文（原文本就没有内容卡片用法）。
- * o5-adapter.contentBlockEnabled 打开时下发的那版 show_card 多出的 tool_call_id 描述不在本表（路径表按默认定义核对），英文会话里保持中文。
+ * o5-adapter.contentBlockEnabled 打开时下发的那版 show_card 多出的 tool_call_id（以及 card 的 null 分支）也配了英文描述（默认开）。
  */
 
 const CARD = 'parameters.properties.card';
@@ -91,8 +91,9 @@ export const TOOL_DESCRIPTIONS_EN: Readonly<Record<string, Readonly<Record<strin
     [`${ROUTE}.path.items.properties.latitude`]: 'Latitude.',
     [`${ROUTE}.path.items.properties.longitude`]: 'Longitude.',
     [`${MAP}.properties.note`]: `Additional note at the bottom of the map; ${NULL_WHEN_ABSENT}`,
-    // tool_call_id 只在 SHOW_CARD_CONTENT_BLOCK_TOOL_DEFINITION（o5-adapter.contentBlockEnabled 打开时）下发，
-    // 默认定义只有 card 一个入参——路径表移除，避免测试失败（字段路径必须真实存在于对应工具）。
+    // SHOW_CARD_CONTENT_BLOCK_TOOL_DEFINITION（o5-adapter.contentBlockEnabled 打开时）多出的入参：展示后台已备好的内容卡片
+    'parameters.properties.tool_call_id':
+      'When showing a content card already prepared in the background: put the tool_call_id of the delegate_task call that produced it (from the content-card-ready hint in the tool result, not the id of this show_card call) and set card to null. For your own six built-in card types set this field to null.',
   },
   delegate_task: {
     description:

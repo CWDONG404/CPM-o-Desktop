@@ -5,7 +5,7 @@
  * （CJS，浏览器白屏），这里镜像一份，类型照旧 import type。
  *
  * - 选用 = 写配置 o5-adapter.voice：'' = 跟随模型设置；否则是库里的音色 id（随包默认音色 builtin:ref_minicpm_signature_fix.wav）。
- * - 只有 semantic-v4 读本机参考音频，其余协议下「选用」禁用并说明原因（voiceUnavailableOf）。
+ * - 只有 semantic-v5 协议下可选用（通过 ref_audio_lang 选择中英文音色），其余协议下「选用」禁用并说明原因（voiceUnavailableOf）。
  * - 随包预置音色（7 个，GET /voices 里排最前）的名字按 preset.key 出当前语言（服务端给的是中文名，不显示）；
  *   开始页下拉、摘要行、会话提示、设置卡片都走 voiceDisplayName / voiceNameOfId / sessionVoiceName 这一组，处处一致。
  * - 音频的解码、转换、首尾静音修剪、时长 / 有声校验全在服务端（单一事实源）：前端只传原文件字节，
@@ -23,7 +23,7 @@ export const VOICE_NAME_MAX = 40;
 export const VOICE_UPLOAD_MAX_BYTES = 12 * 1024 * 1024;
 export const VOICE_RECORD_SUGGESTED_SEC = [6, 10] as const;
 /** 音色库能生效的协议。 */
-export const VOICE_DIALECTS = ['semantic-v4', 'semantic-v5'] as const;
+export const VOICE_DIALECTS = ['semantic-v5'] as const;
 export const VOICE_REF_AUDIO_LANGS = ['zh', 'en'] as const;
 export type VoiceRefAudioLang = (typeof VOICE_REF_AUDIO_LANGS)[number];
 /** 预置音色的键（随包 7 个，前端按它出各语言的名字）与性别。 */
@@ -53,14 +53,14 @@ export function voiceRefAudioLangOf(voice: Pick<VoiceInfo, 'id' | 'preset'> | un
   return primary === 'zh' || primary === 'en' ? primary : undefined;
 }
 
-/** 「选用」为什么不可用：semantic-v4 → undefined（可用）；协议还不知道（配置没到）→ 'loading'；其余按协议给原因键。 */
-export type VoiceUnavailable = 'loading' | 'semantic-v3' | 'realtime-plain' | 'gpt-live' | 'other';
+/** 「选用」为什么不可用：semantic-v5 → undefined（可用）；协议还不知道（配置没到）→ 'loading'；其余按协议给原因键。 */
+export type VoiceUnavailable = 'loading' | 'gpt-live' | 'other';
 
 export function voiceUnavailableOf(dialect: string): VoiceUnavailable | undefined {
   const value = dialect.trim();
   if ((VOICE_DIALECTS as readonly string[]).includes(value)) return undefined;
   if (value === '') return 'loading';
-  if (value === 'semantic-v3' || value === 'realtime-plain' || value === 'gpt-live') return value;
+  if (value === 'gpt-live') return 'gpt-live';
   return 'other';
 }
 

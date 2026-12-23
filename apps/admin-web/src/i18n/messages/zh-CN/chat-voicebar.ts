@@ -51,8 +51,7 @@ export const voiceBar = {
   /** 模型侧还在准备（backendPhase=preparing/queued）时的输入框占位：这期间发出去模型也收不到。 */
   textPreparing: '语音模型准备中，接通后就能说话…',
   textPlaceholder: '也可以打字发给助手…',
-  /** 本会话 textChannel=false 时的占位（能力来自后端：semantic-v4 开工具调用、gpt-live 才有文字通道）。 */
-  textUnsupported: '当前语音模型不支持文字输入（semantic-v3 / realtime-plain 没有文字通道；semantic-v4 要开「工具调用」）',
+  textUnsupported: '当前语音模型不支持文字输入（仅 semantic-v5 开「工具调用」、GPT-Live、Gemini Live、Qwen-Omni Realtime 支持）',
   textInput: '文本输入',
   image: {
     typeError: '仅支持 JPEG、PNG、WebP 图片',

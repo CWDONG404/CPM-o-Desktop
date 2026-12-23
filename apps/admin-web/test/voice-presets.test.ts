@@ -110,7 +110,7 @@ describe('填入编辑器', () => {
     });
   });
   it('applyVoicePreset：手填的名称保留、空名 / 还是预设名时换；Token / 备注保留；GPT-Live 模型名 / 音色清掉；地址 / 协议 / 配方全换', () => {
-    const typed: SavedVoiceEndpoint = { ...(blankEntry('voice', 've_t', 1) as SavedVoiceEndpoint), label: '我自己起的', backendToken: 'tok-0123456789', note: '备注', backendWsUrl: 'ws://x:1', dialect: 'semantic-v3', checkpointProfileId: 'cp_old' };
+    const typed: SavedVoiceEndpoint = { ...(blankEntry('voice', 've_t', 1) as SavedVoiceEndpoint), label: '我自己起的', backendToken: 'tok-0123456789', note: '备注', backendWsUrl: 'ws://x:1', dialect: 'semantic-v5', checkpointProfileId: 'cp_old' };
     const filled = applyVoicePreset(typed, preset, { label: '预设名', presetLabels: ['预设名'] });
     expect(filled).toMatchObject({ label: '我自己起的', backendToken: 'tok-0123456789', note: '备注', backendWsUrl: PRESET_URL, dialect: 'moss-live', checkpointProfileId: '', tlsInsecureSkipVerify: false });
     expect(applyVoicePreset({ ...typed, label: '  ' }, preset, { label: '预设名' }).label).toBe('预设名');
@@ -150,11 +150,8 @@ describe('已存在，直接使用', () => {
     const completed = completeFromPreset(OLD_SAME, preset);
     expect(completed).toMatchObject({ tlsInsecureSkipVerify: false, standaloneEnabled: false, systemSegments: [], unitPolicy: {}, decodingPolicy: 'constrained_decoding' });
     expect(completed).not.toHaveProperty('checkpointProfileId');
-    // 预设的两个音频是空串（非 MiniCPM-o 5.5 服务商不读配方）：补了也等于没存，所以干脆不写进条目
-    expect(completed).not.toHaveProperty('systemRefAudioPath');
-    expect(completed).not.toHaveProperty('ttsPromptAudioPath');
-    const customized: SavedVoiceEndpoint = { ...OLD_SAME, tlsInsecureSkipVerify: true, standaloneEnabled: true, systemSegments: ['壳\n'], unitPolicy: { a: 1 }, ttsPromptAudioPath: '/me.wav' };
-    expect(completeFromPreset(customized, preset)).toMatchObject({ tlsInsecureSkipVerify: true, standaloneEnabled: true, systemSegments: ['壳\n'], unitPolicy: { a: 1 }, ttsPromptAudioPath: '/me.wav' });
+    const customized: SavedVoiceEndpoint = { ...OLD_SAME, tlsInsecureSkipVerify: true, standaloneEnabled: true, systemSegments: ['壳\n'], unitPolicy: { a: 1 } };
+    expect(completeFromPreset(customized, preset)).toMatchObject({ tlsInsecureSkipVerify: true, standaloneEnabled: true, systemSegments: ['壳\n'], unitPolicy: { a: 1 } });
   });
   it('existingEntryActivation：有空缺 → 补齐后的条目连同列表写回 + 它的「使用」载荷；已经齐了 → 只有「使用」载荷', () => {
     const plan = existingEntryActivation([OLD_SAME], OLD_SAME, preset, 100);

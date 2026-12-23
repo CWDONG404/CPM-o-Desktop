@@ -41,8 +41,7 @@ function render(node: JSX.Element, locale: Locale = 'zh-CN'): string {
 
 const noop = (): void => undefined;
 const BRAIN: SavedBrainModel = { id: 'bm_a', label: 'DeepSeek', provider: 'deepseek', endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat', createdAt: 1, updatedAt: 1 };
-// ttsPromptAudioPath 是早先 v3 / v4 条目留下的快照：semantic-v5 不读这两个音频键，配方摘要里也不再列它
-const VOICE: SavedVoiceEndpoint = { id: 've_a', label: 'F9T3', backendWsUrl: 'wss://h:1/v1/realtime', dialect: 'semantic-v5', checkpointProfileId: 'cp1', ttsPromptAudioPath: '/p.wav', createdAt: 1, updatedAt: 1 };
+const VOICE: SavedVoiceEndpoint = { id: 've_a', label: 'F9T3', backendWsUrl: 'wss://h:1/v1/realtime', dialect: 'semantic-v5', checkpointProfileId: 'cp1', createdAt: 1, updatedAt: 1 };
 
 function editorProps(overrides: Partial<ModelEntryEditorViewProps> = {}): ModelEntryEditorViewProps {
   return {
@@ -87,8 +86,8 @@ describe('deriveCardState / toneToStatus', () => {
   const t = zh.status;
   it('体检四态：fail 缺配置 / warn 待处理（带处置深链）/ ok 已就绪 / off 未开启；体检没到 → 检查中', () => {
     expect(deriveCardState({ precheck: item('brain', 'fail') }, t)).toMatchObject({ tone: 'fail', text: '缺配置', detail: 'brain detail', source: 'precheck' });
-    const warn = deriveCardState({ precheck: item('o5-adapter', 'warn', { action: { label: '去补 TTS Prompt 音频', href: '/settings?ns=o5-adapter&field=ttsPromptAudioPath' } }) }, t);
-    expect(warn).toMatchObject({ tone: 'warn', text: '待处理', href: '/settings?ns=o5-adapter&field=ttsPromptAudioPath', actionLabel: '去补 TTS Prompt 音频' });
+    const warn = deriveCardState({ precheck: item('o5-adapter', 'warn', { action: { label: '去补解码策略', href: '/settings?ns=o5-adapter&field=decodingPolicy' } }) }, t);
+    expect(warn).toMatchObject({ tone: 'warn', text: '待处理', href: '/settings?ns=o5-adapter&field=decodingPolicy', actionLabel: '去补解码策略' });
     expect(deriveCardState({ precheck: item('brain', 'ok') }, t)).toMatchObject({ tone: 'ok', text: '已就绪' });
     expect(deriveCardState({ precheck: item('asr', 'ok', { off: true }) }, t)).toMatchObject({ tone: 'off', text: '未开启' });
     expect(deriveCardState({}, t)).toMatchObject({ tone: 'checking', text: '检查中', source: 'none' });
@@ -272,7 +271,7 @@ describe('ModelEntryEditorView · 前台语音模型', () => {
     expect(rowOf(html, 'backendWsUrl')).toContain(`placeholder="${zh.editor.placeholder.wsUrl}"`);
     expect(html).not.toContain(zh.voice.wsUrlHelp.omni);
     expect(rowOf(html, 'recipe')).toContain('data-checkpoint="cp1"');
-    // semantic-v5 不读两个音频键：条目里存着的 TTS Prompt 快照不进配方摘要，三项配方（壳 / unit 策略 / 解码策略）都没存
+    // 三项配方（壳 / unit 策略 / 解码策略）都没存
     expect(rowOf(html, 'recipe')).toContain('Profile 固定为 cp1 · 配方未记录（使用时沿用当前值）');
     // omni 的协议词表只剩 semantic-v5 → 没有协议行，取而代之的是参考音频语言
     expect(html).not.toContain('data-key="dialect"');
@@ -345,7 +344,7 @@ describe('ModelEntryEditorView · 前台语音模型', () => {
     const filled = render(<ModelEntryEditorView {...editorProps({ role: 'voice', title: zh.editor.newVoice, draft: { ...live, backendWsUrl: 'wss://gw.example.com/v1/live/sessions', model: 'gpt-live-1', voice: 'cedar' } })} />);
     expect(rowOf(filled, 'model')).toContain('value="gpt-live-1"');
     expect(rowOf(filled, 'voice')).toContain('value="cedar"');
-    // 按地址反推的 GPT-Live（没存 provider，条目里还留着 O5 的协议 / 配方快照）同样没有参考音频语言 / 配方行
+    // 按地址反推的 GPT-Live（没存 provider，条目里还留着 O5 的配方快照）同样没有参考音频语言 / 配方行
     const inferred = render(<ModelEntryEditorView {...editorProps({ role: 'voice', title: zh.editor.newVoice, draft: { ...VOICE, backendWsUrl: 'wss://gw.example/v1/live/sessions' } })} />);
     expect(rowOf(inferred, 'provider')).toContain('data-option="gpt-live"');
     expect(inferred).not.toContain('data-key="dialect"');
@@ -354,19 +353,17 @@ describe('ModelEntryEditorView · 前台语音模型', () => {
     expect(inferred).not.toContain('data-key="recipe"');
   });
   it('WS 地址协议错误 → 行 meta 红字；没钉 profile → 跟随部署、无「改为跟随部署」按钮', () => {
-    const bad: SavedVoiceEndpoint = { ...VOICE, backendWsUrl: 'https://h', checkpointProfileId: undefined, ttsPromptAudioPath: undefined };
+    const bad: SavedVoiceEndpoint = { ...VOICE, backendWsUrl: 'https://h', checkpointProfileId: undefined };
     const out = render(<ModelEntryEditorView {...editorProps({ role: 'voice', title: zh.editor.newVoice, draft: bad, errors: validateEntry('voice', bad), canSave: false })} />);
     expect(rowOf(out, 'backendWsUrl')).toContain(zh.editor.error.wsScheme);
     expect(rowOf(out, 'recipe')).toContain(zh.editor.profileFollow);
     expect(rowOf(out, 'recipe')).toContain('data-checkpoint=""');
     expect(rowOf(out, 'recipe')).not.toContain('data-action="unpin-profile"');
   });
-  it('钉了 profile → 显示固定值，行尾「改为跟随部署」；semantic-v5 不列 TTS Prompt 快照', () => {
+  it('钉了 profile → 显示固定值，行尾「改为跟随部署」', () => {
     const out = render(<ModelEntryEditorView {...editorProps({ role: 'voice', title: zh.editor.editTitle(VOICE.label), draft: VOICE })} />);
     const row = rowOf(out, 'recipe');
     expect(row).toContain(zh.editor.profilePinned('cp1'));
-    // 两个音频键只有历史协议（v3 / v4）读：v5 条目即便存着 ttsPromptAudioPath，摘要里也不列
-    expect(row).not.toContain(zh.editor.ttsPrompt('/p.wav'));
     expect(row).toContain(zh.editor.recipeNotSaved);
     expect(row).toContain('data-checkpoint="cp1"');
     expect(row).toContain('data-action="unpin-profile"');

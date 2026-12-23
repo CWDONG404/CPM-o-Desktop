@@ -452,7 +452,7 @@ export class RuleGate extends ConfigurablePlugin<typeof ruleGateConfigSpec.schem
           const payload = speakPayloadSchema.parse(rule.action.payload);
           // input.standalone 形态：订阅方是 interaction-bridge 的前台通知器（attachFrontendNotifier，interaction.noticeOnRuleHit），
           // 它只在 o5-adapter.standaloneEnabled 打开且方言支持时经 input.standalone(origin=notice) 注入语音模型，
-          // 否则丢弃（v3 / realtime-plain 部署下 speak 规则只留 metrics / trace）；没有活跃语音会话时无人订阅、消息自然落空
+          // 否则丢弃（旧方言部署下 speak 规则只留 metrics / trace）；没有活跃语音会话时无人订阅、消息自然落空
           this.ctx.bus.publish({
             topic: BUS_TOPIC_CEREBELLUM_STANDALONE,
             priority: Math.max(rule.priority, BUS_PRIORITY.HIGH),

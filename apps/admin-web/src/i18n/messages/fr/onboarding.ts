@@ -18,8 +18,7 @@ export const onboarding: Shape<typeof zh> = {
       title: 'Modèle vocal (MiniCPM-o 5.5)',
       brief: 'Requis · modèle de conversation des sessions vocales',
       intro:
-        'C’est lui qui vous écoute et vous répond à voix haute dans les sessions vocales ; sans lui, impossible de commencer à parler. Saisissez l’adresse du service de modèle vocal, et un Token s’il exige une authentification. ' +
-        'Les réponses parlées sont activées par défaut : il faut donc aussi un audio de référence (audio TTS Prompt). Si vous hésitez sur le protocole ou l’audio, utilisez « Récupérer la recette native » ci-dessous pour les remplir automatiquement.',
+        'La session vocale l’utilise pour écouter et répondre — sans lui, impossible de parler. Saisissez l’adresse du service de modèle vocal et, si une authentification est nécessaire, le jeton.',
     },
     brain: {
       title: 'Modèle de tâches',
@@ -82,10 +81,6 @@ export const onboarding: Shape<typeof zh> = {
   preferences: {
     kwsTitle: 'Mot de réveil',
     kwsHint: 'Une fois « Appeler son nom pour parler » activé dans Réglages › Mascotte de bureau (désactivé par défaut), dire un mot de réveil d’ici lance la conversation ; désactivé, le worker de mot de réveil ne tourne pas',
-  },
-  voice: {
-    recipeTitle: 'Remplir automatiquement (facultatif)',
-    recipeHint: 'Si le service de modèle vocal fournit ses propres réglages recommandés (audio de référence, segments de prompt, etc.), récupérez-les en un clic : ils sont d’abord prévisualisés et rien n’est écrit avant votre confirmation. Enregistrez d’abord le point de terminaison du modèle ci-dessus.',
   },
   appearance: {
     continueHint: 'Rien ne vous empêche de continuer : passez à l’étape suivante et ajustez cela plus tard dans « Réglages › Apparence ».',

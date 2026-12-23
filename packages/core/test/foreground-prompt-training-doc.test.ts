@@ -42,9 +42,18 @@ afterEach(async () => {
 
 async function docScenario(): Promise<Context> {
   const ctx = await createLocaleHarness(contexts);
-  // 文档那份只有四个工具：关掉默认开着的另两个（retrieve_memory / open_url）
-  ctx.configCenter.set('o5-adapter', 'memoryRetrieveEnabled', false);
-  ctx.configCenter.set('o5-adapter', 'openUrlEnabled', false);
+  // 文档那份只有四个工具（show_card / web_search / calculate / delegate_task）：关掉其余开关
+  for (const [key, value] of Object.entries({
+    memoryRetrieveEnabled: false,
+    openUrlEnabled: false,
+    contentBlockEnabled: false,
+    timeEnabled: false,
+    cardEventEnabled: false,
+    locationEnabled: false,
+    mapSearchEnabled: false,
+    liveToolUpdateEnabled: false,
+    queryTaskProgressEnabled: false,
+  })) ctx.configCenter.set('o5-adapter', key, value);
   return ctx;
 }
 

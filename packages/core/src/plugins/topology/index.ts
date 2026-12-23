@@ -302,7 +302,7 @@ export class TopologyCenter {
         return base(flowStatus(runtime.sessionsActive > 0), `在册订阅者 ${subscriberCount}`);
       }
       case 'o5-adapter': {
-        const dialect = this.nsString('o5-adapter', 'dialect', 'semantic-v3');
+        const dialect = this.nsString('o5-adapter', 'dialect', 'semantic-v5');
         if (!this.nsEnabled('o5-adapter')) return base('disabled', '语音模型已停用（o5-adapter.enabled=false）', dialect);
         if (item?.status === 'fail') return base('error', item.detail, dialect);
         if (item?.status === 'warn') return base('degraded', item.detail, dialect);

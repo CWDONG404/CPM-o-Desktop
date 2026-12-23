@@ -40,7 +40,7 @@ import {
 } from '../src/plugins/interaction-bridge/reading-companion-tools';
 
 const BUILTIN = 'builtin:ref_minicpm_signature_fix.wav';
-const V4 = { dialect: 'semantic-v4', systemRefAudioPath: BUILTIN, ttsPromptAudioPath: BUILTIN, standaloneEnabled: true };
+const V4 = { dialect: 'semantic-v5', standaloneEnabled: true };
 const contexts: Context[] = [];
 const stubLlm: LlmClient = { chat: async () => ({ content: '好的。', toolCalls: [] }) };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -359,8 +359,8 @@ describe('伴读前台工具：bridge 回路', () => {
     expect(await result(h, 'tc_after')).toMatchObject({ status: 'failed', reason: 'no_tour' });
   });
 
-  it('通道不可用（v3）：用户点下一步不注入；模型下次 next 被告知「用户已经翻到第 N 步」、不多翻，再 next 才翻', async () => {
-    const h = await createHarness();
+  it('通道不可用（standalone 关闭）：用户点下一步不注入；模型下次 next 被告知「用户已经翻到第 N 步」、不多翻，再 next 才翻', async () => {
+    const h = await createHarness({ o5: { standaloneEnabled: false } });
     call(h.ctx, 'tc_t', 'page_tour', { action: 'start', blocks: '1,2,3' });
     await result(h, 'tc_t');
     // 用户在网页上点了「下一步」：扩展本地翻页并回发事件

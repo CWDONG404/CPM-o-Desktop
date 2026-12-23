@@ -13,7 +13,7 @@ export const shell = {
   },
   /** 语音模型链路判定措辞（store/voiceLink，纯函数同步取）。 */
   voiceLink: {
-    /** 端点描述里的协议后缀：`（协议 semantic-v3）`。 */
+    /** 端点描述里的协议后缀：`（协议 semantic-v5）`。 */
     dialect: (dialect: string): string => `（协议 ${dialect}）`,
     label: {
       loading: '链路状态未知',

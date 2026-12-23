@@ -171,9 +171,7 @@ async function setup(options: { v4?: boolean } = {}) {
       } as unknown as Context['recording']);
       ctx.provide('wireLedger', { record: noop, beginGeneration: noop, forgetSessions: noop } as unknown as Context['wireLedger']);
       if (options.v4 === true) {
-        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v4');
-        ctx.configCenter.set('o5-adapter', 'systemRefAudioPath', BUILTIN);
-        ctx.configCenter.set('o5-adapter', 'ttsPromptAudioPath', BUILTIN);
+        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
         ctx.configCenter.set('o5-adapter', 'standaloneEnabled', true);
       }
     },

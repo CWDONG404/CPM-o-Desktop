@@ -248,7 +248,7 @@ export class ForegroundArchive {
         if (Array.isArray(value)) return value.map((child, index) => extract(child, [...keys, index], mediaField));
         if (value && typeof value === 'object') {
           const object = value as Record<string, unknown>;
-          // 媒体键：v3 / 交互面老键 + semantic-v4（append 的 audio_base64、fc=false 垫片 voice.*_base64、
+          // 媒体键：交互面老键 + semantic-v5（append 的 audio_base64、fc=false 垫片 voice.*_base64、
           // init 音频引用 {source:'base64', format:'wav', data}）——媒体进 media 文件，不内联进 events
           return Object.fromEntries(Object.entries(object).map(([key, child]) => [key, extract(child, [...keys, key],
             ['audio', 'pcm', 'pcm16', 'jpeg', 'payload_b64', 'video_frames', 'audio_data'].includes(key) || key.endsWith('_b64') ||

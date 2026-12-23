@@ -62,7 +62,7 @@ declare module 'cordis' {
 
 /** 内置媒体键（精确匹配）：交互端帧（pcm/pcm16/jpeg）+ O5 wire（audio/payload_b64）。 */
 const DEFAULT_MEDIA_KEYS: readonly string[] = ['audio', 'pcm', 'pcm16', 'jpeg', 'payload_b64'];
-/** 内置媒体键后缀（_base64：semantic-v4 的 input.audio_base64 与 fc=false 垫片 voice.ref_audio_base64 / tts_ref_audio_base64）。 */
+/** 内置媒体键后缀（_base64：input.audio_base64 与 fc=false 垫片 voice.ref_audio_base64 / tts_ref_audio_base64）。 */
 const DEFAULT_MEDIA_KEY_SUFFIXES: readonly string[] = ['_b64', '_base64'];
 /** video_frames 数组：逐帧摘要化（对齐 duplexTrace 的专门分支）。 */
 const VIDEO_FRAMES_PATH_SUFFIX = 'video_frames';
@@ -131,7 +131,7 @@ function sanitizeValue(value: unknown, sctx: SanitizeContext, path: string): unk
     if (record.type === 'client.location.result' && (key === 'latitude' || key === 'longitude')) {
       out[key] = '[redacted]';
     } else if (record.source === 'base64' && key === 'data' && typeof child === 'string' && child.length > 0) {
-      // semantic-v4 init 音频引用 {source:'base64', format:'wav', data}（system audio 段 / tts_prompt_audio，各 ~260KB）
+      // init 音频引用 {source:'base64', format:'wav', data}（system audio 段 / tts_prompt_audio，各 ~260KB）
       out[key] = summarizeBase64(key, child, sctx, childPath, record.format === 'wav' ? 'audio' : 'base64');
     } else if (record.type === 'image.input' && key === 'data' && typeof child === 'string' && child.length > 0) {
       out[key] = summarizeBase64(

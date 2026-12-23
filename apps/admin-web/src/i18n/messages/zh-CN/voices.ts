@@ -26,14 +26,13 @@ export const voices = {
     title: '音色',
     intro: '语音模型说话用的声音。可以导入一段音频或现场录一段，做成自己的音色；会话开始时定下，换了从下一场会话开始生效。',
     /** 「音色」分组右侧说明栏的兜底（没有悬停条目时显示）。 */
-    paneHelp: '音色是语音模型说话的声音，由会话开始时上传给模型的一段参考音频决定。只对 MiniCPM-o 5.5 semantic-v4 语音模型生效；semantic-v3、realtime-plain 和 GPT-Live 不用这里的音色。音色在会话开始时定下，改了从下一场会话开始生效。可以选一个预置音色，也可以导入一段音频或现场录一段，做成自己的音色。',
+    paneHelp: '音色是语音模型说话的声音。semantic-v5 语音模型用「参考音频语言」选择中文或英文音色，不上传本机参考音频；GPT-Live 等第三方服务商用各自的音色设置。音色改了从下一场会话开始生效。',
     importAction: '导入音频',
     recordAction: '录一段',
     presetsTitle: '预置音色',
     mineTitle: '我的音色',
     mineEmpty: '还没有自己的音色：导入一段音频或录一段，就能用你想要的声音说话。',
     loadFailed: (reason: string): string => `音色库加载失败：${reason}`,
-    /** 当前运行协议不是 semantic-v4：Alert 标题 + 各协议一句原因。 */
     unavailableTitle: '当前语音模型用不了这里的音色',
     unavailableManage: '音色库照常可以试听、导入和管理。',
     locked: (file: string): string => `音色由配置文件 ${file} 指定，这里不能选用；要换请改配置文件后重启。音色库照常可以试听和管理。`,
@@ -46,10 +45,8 @@ export const voices = {
   /** 选用不可用的原因（按当前运行协议）。 */
   unavailable: {
     loading: '正在读取语音模型设置…',
-    semanticV3: '当前语音模型是 semantic-v3：它的参考音频是部署服务器上的文件，这里的音色用不上；换成 semantic-v4 的模型后才能选用。',
-    realtimePlain: '当前语音模型（realtime-plain）的音色由部署侧固定，这里的音色用不上。',
     gptLive: 'GPT-Live 用自己的音色名，在模型条目里设置。',
-    other: (dialect: string): string => `当前语音模型（${dialect}）用不了这里的音色，只有 semantic-v4 的模型可以选用。`,
+    other: (dialect: string): string => `当前语音模型（${dialect}）用不了这里的音色，只有 semantic-v5 的模型可以选用。`,
   },
   /** 音色卡片。 */
   card: {

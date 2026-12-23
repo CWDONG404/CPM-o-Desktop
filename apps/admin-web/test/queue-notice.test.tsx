@@ -84,7 +84,7 @@ function renderBar(props: React.ComponentProps<typeof LinkStatusBar> = { problem
     label: '语音模型',
     fields: [
       { key: 'backendWsUrl', value: ENDPOINT },
-      { key: 'dialect', value: 'semantic-v3' },
+      { key: 'dialect', value: 'semantic-v5' },
     ],
   });
   return renderToStaticMarkup(

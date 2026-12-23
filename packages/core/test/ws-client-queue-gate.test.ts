@@ -9,11 +9,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer, type WebSocket as ServerWs } from 'ws';
 import type { O5ClientEvent } from '@cpmo/protocol';
 import { O5WsClient } from '../src/plugins/o5-adapter/ws-client';
-import { RealtimePlainCodec, SemanticV3Codec, type WireLifecycleEvent } from '../src/plugins/o5-adapter/wire-dialect';
+import { SemanticV5Codec, type WireLifecycleEvent } from '../src/plugins/o5-adapter/wire-dialect';
 
 const INIT: O5ClientEvent = {
   type: 'session.init',
-  protocol_version: '3',
+  protocol_version: '5',
   mode: 'full_duplex',
   fc_duplex: true,
   generate_audio: false,
@@ -73,7 +73,7 @@ async function settle(ms = 50): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-describe('O5WsClient 队列门控（semantic-v3）', () => {
+describe('O5WsClient 队列门控（semantic-v5）', () => {
   const cleanups: Array<() => void> = [];
   afterEach(() => {
     for (const fn of cleanups.splice(0)) fn();
@@ -82,7 +82,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
   it('queue_done 前 init 缓存不发，queue_done 后按序冲刷', async () => {
     const harness = await startServer();
     cleanups.push(harness.close);
-    const client = new O5WsClient(harness.url, { codec: new SemanticV3Codec() });
+    const client = new O5WsClient(harness.url, { codec: new SemanticV5Codec() });
     cleanups.push(() => client.close());
     client.send(INIT); // 连接前排队
     await client.connect();
@@ -104,7 +104,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
     const harness = await startServer();
     cleanups.push(harness.close);
     const client = new O5WsClient(harness.url, {
-      codec: new SemanticV3Codec(),
+      codec: new SemanticV5Codec(),
       queueDoneTimeoutMs: 60,
     });
     cleanups.push(() => client.close());
@@ -125,7 +125,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
   it('排队进度续期：进度一直在来就一直等（总时长远超超时），queue_done 才放行 init', async () => {
     const harness = await startServer();
     cleanups.push(harness.close);
-    const client = new O5WsClient(harness.url, { codec: new SemanticV3Codec(), queueDoneTimeoutMs: 300 });
+    const client = new O5WsClient(harness.url, { codec: new SemanticV5Codec(), queueDoneTimeoutMs: 300 });
     cleanups.push(() => client.close());
     const lifecycles: WireLifecycleEvent[] = [];
     client.onLifecycle((event) => lifecycles.push(event));
@@ -153,7 +153,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
   it('排队进度停了：从最后一条进度起算静默超时，报 queue_gate_timeout（说明带最后位置），init 不发', async () => {
     const harness = await startServer();
     cleanups.push(harness.close);
-    const client = new O5WsClient(harness.url, { codec: new SemanticV3Codec(), queueDoneTimeoutMs: 300 });
+    const client = new O5WsClient(harness.url, { codec: new SemanticV5Codec(), queueDoneTimeoutMs: 300 });
     cleanups.push(() => client.close());
     const lifecycles: WireLifecycleEvent[] = [];
     client.onLifecycle((event) => lifecycles.push(event));
@@ -181,7 +181,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
   it('门已开后迟到的排队帧不再起计时：会话中途不会误报 queue_gate_timeout', async () => {
     const harness = await startServer();
     cleanups.push(harness.close);
-    const client = new O5WsClient(harness.url, { codec: new SemanticV3Codec(), queueDoneTimeoutMs: 100 });
+    const client = new O5WsClient(harness.url, { codec: new SemanticV5Codec(), queueDoneTimeoutMs: 100 });
     cleanups.push(() => client.close());
     const lifecycles: WireLifecycleEvent[] = [];
     client.onLifecycle((event) => lifecycles.push(event));
@@ -202,7 +202,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
     cleanups.push(harness.close);
     const dropped: Array<[string, string]> = [];
     const client = new O5WsClient(harness.url, {
-      codec: new SemanticV3Codec(),
+      codec: new SemanticV5Codec(),
       onOutboxDropped: (event, reason) => dropped.push([event.input_id, reason]),
     });
     cleanups.push(() => client.close());
@@ -236,7 +236,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
   it('没排队（网关有空闲 worker 直接 queue_done）不收紧：门控期间攒下的照常冲刷', async () => {
     const harness = await startServer();
     cleanups.push(harness.close);
-    const client = new O5WsClient(harness.url, { codec: new SemanticV3Codec() });
+    const client = new O5WsClient(harness.url, { codec: new SemanticV5Codec() });
     cleanups.push(() => client.close());
     client.send(INIT);
     await client.connect();
@@ -250,7 +250,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
   it('直连 worker 兜底：session.created 也开门（无队列帧的端点不误伤）', async () => {
     const harness = await startServer();
     cleanups.push(harness.close);
-    const client = new O5WsClient(harness.url, { codec: new SemanticV3Codec() });
+    const client = new O5WsClient(harness.url, { codec: new SemanticV5Codec() });
     cleanups.push(() => client.close());
     client.send(INIT);
     await client.connect();
@@ -264,7 +264,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
   it('关闭队列门控（直连 worker，无队列帧）：连接即冲刷，不等 queue_done', async () => {
     const harness = await startServer();
     cleanups.push(harness.close);
-    const client = new O5WsClient(harness.url, { codec: new SemanticV3Codec(), queueGate: false });
+    const client = new O5WsClient(harness.url, { codec: new SemanticV5Codec(), queueGate: false });
     cleanups.push(() => client.close());
     client.send(INIT);
     await client.connect();
@@ -275,7 +275,7 @@ describe('O5WsClient 队列门控（semantic-v3）', () => {
   });
 });
 
-describe('O5WsClient created 门控（realtime-plain）', () => {
+describe('O5WsClient created 门控（semantic-v5）', () => {
   let cleanup: Array<() => void> = [];
   afterEach(() => {
     for (const fn of cleanup.splice(0)) fn();
@@ -291,7 +291,7 @@ describe('O5WsClient created 门控（realtime-plain）', () => {
     const harness = await startServer();
     cleanup.push(harness.close);
     const client = new O5WsClient(harness.url, {
-      codec: new RealtimePlainCodec(),
+      codec: new SemanticV5Codec(),
       queueGate: true,
       holdInputUntilCreated: true,
     });
@@ -321,7 +321,7 @@ describe('O5WsClient created 门控（realtime-plain）', () => {
     cleanup.push(harness.close);
     const lifecycles: WireLifecycleEvent[] = [];
     const client = new O5WsClient(harness.url, {
-      codec: new RealtimePlainCodec(),
+      codec: new SemanticV5Codec(),
       queueGate: true,
       holdInputUntilCreated: true,
       queueDoneTimeoutMs: 150,

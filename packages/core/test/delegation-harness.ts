@@ -149,7 +149,7 @@ export async function createHarness(options: HarnessOptions = {}) {
   ctx.configCenter.set('o5-adapter', 'backendWsUrl', 'ws://o5.invalid/v1/realtime'); // 连接由测试注入，端点只需「已配置」
   ctx.configCenter.set('brain', 'warmupEnabled', false);
   ctx.configCenter.set('brain', 'systemPrompt', 'Custom background prompt');
-  if (options.progress) ctx.configCenter.set('o5-adapter', 'queryTaskProgressEnabled', true);
+  if (options.progress !== undefined) ctx.configCenter.set('o5-adapter', 'queryTaskProgressEnabled', options.progress);
   if (options.legacy === 'db') {
     ctx.configCenter.set('brain', 'pipeMode', false);
     ctx.configCenter.set('o5-adapter', 'delegationControlEnabled', true);

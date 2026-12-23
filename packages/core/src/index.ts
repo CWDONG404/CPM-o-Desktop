@@ -118,8 +118,7 @@ export {
   type CuaLiveToolCall,
   type CuaLiveCallOutcome,
 } from './plugins/cua';
-// 语音模型（MiniCPM-o 5.5）部署原生配方网关（POST /o5/native-recipe：设置页「拉取部署原生配方」数据源）
-export { O5Adapter, createO5RecipeGateway, o5ConfigSpec, filterForegroundTools } from './plugins/o5-adapter';
+export { O5Adapter, o5ConfigSpec, filterForegroundTools } from './plugins/o5-adapter';
 export {
   InteractionBridgeCenter,
   createInteractionBridgeGateway,

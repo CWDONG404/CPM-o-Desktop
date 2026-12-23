@@ -1,5 +1,5 @@
 /**
- * 隧道模式真实链路：假评测平台 ⇄ eval-bridge（hello.protocol 协商）⇄ interaction-bridge ⇄ 真实 O5 适配器 ⇄ 桩 O5（semantic-v3 wire）；
+ * 隧道模式真实链路：假评测平台 ⇄ eval-bridge（hello.protocol 协商）⇄ interaction-bridge ⇄ 真实 O5 适配器 ⇄ 桩 O5（semantic-v5 wire）；
  * delegate_task → 真实 brain ⇄ 桩 LLM。ready 之后这条 WS 切为所协商的协议，harness 当服务端、假平台按平台侧 Go 客户端的顺序讲话
  * （o5：等 queue_done → init → 等 created → 逐 unit 等 committed → 收 spoken.delta/end → close → closed；gpt_live：start → started →
  * input_audio.append → 连续 output_audio.delta → delegation.created → commentary → close → closed）。
@@ -122,7 +122,6 @@ async function createHarness(options: { o5Url?: string; llmEndpoint?: string } =
   ctx.plugin(configCenterPlugin);
   await ctx.start();
   if (options.o5Url !== undefined) ctx.configCenter.set('o5-adapter', 'backendWsUrl', options.o5Url);
-  ctx.configCenter.set('o5-adapter', 'ttsPromptAudioPath', '/stub/ref.wav');
   if (options.llmEndpoint !== undefined) {
     ctx.configCenter.set('brain', 'endpoint', options.llmEndpoint);
     ctx.configCenter.set('brain', 'model', 'stub-model');

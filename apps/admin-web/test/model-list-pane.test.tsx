@@ -3,7 +3,7 @@
  * - 分区模型纯函数 savedListModelOf：使用中条目 / 三种列表态 / 运行键摘要 / 配置文件提示；entrySummary / entryHelpMeta / agentsSummary；
  *   前台条目按服务商显示（MiniCPM-o 5.5 摘要「服务商 · WS 地址」、GPT-Live「服务商 · host」；解释面板「服务商」条目；协议固定的服务商不列协议条目
  *   （omni 的词表只剩 semantic-v5，GPT-Live 只有 gpt-live）、GPT-Live 条目没有配方条目、
- *   有模型名 / 音色条目，可以「使用」）；运行协议 gpt-live 时虚拟行记 GPT-Live、标题行不出「拉取原生配方」、「高级设置（N）」按协议扣键；
+ *   有模型名 / 音色条目，可以「使用」）；运行协议 gpt-live 时虚拟行记 GPT-Live、「高级设置（N）」按协议扣键；
  * - ModelListPaneView 静态渲染：两分区各一行标题 + 条目行（名称在前、控件在后）、「使用中」标记每分区只一条、非使用中才有「使用」、
  *   整行可点（role=button）、说明不渲染在行里；file 锁态无任何按钮；键不存在的降级文案 + 虚拟「当前配置」行；空列表文案；
  * - 「更多模型能力」四行：状态点 + 名称 + 状态词 + 「配置 ›」（二级弹窗）/ 子智能体行去能力页；
@@ -55,7 +55,7 @@ function field(key: string, value: unknown, extra: Partial<ConfigFieldDescriptor
   };
 }
 
-const VOICE_A: SavedVoiceEndpoint = { id: 've_a', label: 'V3 本机', backendWsUrl: 'wss://h:1/v1/realtime', dialect: 'semantic-v3', checkpointProfileId: 'cp_demo3', createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_000 };
+const VOICE_A: SavedVoiceEndpoint = { id: 've_a', label: 'V3 本机', backendWsUrl: 'wss://h:1/v1/realtime', dialect: 'semantic-v5', checkpointProfileId: 'cp_demo3', createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_000 };
 const VOICE_B: SavedVoiceEndpoint = { id: 've_b', label: '850187 测试', backendWsUrl: 'ws://10.0.0.2:8080', backendToken: 'tok-0123456789', note: '临时', createdAt: 1_700_000_100_000, updatedAt: 1_700_000_200_000 };
 const VOICE_LIVE: SavedVoiceEndpoint = { id: 've_live', label: 'GPT-Live', provider: 'gpt-live', backendWsUrl: 'wss://api.openai.com/v1/live/sessions', backendToken: 'sk-live0123456789', createdAt: 3, updatedAt: 3 };
 const LIVE_URL = 'wss://gw.example.com/v1/live/sessions';
@@ -64,7 +64,7 @@ const BRAIN_A: SavedBrainModel = { id: 'bm_a', label: 'DeepSeek', provider: 'dee
 const BRAIN_B: SavedBrainModel = { id: 'bm_b', label: 'LLM Center', provider: 'custom', endpoint: 'https://llm.ea.example/v1', model: 'glm-5.2', createdAt: 2, updatedAt: 2 };
 
 function voiceDescriptor(opts: { url?: string; list?: unknown; withList?: boolean; source?: ConfigFieldDescriptor['source']; dialect?: string; extra?: ConfigFieldDescriptor[] } = {}): ConfigNamespaceDescriptor {
-  const { url = 'wss://h:1/v1/realtime', list = [VOICE_A, VOICE_B], withList = true, source, dialect = 'semantic-v3', extra = [] } = opts;
+  const { url = 'wss://h:1/v1/realtime', list = [VOICE_A, VOICE_B], withList = true, source, dialect = 'semantic-v5', extra = [] } = opts;
   return {
     namespace: 'o5-adapter',
     label: 'Voice model',
@@ -73,9 +73,8 @@ function voiceDescriptor(opts: { url?: string; list?: unknown; withList?: boolea
     fields: [
       field('backendWsUrl', url),
       { ...field('backendToken', { set: false, masked: '' }), kind: 'secret' },
-      field('dialect', dialect, { kind: 'enum', enumOptions: ['semantic-v3', 'realtime-plain', 'gpt-live'] }),
+      field('dialect', dialect, { kind: 'enum', enumOptions: ['semantic-v5', 'gpt-live', 'moss-live', 'gemini-live', 'qwen-omni-realtime'] }),
       field('checkpointProfileId', 'cp_demo3', { tier: 'advanced' }),
-      field('ttsPromptAudioPath', '', { tier: 'advanced' }),
       ...extra,
       ...(withList ? [field('savedEndpoints', list, { tier: 'advanced', ...(source !== undefined ? { source, sourceFile: '/Users/me/.cpm-harness/config.json' } : {}) })] : []),
     ],
@@ -165,7 +164,7 @@ describe('savedListModelOf / entrySummary / entryHelpMeta', () => {
     expect(voice).toMatchObject({ role: 'voice', state: 'editable', activeId: 've_a', runtimeConfigured: true });
     expect(voice.activeState).toMatchObject({ tone: 'ok', source: 'precheck' });
     expect(zh.settings.modelsPanel.voice.providers.omni).toBe(OMNI);
-    expect(voice.runtimeSummary).toBe(`${OMNI} · wss://h:1/v1/realtime · semantic-v3`);
+    expect(voice.runtimeSummary).toBe(`${OMNI} · wss://h:1/v1/realtime · semantic-v5`);
     expect(brain).toMatchObject({ activeId: 'bm_a', runtimeSummary: 'deepseek-chat · api.deepseek.com' });
     const connected = savedListModelOf({ role: 'voice', descriptor: voiceDescriptor(), precheck: PRECHECK, link: { state: 'connected' } }, zh);
     expect(connected.activeState).toMatchObject({ tone: 'ok', text: '已连接', source: 'link' });
@@ -226,8 +225,8 @@ describe('savedListModelOf / entrySummary / entryHelpMeta', () => {
 
 describe('ModelListPaneView 静态渲染', () => {
   const { voice, brain } = models();
-  const html = render(<ModelListPaneView voice={voice} brain={brain} recipeAction={<span data-testid="recipe" />} {...handlers} />);
-  it('两张卡各有标题 + 一句说明 + 「添加模型」；前台卡底栏带拉取配方；条目行：服务商标记 → 名称 / 服务商短名 → 右侧按钮，说明不在行里', () => {
+  const html = render(<ModelListPaneView voice={voice} brain={brain} {...handlers} />);
+  it('两张卡各有标题 + 一句说明 + 「添加模型」；条目行：服务商标记 → 名称 / 服务商短名 → 右侧按钮，说明不在行里', () => {
     expect(html).toContain('data-role="voice"');
     expect(html).toContain('data-role="brain"');
     expect(html).toContain(zh.settings.modelsPanel.voice.title);
@@ -235,8 +234,6 @@ describe('ModelListPaneView 静态渲染', () => {
     expect(html).toContain(zh.settings.modelsPanel.voice.description);
     expect(html).toContain(zh.settings.modelsPanel.brain.description);
     expect(count(html, 'cpm-model-add')).toBe(2);
-    expect(html).toContain('data-testid="recipe"');
-    expect(html.indexOf('data-testid="recipe"')).toBeGreaterThan(html.indexOf('cpm-model-card-foot'));
     const row = entryOf(html, 've_b');
     expect(row.indexOf('cpm-model-mark')).toBeLessThan(row.indexOf('cpm-model-entry-name'));
     expect(row.indexOf('cpm-model-entry-name')).toBeLessThan(row.indexOf('cpm-model-entry-actions'));
@@ -294,7 +291,7 @@ describe('ModelListPaneView 静态渲染', () => {
     expect(out).toContain(zh.settings.modelsPanel.list.unsupported);
     expect(out).toContain('data-key="runtime"');
     expect(out).toContain(zh.settings.modelsPanel.list.currentConfig);
-    expect(out).toContain(`${OMNI} · wss://h:1/v1/realtime · semantic-v3`);
+    expect(out).toContain(`${OMNI} · wss://h:1/v1/realtime · semantic-v5`);
     expect(entryOf(out, 'runtime')).toContain('data-status="ok"');
     expect(count(out, 'cpm-model-edit"')).toBe(1);
     expect(out).not.toContain('cpm-model-add');
@@ -315,15 +312,12 @@ describe('ModelListPaneView 静态渲染', () => {
     expect(row).toContain('cpm-model-use"');
     expect(count(out, 'cpm-model-use"')).toBe(1);
   });
-  it('运行协议 gpt-live：GPT-Live 条目「使用中」、MiniCPM-o 5.5 条目可「使用」；虚拟行记 GPT-Live；标题行不出「拉取原生配方」', () => {
+  it('运行协议 gpt-live：GPT-Live 条目「使用中」、MiniCPM-o 5.5 条目可「使用」；虚拟行记 GPT-Live', () => {
     const live = savedListModelOf({ role: 'voice', descriptor: liveDescriptor(), precheck: PRECHECK, link: { state: 'ready' } }, zh);
     expect(live).toMatchObject({ activeId: 've_org', dialect: 'gpt-live' });
-    const out = render(<ModelListPaneView voice={live} brain={brain} recipeAction={<span data-testid="recipe" />} {...handlers} />);
+    const out = render(<ModelListPaneView voice={live} brain={brain} {...handlers} />);
     expect(entryOf(out, 've_org')).toContain('cpm-model-entry-inuse');
     expect(entryOf(out, 've_a')).toContain('cpm-model-use"');
-    expect(out).not.toContain('data-testid="recipe"');
-    // MiniCPM-o 5.5 协议下照常有
-    expect(render(<ModelListPaneView voice={voice} brain={brain} recipeAction={<span data-testid="recipe" />} {...handlers} />)).toContain('data-testid="recipe"');
     const legacy = savedListModelOf({ role: 'voice', descriptor: liveDescriptor({ withList: false }), precheck: PRECHECK, link: { state: 'ready' } }, zh);
     expect(legacy.runtimeSummary).toBe(`OpenAI GPT-Live · ${LIVE_URL} · gpt-live`);
   });
@@ -339,7 +333,7 @@ describe('ModelListPaneView 静态渲染', () => {
     expect(out).not.toContain('data-key="bm_');
   });
   it('某一面加载失败（props 缺省）时只渲染另一分区', () => {
-    const out = render(<ModelListPaneView brain={brain} recipeAction={null} {...handlers} />);
+    const out = render(<ModelListPaneView brain={brain} {...handlers} />);
     expect(out).not.toContain('data-role="voice"');
     expect(out).toContain('data-role="brain"');
   });
@@ -364,9 +358,9 @@ describe('分区标题行「高级设置（N）›」（10-10：0.2.13 弹窗后
     const voiceLink = linkOf(sectionOf(html, 'voice'));
     expect(voiceLink).toContain('data-namespace="o5-adapter"');
     expect(voiceLink).toContain('data-tier="all"');
-    // checkpointProfileId / ttsPromptAudioPath；backendWsUrl / backendToken / dialect / refAudioLang / savedEndpoints / showCardEnabled 不算
+    // checkpointProfileId；backendWsUrl / backendToken / dialect / refAudioLang / savedEndpoints / showCardEnabled 不算
     //（refAudioLang 归条目编辑器的「参考音频语言」行管，和协议同一档），voice 归「音色」分组（fieldHomes，10-18）也不算
-    expect(voiceLink).toContain('data-count="2"');
+    expect(voiceLink).toContain('data-count="1"');
     const brainLink = linkOf(sectionOf(html, 'brain'));
     expect(brainLink).toContain('data-namespace="brain"');
     expect(brainLink).toContain('data-tier="all"');
@@ -378,7 +372,7 @@ describe('分区标题行「高级设置（N）›」（10-10：0.2.13 弹窗后
     expect(head.indexOf('cpm-cfg-advanced-link')).toBeLessThan(head.indexOf('cpm-model-add'));
   });
 
-  it('前台 N 跟着运行协议变：gpt-live 扣 MiniCPM-o 5.5 专用键（profile / TTS Prompt / Token2Wav 音色），MiniCPM-o 5.5 扣 liveModel / liveVoice', () => {
+  it('前台 N 跟着运行协议变：gpt-live 扣 MiniCPM-o 5.5 专用键（profile / Token2Wav 音色），MiniCPM-o 5.5 扣 liveModel / liveVoice', () => {
     const extra = [field('showCardEnabled', true), field('voice', 'default_zh'), field('refAudioLang', 'zh', { tier: 'advanced' }), field('tlsInsecureSkipVerify', false, { tier: 'advanced' }), field('liveModel', 'gpt-live-1', { tier: 'advanced' }), field('liveVoice', 'cedar', { tier: 'advanced' })];
     const o5 = voiceDescriptor({ extra });
     const live = voiceDescriptor({ url: LIVE_URL, dialect: 'gpt-live', list: [VOICE_A, VOICE_ORG_LIVE], extra });
@@ -387,8 +381,8 @@ describe('分区标题行「高级设置（N）›」（10-10：0.2.13 弹窗后
       client.setQueryData(['config', 'o5-adapter'], o5);
       const o5Model = savedListModelOf({ role: 'voice', descriptor: o5, precheck: PRECHECK }, zh);
       expect(o5Model.advancedExclude).toContain('liveModel');
-      // checkpointProfileId / ttsPromptAudioPath / tlsInsecureSkipVerify（voice 归「音色」分组、refAudioLang 归条目，都不在这里）
-      expect(linkOf(render(<SavedModelListView model={o5Model} title="t" {...handlers} />))).toContain('data-count="3"');
+      // checkpointProfileId / tlsInsecureSkipVerify（voice 归「音色」分组、refAudioLang 归条目，都不在这里）
+      expect(linkOf(render(<SavedModelListView model={o5Model} title="t" {...handlers} />))).toContain('data-count="2"');
       client.setQueryData(['config', 'o5-adapter'], live);
       const liveModel = savedListModelOf({ role: 'voice', descriptor: live, precheck: PRECHECK }, zh);
       expect(liveModel.advancedExclude).toContain('checkpointProfileId');
@@ -442,7 +436,7 @@ describe('六语', () => {
       const voice = savedListModelOf({ role: 'voice', descriptor: voiceDescriptor(), precheck: PRECHECK, link: { state: 'ready' } }, m);
       const brain = savedListModelOf({ role: 'brain', descriptor: brainDescriptor({ list: [BRAIN_A, { ...BRAIN_B, label: 'Center' }] }), precheck: PRECHECK }, m);
       const rows = moreModelRows({ precheck: PRECHECK, asr: undefined, router: { model: '', baseUrl: '' }, embeddingProvider: 'local' }, m);
-      const html = render(<ModelListPaneView voice={voice} brain={{ ...brain, entries: brain.entries.map((entry) => ({ ...entry, label: entry.label.replace(/[^\x20-\x7e]/g, 'x') })) }} recipeAction={null} more={<MoreModelRowsView rows={rows} />} {...handlers} />, locale);
+      const html = render(<ModelListPaneView voice={voice} brain={{ ...brain, entries: brain.entries.map((entry) => ({ ...entry, label: entry.label.replace(/[^\x20-\x7e]/g, 'x') })) }} more={<MoreModelRowsView rows={rows} />} {...handlers} />, locale);
       expect(html.replace(/undefined_list/g, '')).not.toContain('undefined');
       expect(html).toContain(m.settings.modelsPanel.list.inUse);
       expect(html).toContain(m.settings.modelsPanel.list.add);

@@ -64,7 +64,7 @@ export const METRIC_KIND = {
   /**
    * 后台经 input.standalone 独立通知前台模型（计数事件 value=1，sessionId=本会话；payload {origin, dedupeKey?, chars}）：
    * origin=notice 是无管道通知（任务无管道收尾 / 规则闸 speak / 开场回顾），prompt / progress 是提问口播与主动进度。
-   * 只在 o5-adapter.standaloneEnabled 打开且方言支持时才会有样本——v3 / realtime-plain 部署永远是 0。
+   * 只在 o5-adapter.standaloneEnabled 打开且方言支持时才会有样本——旧方言部署永远是 0。
    */
   STANDALONE_NOTICE: 'standalone_notice',
 } as const;

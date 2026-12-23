@@ -131,7 +131,7 @@ describe('deriveSetupSummary · 前台协议', () => {
   it('voiceDialect=gpt-live：语音模型行写「语音模型（GPT-Live）」，状态 / 落点不变；阻塞摘要跟着换名；其它协议 / 缺省仍是 MiniCPM-o 5.5', () => {
     const items = [item('o5-adapter', 'fail'), item('brain', 'ok')];
     const live = deriveSetupSummary(items, zhCN.setup, { voiceDialect: 'gpt-live' });
-    const o5 = deriveSetupSummary(items, zhCN.setup, { voiceDialect: 'semantic-v3' });
+    const o5 = deriveSetupSummary(items, zhCN.setup, { voiceDialect: 'semantic-v5' });
     const voiceOf = (summary: ReturnType<typeof deriveSetupSummary>) => summary.rows.find((row) => row.key === 'o5-adapter')!;
     expect(voiceOf(live)).toMatchObject({ title: '语音模型（GPT-Live）', why: zhCN.setup.o5AdapterGptLive.why, state: 'fail', href: '/settings?ns=o5-adapter&field=backendWsUrl' });
     expect(voiceOf(o5).title).toBe('语音模型（MiniCPM-o 5.5）');

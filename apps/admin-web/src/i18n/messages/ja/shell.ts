@@ -136,7 +136,6 @@ export const shell: Shape<typeof zh> = {
       loading: '接続状態は不明です',
       unconfigured: '音声モデルが未設定です',
       misconfigured: '音声モデルの設定に誤りがあります',
-      refAudioUnavailable: '参照音声を使用できません',
       ready: '音声モデルは設定済みです',
       connecting: '音声モデルに接続しています…',
       queued: ({ position, length, wait }: { position?: number; length?: number; wait?: string }): string => {

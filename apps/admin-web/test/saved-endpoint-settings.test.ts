@@ -3,8 +3,8 @@
  * - endpointSettingsOf：只收类型对的五项，`[]` / `{}` / `false` 照收，壳文本段原样不 trim，数组 / 对象复制一份；
  * - parse / normalize 往返不丢（omni 条目另外补上 refAudioLang 缺省）；「使用」：老条目（五项一个没存）就只写主键；MiniCPM-o 5.5 存了才写（含 false / [] / {}）；GPT-Live 只写 TLS；
  * - writableActivation：旧核心没有的键 / 配置文件提供的键不写，其余原样；
- * - 运行键读取 voiceRuntimeOf、首次迁移 importRuntimeEntry 快照 TLS 与配方（v4 另记 standalone / 解码策略）；
- * - 编辑器的三态与收尾：tlsChoiceOf / standaloneChoiceOf、withDialect（改选 v4 定成开）、settleEntrySettings、换服务商保留 TLS 清 MiniCPM-o 5.5 四项；
+ * - 运行键读取 voiceRuntimeOf、首次迁移 importRuntimeEntry 快照 TLS / standalone / 配方；
+ * - 编辑器的三态与收尾：tlsChoiceOf / standaloneChoiceOf、withDialect（改选 semantic-v5 定成开）、settleEntrySettings、换服务商保留 TLS 清 MiniCPM-o 5.5 四项；
  * - 回滚防线：@cpmo/protocol 的 savedVoiceEndpointSchema 声明了全部五个键（没声明的键会被 zod 静默剥掉），解码策略词表同源。
  */
 import { savedVoiceEndpointSchema, SAVED_VOICE_DECODING_POLICIES } from '@cpmo/protocol';
@@ -32,8 +32,8 @@ import {
 import type { ConfigFieldDescriptor, ConfigNamespaceDescriptor } from '../src/types/api';
 
 const SHELL = ['你是面壁小钢炮。\n'];
-const V3: SavedVoiceEndpoint = { id: 've_3', label: 'F9T3', provider: 'omni', backendWsUrl: 'wss://a:1/v1', dialect: 'semantic-v3', createdAt: 1, updatedAt: 1 };
-const V4: SavedVoiceEndpoint = { id: 've_4', label: 'v4', provider: 'omni', backendWsUrl: 'wss://b:2/e/x/v1/realtime', dialect: 'semantic-v4', createdAt: 2, updatedAt: 2 };
+const V3: SavedVoiceEndpoint = { id: 've_3', label: 'F9T3', provider: 'omni', backendWsUrl: 'wss://a:1/v1', dialect: 'semantic-v5', createdAt: 1, updatedAt: 1 };
+const V4: SavedVoiceEndpoint = { id: 've_4', label: 'v4', provider: 'omni', backendWsUrl: 'wss://b:2/e/x/v1/realtime', dialect: 'semantic-v5', createdAt: 2, updatedAt: 2 };
 const LIVE: SavedVoiceEndpoint = { id: 've_l', label: 'Live', provider: 'gpt-live', backendWsUrl: 'wss://gw/v1/live/sessions', dialect: 'gpt-live', createdAt: 3, updatedAt: 3 };
 const FULL = { tlsInsecureSkipVerify: false, standaloneEnabled: true, systemSegments: SHELL, unitPolicy: {}, decodingPolicy: 'constrained_decoding' as const };
 
@@ -79,38 +79,34 @@ describe('「使用」写回', () => {
   it('MiniCPM-o 5.5 存了才写（false / [] / {} 也写）；GPT-Live 只写 TLS，不写 MiniCPM-o 5.5 四项', () => {
     expect(activationPayload('voice', { ...V4, ...FULL })).toMatchObject({ dialect: 'semantic-v5', ...FULL });
     expect(activationPayload('voice', { ...V3, systemSegments: [], unitPolicy: {} })).toMatchObject({ systemSegments: [], unitPolicy: {} });
-    // semantic-v5 不读两个 init 音频键（core 的 resolveAudioPlan 对它直接返回空计划）：条目存了也不写
-    const withAudio = activationPayload('voice', { ...V3, ttsPromptAudioPath: '/a.wav', systemRefAudioPath: '/b.wav' });
-    for (const key of ['ttsPromptAudioPath', 'systemRefAudioPath']) expect(withAudio, key).not.toHaveProperty(key);
     const live = activationPayload('voice', { ...LIVE, ...FULL, tlsInsecureSkipVerify: true });
     expect(live.tlsInsecureSkipVerify).toBe(true);
     for (const key of ['standaloneEnabled', 'systemSegments', 'unitPolicy', 'decodingPolicy']) expect(live, key).not.toHaveProperty(key);
   });
   it('writableActivation：配置面里没有该键（旧核心）或由配置文件提供 → 去掉；主键与其余键原样；配置面没到 → 原样', () => {
-    const values = { backendWsUrl: 'wss://b', dialect: 'semantic-v4', tlsInsecureSkipVerify: true, standaloneEnabled: true, unitPolicy: {} };
-    const descriptor = o5({ backendWsUrl: '', dialect: 'semantic-v3', tlsInsecureSkipVerify: false, unitPolicy: { a: 1 } }, { unitPolicy: { source: 'file', sourceFile: '/x/config.json' } });
-    expect(writableActivation(values, descriptor)).toEqual({ backendWsUrl: 'wss://b', dialect: 'semantic-v4', tlsInsecureSkipVerify: true });
+    const values = { backendWsUrl: 'wss://b', dialect: 'semantic-v5', tlsInsecureSkipVerify: true, standaloneEnabled: true, unitPolicy: {} };
+    const descriptor = o5({ backendWsUrl: '', dialect: 'semantic-v5', tlsInsecureSkipVerify: false, unitPolicy: { a: 1 } }, { unitPolicy: { source: 'file', sourceFile: '/x/config.json' } });
+    expect(writableActivation(values, descriptor)).toEqual({ backendWsUrl: 'wss://b', dialect: 'semantic-v5', tlsInsecureSkipVerify: true });
     expect(writableActivation(values, undefined)).toEqual(values);
   });
 });
 
 describe('运行键读取 / 首次迁移', () => {
   const runtime = (dialect: string): ConfigNamespaceDescriptor =>
-    o5({ backendWsUrl: 'wss://run/e/x/v1/realtime', dialect, tlsInsecureSkipVerify: true, standaloneEnabled: false, systemSegments: SHELL, unitPolicy: { decode_ms_per_step: 40 }, decodingPolicy: 'raise_protocol_error', systemRefAudioPath: '/s.wav', ttsPromptAudioPath: '', savedEndpoints: [] });
+    o5({ backendWsUrl: 'wss://run/e/x/v1/realtime', dialect, tlsInsecureSkipVerify: true, standaloneEnabled: false, systemSegments: SHELL, unitPolicy: { decode_ms_per_step: 40 }, decodingPolicy: 'raise_protocol_error', savedEndpoints: [] });
   it('voiceRuntimeOf 带上五项现值（描述符没有 → 不带）', () => {
-    expect(voiceRuntimeOf(runtime('semantic-v4'))).toMatchObject({ tlsInsecureSkipVerify: true, standaloneEnabled: false, systemSegments: SHELL, unitPolicy: { decode_ms_per_step: 40 }, decodingPolicy: 'raise_protocol_error' });
+    expect(voiceRuntimeOf(runtime('semantic-v5'))).toMatchObject({ tlsInsecureSkipVerify: true, standaloneEnabled: false, systemSegments: SHELL, unitPolicy: { decode_ms_per_step: 40 }, decodingPolicy: 'raise_protocol_error' });
     expect(voiceRuntimeOf(o5({ backendWsUrl: 'x' }))).not.toHaveProperty('tlsInsecureSkipVerify');
   });
-  it('importRuntimeEntry：TLS 两种都快照；MiniCPM-o 5.5 快照配方（音频空串不记），v4 另记 standalone / 解码策略；semantic-v5 另记参考音频语言（没这个键 → zh）；GPT-Live 不带 MiniCPM-o 5.5 四项', () => {
+  it('importRuntimeEntry：TLS 两种都快照；MiniCPM-o 5.5 快照 standalone / 配方 / 解码策略；semantic-v5 另记参考音频语言（没这个键 → zh）；GPT-Live 不带 MiniCPM-o 5.5 四项', () => {
     const options = { label: '当前配置', now: 7, id: 've_imp' };
-    expect(importRuntimeEntry('voice', runtime('semantic-v3'), options)).toEqual({
-      id: 've_imp', label: '当前配置', createdAt: 7, updatedAt: 7, provider: 'omni', backendWsUrl: 'wss://run/e/x/v1/realtime', dialect: 'semantic-v3',
-      tlsInsecureSkipVerify: true, systemSegments: SHELL, systemRefAudioPath: '/s.wav', unitPolicy: { decode_ms_per_step: 40 },
+    expect(importRuntimeEntry('voice', runtime('semantic-v5'), options)).toEqual({
+      id: 've_imp', label: '当前配置', createdAt: 7, updatedAt: 7, provider: 'omni', backendWsUrl: 'wss://run/e/x/v1/realtime', dialect: 'semantic-v5',
+      tlsInsecureSkipVerify: true, standaloneEnabled: false, systemSegments: SHELL, unitPolicy: { decode_ms_per_step: 40 }, decodingPolicy: 'raise_protocol_error', refAudioLang: 'zh',
     });
-    expect(importRuntimeEntry('voice', runtime('semantic-v4'), options)).toMatchObject({ dialect: 'semantic-v4', standaloneEnabled: false, decodingPolicy: 'raise_protocol_error' });
     // semantic-v5 的参考音频语言：运行键有就记它，描述符没这个键（旧核心）→ 记缺省 zh
     expect(importRuntimeEntry('voice', o5({ backendWsUrl: 'wss://run/v1', dialect: 'semantic-v5', refAudioLang: 'en', savedEndpoints: [] }), options)).toMatchObject({ dialect: 'semantic-v5', refAudioLang: 'en' });
-    expect(importRuntimeEntry('voice', runtime('semantic-v5'), options)).toMatchObject({ dialect: 'semantic-v5', refAudioLang: 'zh' });
+    expect(importRuntimeEntry('voice', o5({ backendWsUrl: 'wss://run/v1', dialect: 'semantic-v5', savedEndpoints: [] }), options)).toMatchObject({ dialect: 'semantic-v5', refAudioLang: 'zh' });
     const live = importRuntimeEntry('voice', runtime('gpt-live'), options);
     expect(live).toMatchObject({ provider: 'gpt-live', tlsInsecureSkipVerify: true });
     for (const key of ['standaloneEnabled', 'systemSegments', 'unitPolicy', 'decodingPolicy']) expect(live, key).not.toHaveProperty(key);
@@ -127,14 +123,14 @@ describe('编辑器三态与收尾', () => {
     // 新条目默认明确存「不跳过」
     expect(tlsChoiceOf(blankEntry('voice', 've_n', 1) as SavedVoiceEndpoint)).toBe('verify');
   });
-  it('withDialect：改选 semantic-v4 且 standalone 没定 → 定成开；已定的不动；v3 / GPT-Live 不补', () => {
-    expect(withDialect(V3, 'semantic-v4').standaloneEnabled).toBe(true);
-    expect(withDialect({ ...V3, standaloneEnabled: false }, 'semantic-v4').standaloneEnabled).toBe(false);
-    expect(withDialect(V4, 'semantic-v3')).not.toHaveProperty('standaloneEnabled');
+  it('withDialect：改选 semantic-v5 且 standalone 没定 → 定成开；已定的不动；GPT-Live 不补', () => {
+    expect(withDialect(V3, 'semantic-v5').standaloneEnabled).toBe(true);
+    expect(withDialect({ ...V3, standaloneEnabled: false }, 'semantic-v5').standaloneEnabled).toBe(false);
+    expect(withDialect({ ...V3, standaloneEnabled: undefined }, 'semantic-v5').standaloneEnabled).toBe(true);
     expect(withDialect(LIVE, 'gpt-live')).not.toHaveProperty('standaloneEnabled');
   });
   it('settleEntrySettings：MiniCPM-o 5.5 条目留着 standalone（omni 的协议只剩 semantic-v5，standalone 行照出）；GPT-Live 去掉 MiniCPM-o 5.5 四项、留 TLS；TLS「沿用当前」保持不存', () => {
-    // omni 条目的 wire 协议一律是 semantic-v5（存的旧协议不在词表里），它和 semantic-v4 一样出 standalone 行 → 存进条目
+    // omni 条目的 wire 协议一律是 semantic-v5，出 standalone 行 → 存进条目
     expect(settleEntrySettings({ ...V3, standaloneEnabled: true, tlsInsecureSkipVerify: true })).toEqual({ ...V3, standaloneEnabled: true, tlsInsecureSkipVerify: true });
     expect(settleEntrySettings({ ...V4, standaloneEnabled: true })).toMatchObject({ standaloneEnabled: true });
     expect(settleEntrySettings({ ...LIVE, ...FULL })).toEqual({ ...LIVE, tlsInsecureSkipVerify: false });
@@ -159,8 +155,8 @@ describe('回滚防线：协议 schema 声明了全部新字段', () => {
   });
   it('前端本地条目类型的每个键都在协议 schema 里（前端多存的键到 core 会被剥掉）', () => {
     const local: Required<SavedVoiceEndpoint> = {
-      id: 'x', label: 'x', provider: 'omni', backendWsUrl: 'ws://x', backendToken: 't', dialect: 'semantic-v4', checkpointProfileId: 'p', ttsPromptAudioPath: 'a',
-      systemRefAudioPath: 'b', tlsInsecureSkipVerify: true, standaloneEnabled: true, systemSegments: [], unitPolicy: {}, decodingPolicy: 'constrained_decoding',
+      id: 'x', label: 'x', provider: 'omni', backendWsUrl: 'ws://x', backendToken: 't', dialect: 'semantic-v5', refAudioLang: 'zh', checkpointProfileId: 'p',
+      tlsInsecureSkipVerify: true, standaloneEnabled: true, systemSegments: [], unitPolicy: {}, decodingPolicy: 'constrained_decoding',
       model: 'm', voice: 'v', note: 'n', createdAt: 1, updatedAt: 1,
     };
     for (const key of Object.keys(local)) expect(Object.keys(savedVoiceEndpointSchema.shape), key).toContain(key);

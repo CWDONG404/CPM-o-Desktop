@@ -19,7 +19,7 @@ export const voices: Shape<typeof zh> = {
   section: {
     title: '음색',
     intro: '음성 모델이 말할 때 쓰는 목소리입니다. 오디오를 가져오거나 바로 녹음해 나만의 음색을 만들 수 있습니다. 세션이 시작될 때 정해지므로, 바꾸면 다음 세션부터 적용됩니다.',
-    paneHelp: '음색은 음성 모델이 말하는 목소리로, 세션이 시작될 때 모델에 보내는 짧은 참조 오디오로 정해집니다. MiniCPM-o 5.5 semantic-v4 음성 모델에만 적용되며, semantic-v3·realtime-plain·GPT-Live는 여기의 음색을 쓰지 않습니다. 음색은 세션이 시작될 때 정해지므로 바꾸면 다음 세션부터 적용됩니다. 기본 제공 음색을 고르거나, 오디오를 가져오거나 바로 녹음해 나만의 음색을 만들 수 있습니다.',
+    paneHelp: '음색은 음성 모델이 말하는 목소리입니다. semantic-v5 음성 모델은 ‘참조 오디오 언어’로 중국어 또는 영어 음색을 선택하며 로컬 참조 오디오를 업로드하지 않습니다. GPT-Live 등 서드파티 제공자는 자체 음색 설정을 사용합니다. 변경은 다음 세션부터 적용됩니다.',
     importAction: '오디오 가져오기',
     recordAction: '녹음하기',
     presetsTitle: '기본 제공 음색',
@@ -35,10 +35,8 @@ export const voices: Shape<typeof zh> = {
   },
   unavailable: {
     loading: '음성 모델 설정을 읽는 중…',
-    semanticV3: '현재 음성 모델은 semantic-v3입니다. 참조 오디오가 배포 서버에 있는 파일이라 여기의 음색을 쓸 수 없습니다. semantic-v4 모델로 바꾸면 고를 수 있습니다.',
-    realtimePlain: '현재 음성 모델(realtime-plain)은 배포 쪽에서 음색이 고정되어 있어 여기의 음색을 쓸 수 없습니다.',
     gptLive: 'GPT-Live는 자체 음색 이름을 씁니다. 모델 항목에서 설정하세요.',
-    other: (dialect: string): string => `현재 음성 모델(${dialect})에서는 여기의 음색을 쓸 수 없습니다. semantic-v4 모델만 고를 수 있습니다.`,
+    other: (dialect: string): string => `현재 음성 모델(${dialect})에서는 여기의 음색을 쓸 수 없습니다. semantic-v5 모델만 고를 수 있습니다.`,
   },
   card: {
     followDetail: '모델 항목 자체의 참조 오디오를 씁니다(기존 동작)',

@@ -49,8 +49,6 @@ async function createHarness(dialect: string, options: { video?: boolean } = {})
   ctx.configCenter.set('o5-adapter', 'dialect', dialect);
   // 切到第三方 provider 之前用过 O5 留下的配方：不得混进 init
   ctx.configCenter.set('o5-adapter', 'systemSegments', ['<MiniCPM-o 5.5 训练壳>']);
-  ctx.configCenter.set('o5-adapter', 'systemRefAudioPath', '/srv/ref06.wav');
-  ctx.configCenter.set('o5-adapter', 'ttsPromptAudioPath', '/srv/ref06.wav');
   ctx.configCenter.set('interaction', 'speakNudgeMaxAttempts', 2);
   ctx.plugin(metricsPlugin);
   ctx.plugin(forkPlugin);

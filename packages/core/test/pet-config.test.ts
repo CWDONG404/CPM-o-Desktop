@@ -334,7 +334,7 @@ describe('pet 配置文件层（配置文件 > 设置页 > 默认）', () => {
   });
 
   it('老配置文件没有 pet 段：全部默认（桌宠开启），设置页全部可写', async () => {
-    const { ctx } = await boot({ file: { appearance: { theme: 'standard' }, 'o5-adapter': { dialect: 'semantic-v3' } } });
+    const { ctx } = await boot({ file: { appearance: { theme: 'standard' }, 'o5-adapter': { dialect: 'semantic-v5' } } });
     expect(snapshot(ctx.pet)).toEqual(CONTRACT_DEFAULTS);
     expect(ctx.pet.shellState()).toEqual({ enabled: true, pinMode: 'always_on_top', startWithMainHidden: false, allWorkspaces: true });
     const gateway = createConfigGateway(ctx.configRegistry, ctx.configCenter);

@@ -24,7 +24,7 @@ beforeAll(() => {
 });
 
 function input(partial: Partial<VoiceLinkInput>): VoiceLinkInput {
-  return { configLoaded: true, backendWsUrl: ENDPOINT, dialect: 'semantic-v3', status: 'idle', session: null, ...partial };
+  return { configLoaded: true, backendWsUrl: ENDPOINT, dialect: 'semantic-v5', status: 'idle', session: null, ...partial };
 }
 
 describe('deriveVoiceLink', () => {
@@ -43,7 +43,7 @@ describe('deriveVoiceLink', () => {
       state: 'ready',
       endpointConfigured: true,
       // 后缀措辞是「协议」（shell.voiceLink.dialect）：运行键名仍叫 dialect，给用户看的词是协议
-      target: `${ENDPOINT}（协议 semantic-v3）`,
+      target: `${ENDPOINT}（协议 semantic-v5）`,
     });
   });
 

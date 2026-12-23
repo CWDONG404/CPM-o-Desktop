@@ -215,7 +215,6 @@ The first field is the provider:
 
 | Provider | How you connect | Tools and delegation | Video |
 | --- | --- | --- | --- |
-| **MiniCPM-o** | the WebSocket address your own deployment exposes (`ws://` or `wss://`) | foreground tools plus handing work to the background (`realtime-plain` has no tool channel) | yes |
 | **OpenAI GPT-Live** | the official endpoint or a compatible gateway (`wss://<host>/v1/live/sessions`), Bearer auth | delegation only: its own client-delegation event is mapped onto the same hand-off; foreground tools do not apply | no |
 | **MOSS Live** | ruiyu `wss://ruiyumaas.com/v1/realtime`, Bearer auth | foreground tools + `delegate_task` (the frontend model calls tools and results are backfilled) | yes |
 | **Gemini Live** | the official endpoint `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`, x-goog-api-key auth | foreground tools + `delegate_task` (the frontend model calls tools and results are backfilled) | no |
@@ -230,28 +229,18 @@ Then these fields:
 | Token | Fill in if the backend authenticates. Stored in the local database in clear text, redacted when you export settings |
 | Dialect | Must match the deployment; a mismatch is usually rejected immediately after connecting |
 | Skip TLS verification | Choose "Skip (self-signed)" when the other side uses a self-signed certificate |
-| TTS prompt audio | The voice the model speaks with. Required while "Generate audio" is on (the default); the session will not start without it |
 
 **Choosing the dialect:**
 
-| Dialect | Used for | What to put in TTS prompt audio |
+| Dialect | Used for | Notes |
 | --- | --- | --- |
-| `semantic-v3` | v3 deployments, direct or through a gateway | a path **on the model server**, not on your machine |
-| `semantic-v4` | v4 Realtime API deployments | a local WAV path (absolute or starting with `~/`), or the bundled `builtin:ref_minicpm_signature_fix.wav` |
-| `semantic-v5` | v5 deployments (a newer Realtime API protocol) | same as v4 |
-| `realtime-plain` | simple realtime deployments | same as v3; no text channel and no tools |
+| `semantic-v5` | MiniCPM-o 5.5 realtime deployments (audio / omni) | not needed — the built-in voice is chosen with `ref_audio_lang` (`zh` / `en`) |
 | `gpt-live` / `moss-live` / `gemini-live` / `qwen-omni-realtime` | fixed when you pick those providers | not needed |
-
-The reference audio is literally what it sounds like: change the clip and the timbre changes. If you do not
-have a suitable clip yet, start with the bundled one to prove the link, then swap in your own.
 
 Two conveniences:
 
 - **Test connection** performs a real handshake with the values on the page (GPT-Live only shakes hands and
   never opens a session). Save once it passes.
-- **Fetch native recipe** (MiniCPM-o family): if the deployment can report its recommended configuration
-  (reference audio, prompt segments and so on), you can pull it in one click — preview first, and it is written
-  only after you confirm. Save the endpoint above before fetching.
 
 > How to build or obtain a MiniCPM-o realtime endpoint is not covered by this repository (to be added). This
 > guide covers the client side only.

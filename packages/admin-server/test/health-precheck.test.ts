@@ -65,7 +65,7 @@ describe('runPrecheck action / off', () => {
   it('未配置态：语音模型 / 任务模型 / Embedding 的处置入口落到具体字段', () => {
     const items = runPrecheck({
       config: gateway({
-        'o5-adapter': { backendWsUrl: '', dialect: 'semantic-v3', generateAudio: true, ttsPromptAudioPath: '' },
+        'o5-adapter': { backendWsUrl: '', dialect: 'semantic-v5', generateAudio: true },
         brain: { endpoint: '', model: 'demo-text-model', apiKey: SECRET_EMPTY },
         search: { embeddingProvider: 'remote', embeddingEndpoint: '', embeddingApiKey: SECRET_EMPTY },
         asr: { enabled: false },
@@ -106,7 +106,7 @@ describe('runPrecheck action / off', () => {
 
   it('缺 Key 态：入口落到 apiKey 字段；环境变量给了 Key 视为已配置', () => {
     const config = gateway({
-      'o5-adapter': { backendWsUrl: 'wss://o5.example/expose', dialect: 'semantic-v3', generateAudio: false, ttsPromptAudioPath: '' },
+      'o5-adapter': { backendWsUrl: 'wss://o5.example/expose', dialect: 'semantic-v5', generateAudio: false },
       brain: { endpoint: 'https://llm.example/v1', model: 'demo-text-model', apiKey: SECRET_EMPTY },
       search: { embeddingProvider: 'remote', embeddingEndpoint: 'https://emb.example/v1', embeddingApiKey: SECRET_EMPTY },
       asr: { enabled: true, provider: 'remote', remoteProvider: 'openai-compatible', endpoint: 'https://asr.example/v1', model: 'whisper-1', apiKey: SECRET_EMPTY },
@@ -302,18 +302,6 @@ describe('runPrecheck action / off', () => {
     expect(check({ endpoint: 'https://asr.example/v1', apiKey: SECRET_SET }).status).toBe('ok');
   });
 
-  it('语音模型开了生成音频但缺 TTS Prompt 音频：warn 且入口落到该字段', () => {
-    const items = runPrecheck({
-      config: gateway({ 'o5-adapter': { backendWsUrl: 'wss://o5.example', dialect: '', generateAudio: true, ttsPromptAudioPath: '' } }),
-      env: {},
-      dbFile: path.join(tmp, 'b.db'),
-      dataDir: tmp,
-    });
-    const o5 = byKey(items, 'o5-adapter');
-    expect(o5.status).toBe('warn');
-    expect(o5.action?.href).toBe('/settings?ns=o5-adapter&field=ttsPromptAudioPath');
-  });
-
   it('GPT-Live：不报 MiniCPM-o 5.5 专属告警（TTS Prompt 等）；没 Token 判 fail 落 Token 字段，有 Token（配置或环境变量）判 ok', () => {
     const live = (token: unknown, env: NodeJS.ProcessEnv = {}) =>
       byKey(
@@ -325,7 +313,6 @@ describe('runPrecheck action / off', () => {
               liveModel: 'gpt-live-1',
               backendToken: token,
               generateAudio: true,
-              ttsPromptAudioPath: '',
             },
           }),
           env,
@@ -353,7 +340,7 @@ describe('runPrecheck action / off', () => {
       byKey(
         runPrecheck({
           config: gateway({
-            'o5-adapter': { backendWsUrl: 'wss://provider.example/v1/realtime', dialect, providerModel: '', backendToken: token, generateAudio: true, ttsPromptAudioPath: '' },
+            'o5-adapter': { backendWsUrl: 'wss://provider.example/v1/realtime', dialect, providerModel: '', backendToken: token, generateAudio: true },
           }),
           env,
           dbFile: path.join(tmp, `${dialect}.db`),
@@ -461,7 +448,7 @@ describe('runPrecheck action / off', () => {
 
   it('英文文案：Accept-Language 非 zh 时 label / detail / action.label 出英文，key / href / status 不变', () => {
     const config = gateway({
-      'o5-adapter': { backendWsUrl: '', dialect: 'semantic-v3', generateAudio: true, ttsPromptAudioPath: '' },
+      'o5-adapter': { backendWsUrl: '', dialect: 'semantic-v5', generateAudio: true },
       brain: { endpoint: 'https://llm.example/v1', model: 'demo-text-model', apiKey: SECRET_EMPTY },
       asr: { enabled: false },
     });

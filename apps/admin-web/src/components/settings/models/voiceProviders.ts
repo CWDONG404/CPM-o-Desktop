@@ -30,7 +30,7 @@ export interface VoiceProviderPreset {
    * 只有一个 = 协议固定，编辑器不出协议行（gpt-live）；多个才让用户选（omni）。
    */
   dialects: readonly VoiceDialect[];
-  /** 是否支持 checkpoint 配方快照（编辑器的配方行、解释面板的配方条目、「拉取原生配方」只对它显示）。 */
+  /** 是否支持 checkpoint 配方快照（编辑器的配方行、解释面板的配方条目只对它显示）。 */
   supportsRecipe: boolean;
   /** 是否必须带 Token（GPT-Live 走 Bearer 鉴权；MiniCPM-o 5.5 部署可不带）。 */
   needsToken: boolean;
@@ -218,24 +218,6 @@ export function voiceProviderOfDialect(dialect: string | undefined): VoiceProvid
   return 'omni';
 }
 
-/** o5-adapter.dialect 里 MiniCPM-o 5.5 Realtime API v4 的取值（core WIRE_DIALECTS 同名；历史兼容）。 */
-export const SEMANTIC_V4_DIALECT = 'semantic-v4' as const;
-
-/** o5-adapter.dialect 的运行值是否是 semantic-v4（去首尾空白比较）。 */
-export function isSemanticV4Dialect(dialect: string | undefined): boolean {
-  return (dialect ?? '').trim() === SEMANTIC_V4_DIALECT;
-}
-
-export function isBase64SemanticDialect(dialect: string | undefined): boolean {
-  return ['semantic-v4', 'semantic-v5'].includes((dialect ?? '').trim());
-}
-
-/**
- * 随包训练参考音频（core o5-adapter/assets/ 下的文件，sha256 b5b40ca8…）：历史 semantic-v4 的两个音频键可填 `builtin:<文件名>` 引用；
- * semantic-v5 不读取这两个键。
- */
-export const BUILTIN_REF_AUDIO = 'builtin:ref_minicpm_signature_fix.wav';
-
 /** o5-adapter 里「跳过 TLS 证书校验」的键（条目同名字段；证书问题的深链 / 一键重测都落到它）。 */
 export const TLS_SKIP_FIELD = 'tlsInsecureSkipVerify';
 
@@ -246,33 +228,4 @@ export const TLS_SKIP_FIELD = 'tlsInsecureSkipVerify';
  */
 export function isTlsCertificateProblem(text: string | undefined): boolean {
   return text !== undefined && /certificate|self[-_ ]?signed|证书/i.test(text);
-}
-
-/** 历史协议含义随协议变的两个 o5-adapter 音频键：semantic-v3 / realtime-plain = 部署服务器上的路径；semantic-v4 = 本机 WAV 绝对路径或 builtin:。 */
-export const O5_AUDIO_PATH_FIELDS: readonly string[] = ['systemRefAudioPath', 'ttsPromptAudioPath'];
-
-/** 该 o5-adapter 键在给定协议下是否按本机文件理解（只有 semantic-v4 下的两个音频键；输入框占位 / 解释面板据此换说法）。 */
-export function readsLocalAudioFile(key: string, dialect: string | undefined): boolean {
-  return isSemanticV4Dialect(dialect) && O5_AUDIO_PATH_FIELDS.includes(key);
-}
-
-/** 本机音频提示的文案（当前语言的 m.settings.configForm.o5LocalAudio；参数 = BUILTIN_REF_AUDIO）。 */
-export interface LocalAudioHintText {
-  placeholder: (builtin: string) => string;
-  help: (builtin: string) => string;
-}
-
-/** 协议联动的输入提示：placeholder = 输入框占位，help = 解释面板 / 字段说明的首行。 */
-export interface FieldInputHint {
-  placeholder: string;
-  help: string;
-}
-
-/**
- * o5-adapter 两个音频键在 semantic-v4 下的输入提示（「本机 WAV 绝对路径，或 builtin:…」）；其余配置面 / 键 / 协议 → undefined，
- * v3 / realtime-plain 下照旧什么都不出。设置的紧凑行（协议取配置面现值）与引导的 ConfigForm（协议取表单草稿）共用。
- */
-export function localAudioHintOf(namespace: string, key: string, dialect: string | undefined, t: LocalAudioHintText): FieldInputHint | undefined {
-  if (namespace !== 'o5-adapter' || !readsLocalAudioFile(key, dialect)) return undefined;
-  return { placeholder: t.placeholder(BUILTIN_REF_AUDIO), help: t.help(BUILTIN_REF_AUDIO) };
 }

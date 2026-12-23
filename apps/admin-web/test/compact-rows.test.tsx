@@ -80,9 +80,9 @@ const O5: ConfigNamespaceDescriptor = {
     field('backendToken', { set: false, masked: '' }, { kind: 'secret', label: 'Token', secret: true }),
     field('delegateTaskEnabled', true, { label: '委派任务' }),
     field('showCardEnabled', true, { label: '卡片' }),
-    field('dialect', 'semantic-v3', { kind: 'enum', enumOptions: ['semantic-v3', 'realtime-plain'], label: '协议' }),
+    field('dialect', 'semantic-v5', { kind: 'enum', enumOptions: ['semantic-v5', 'gpt-live'], label: '协议' }),
     field('checkpointProfileId', '', { tier: 'advanced', label: '配方' }),
-    field('segmentsLayout', 'x', { tier: 'locked', label: '段布局', lockReason: '训练锁定' }),
+    field('nonSpokenScheduling', 'x', { tier: 'locked', label: '非口播调度', lockReason: '训练锁定' }),
   ],
 };
 
@@ -275,7 +275,7 @@ describe('CompactNamespaceRows 静态渲染（名称在前 · 控件在后 · �
     expect(keysOf(render(<CompactNamespaceRows namespace="demo" only={['mode', 'protocol']} />))).toEqual(['mode', 'protocol']);
     expect(keysOf(render(<CompactNamespaceRows namespace="demo" tier="all" exclude={['enabled', 'endpoint']} />))).not.toContain('enabled');
     const o5 = render(<CompactNamespaceRows namespace="o5-adapter" tier="all" />);
-    expect(keysOf(o5)).toEqual(['backendWsUrl', 'backendToken', 'dialect', 'checkpointProfileId', 'segmentsLayout']);
+    expect(keysOf(o5)).toEqual(['backendWsUrl', 'backendToken', 'dialect', 'checkpointProfileId', 'nonSpokenScheduling']);
     expect(o5).not.toContain('delegateTaskEnabled');
     expect(o5).not.toContain('showCardEnabled');
   });
@@ -368,7 +368,7 @@ describe('AdvancedSettingsLink / AdvancedSettingsBody', () => {
     expect(body.slice(0, sideAt)).not.toContain('这是一句配置面说明');
     const all = render(<AdvancedSettingsBody target={{ namespace: 'o5-adapter', tier: 'all', exclude: ['backendWsUrl', 'backendToken'] }} />);
     expect(all).toContain('前台语音模型 · 高级设置');
-    expect(keysOf(all)).toEqual(['dialect', 'checkpointProfileId', 'segmentsLayout']);
+    expect(keysOf(all)).toEqual(['dialect', 'checkpointProfileId', 'nonSpokenScheduling']);
     expect(all).not.toContain('测试连接');
   });
   it('侧边解释面板：有悬停条目时显示条目（标题 + 正文 + meta）；主弹窗的分组兜底不串进二级弹窗', () => {

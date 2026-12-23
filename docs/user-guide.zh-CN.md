@@ -199,7 +199,6 @@ Snap）管理，浏览器里打开界面时还要过浏览器自己那一关。
 
 | 服务商 | 怎么接 | 工具与委派 | 视频 |
 | --- | --- | --- | --- |
-| **MiniCPM-o** | 填你自己部署暴露的 WS 地址（`ws://` 或 `wss://`） | 前台工具 + 交给后台（`realtime-plain` 方言没有工具通道） | 支持 |
 | **OpenAI GPT-Live** | 官方端点或兼容网关（`wss://<host>/v1/live/sessions`），Bearer 鉴权 | 只有委派：它自带的 client 委派事件会被翻译成同一个「交给后台」；前台工具不生效 | 不支持 |
 | **MOSS Live** | ruiyu `wss://ruiyumaas.com/v1/realtime`，Bearer 鉴权 | 前台工具 + `delegate_task`（前台模型自己调工具并回填结果） | 支持 |
 | **Gemini Live** | 官方端点 `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`，x-goog-api-key 鉴权 | 前台工具 + `delegate_task`（前台模型自己调工具并回填结果） | 不支持 |
@@ -214,26 +213,17 @@ Snap）管理，浏览器里打开界面时还要过浏览器自己那一关。
 | Token | 后端要鉴权时填；明文存在本机库里，导出配置时脱敏 |
 | 方言 | 必须与服务端部署一致，填错会连上后立刻被拒或行为异常 |
 | 跳过 TLS 证书校验 | 对方用自签证书时选「跳过（自签证书）」 |
-| TTS Prompt 音频 | 语音模型开口时参照的声音。开着「生成音频」（默认开）时必填，缺了会话起不来 |
 
 **方言怎么选**：
 
-| 方言 | 用在 | TTS Prompt 音频填什么 |
+| 方言 | 用在 | 备注 |
 | --- | --- | --- |
-| `semantic-v3` | 直连或经网关的 v3 部署 | 模型服务所在服务器上的文件路径（不是本机路径） |
-| `semantic-v4` | v4 Realtime API 部署 | 本机 WAV 的完整路径（或 `~/` 开头），也可填随包的 `builtin:ref_minicpm_signature_fix.wav` |
-| `semantic-v5` | v5 部署（较新的 Realtime API 协议） | 同 v4 |
-| `realtime-plain` | 简单实时协议部署 | 同 v3；没有文字通道，也没有工具 |
+| `semantic-v5` | MiniCPM-o 5.5 实时部署（audio / omni） | 不需要 —— 音色通过 `ref_audio_lang`（`zh` / `en`）选择 |
 | `gpt-live` / `moss-live` / `gemini-live` / `qwen-omni-realtime` | 选上面这些服务商时自动固定 | 不需要 |
 
-参考音频就是「它说话的声音」：换一段参考音频，音色会跟着变。找不到合适的素材时，先用随包那份把链路
-跑通，再换自己的。
-
-两个省事的入口：
+省事的入口：
 
 - **测试连接**：用页面上的值真发一次握手（GPT-Live 只握手，不会开会话），通过再保存。
-- **拉取原生配方**（MiniCPM-o 系）：部署如果能自报推荐配置（参考音频、提示词分段等），可以一键拉取：
-  先预览，确认后才写入。拉取前先把上面的模型端点保存好。
 
 > 自建或获取一个 MiniCPM-o 实时语音端点的完整步骤不在本仓（待补）；本手册只讲客户端这一侧的接法。
 
@@ -697,7 +687,6 @@ coding agent**——Claude Code、Codex、DeepSeek Harness、Grok、OpenCode、O
 1. **端点**：WS 地址填对没有，`ws://` / `wss://` 与端口是否与部署一致；对端是否真的在监听。
 2. **方言**：与服务端部署不一致时，常常是连上后立刻被拒或行为异常。
 3. **鉴权**：要 Token 的部署没填，或者 Token 过期；「跳过 TLS 证书校验」只对自签证书才需要。
-4. **参考音频**：开了「生成音频」但 TTS Prompt 音频没填、路径不存在或格式读不出来，会话起不来。
    错误里会点名配置项。
 5. **对端没就绪**：网关可达但它后面的模型 worker 没起来、还在冷启动或已经下线。首连被 1011 断开通常
    重连一次就好。

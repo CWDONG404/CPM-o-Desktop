@@ -1,5 +1,5 @@
 /**
- * semantic-v4 init 音频加载器单测（init-audio.ts）：builtin / 绝对路径 / ~/ 解析、16k 单声道 PCM16 原字节直通（保 sha，要求头自洽）、
+ * 音频加载器单测（init-audio.ts）：builtin / 绝对路径 / ~/ 解析、16k 单声道 PCM16 原字节直通（保 sha，要求头自洽）、
  * 其它格式转换 + warn（命中缓存也告警）、缓存、坏文件 / 超限（时长 60 秒、文件 64MB stat 即拒）的可读报错、InitAudioError.field。
  * 全部用临时目录里现造的 WAV，不碰网络。
  */
@@ -277,7 +277,7 @@ describe('原字节直通要求头自洽（否则重编码）', () => {
 
 describe('InitAudioError.field', () => {
   it('传了 field：解析 / 读取 / 校验失败的 InitAudioError 都带上它；不传就没有', () => {
-    const field = 'o5-adapter.ttsPromptAudioPath';
+    const field = 'o5-adapter.voice';
     const fieldOf = (run: () => unknown): string | undefined => {
       try {
         run();

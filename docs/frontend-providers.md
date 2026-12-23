@@ -1,6 +1,6 @@
 # 前台模型多 provider（Gemini Live / Qwen-Omni Realtime / MOSS Live）
 
-默认前台模型仍是 MiniCPM-o 5.5（`o5-adapter.dialect = semantic-v3`，行为不变）。除 MiniCPM-o 5.5 外，前台还可以切到三家带 function calling 的实时语音模型：
+默认前台模型是 MiniCPM-o 5.5（`o5-adapter.dialect = semantic-v5`）。除 MiniCPM-o 5.5 外，前台还可以切到三家带 function calling 的实时语音模型：
 
 | provider（`o5-adapter.dialect`） | 模型（默认） | 连接地址（`backendWsUrl`） | 鉴权 |
 | --- | --- | --- | --- |
@@ -22,7 +22,7 @@
 
 | 键 | 说明 | 默认 |
 | --- | --- | --- |
-| `dialect` | 选 provider：`gemini-live` / `qwen-omni-realtime` / `moss-live`（MiniCPM-o 5.5 方言不变） | `semantic-v3` |
+| `dialect` | 选 provider：`gemini-live` / `qwen-omni-realtime` / `moss-live`（MiniCPM-o 5.5 为 `semantic-v5`） | `semantic-v5` |
 | `backendWsUrl` | WebSocket 地址（见上表）。留空 = 未配置 | `''` |
 | `backendToken` | API Key。**只放配置中心或环境变量，不要写进配置样例、代码、日志、提交** | `''` |
 | `providerModel` | 模型名（gemini / qwen），留空用上表默认值。qwen 会拼进地址 `?model=`（地址里已经写了 `model=` 就以地址为准）；gemini 写进 `setup.model`，不带 `models/` 前缀时会自动补上 | `''` |
@@ -101,7 +101,7 @@ bridge 只认内部 semantic 事件，各家的差异都在 codec 里处理掉�
 | `input.standalone`（键入 / 通知 / 进度，需打开 `standaloneEnabled`） | `realtimeInput.text`；进度走 `clientContent(turnComplete=false)` | 键入/通知走 user `input_text` item + `response.create`；进度走 system `input_text` item（只进上下文，不发 `response.create`，避免回填后被当作用户新话轮抢答） | 不支持（方言不在 `DIALECTS_WITH_STANDALONE` 内） |
 | 会话级错误 | WS close code + reason（由 ws-client 上抛）；顶层 `error` 帧 → closed | `session.updated` 之前的 `error` → closed（原文照传）；之后的只落台账 | 顶层 `error`（字符串或对象）、`session.updated` / `media.configured` 的 error、`session.closing` → `session.closed`（media 失败 reason `media_configure_failed`，配置失败前绝不推二进制） |
 
-能力（`DIALECT_CAPABILITIES`）：`foregroundTools=true`（工具面照常随 init 下发，委派协议照常拼），`forceListen=false`（打断走 `input.interrupt`，不起开口兜底），`narratesBackfill=false`（委派结论与 MiniCPM-o 5.5 一样包口播指令），`video=false`（gemini/qwen）/ `video=true`（moss，tagged-v1 摄像头 / 屏幕 JPEG），`rotation=false`，`o5Recipe=false`。
+能力（`DIALECT_CAPABILITIES`）：`foregroundTools=true`（工具面照常随 init 下发，委派协议照常拼），`forceListen=false`（打断走 `input.interrupt`，不起开口兜底），`narratesBackfill=false`（委派结论与 MiniCPM-o 5.5 一样包口播指令），`video=false`（gemini/qwen）/ `video=true`（moss，tagged-v1 摄像头 / 屏幕 JPEG），`rotation=false`，`o5Native=false`。
 
 ## 已知差异 / 限制
 
@@ -115,14 +115,14 @@ bridge 只认内部 semantic 事件，各家的差异都在 codec 里处理掉�
 - **MOSS 地址与上游**：默认直连 ruiyu `wss://ruiyumaas.com/v1/realtime?model=moss-live-1.0`（上游 `api.mosi.cn` `moss-live-1.1`）；可通过 `backendWsUrl` 覆盖。地址里已写 `model=` 时以地址为准。
 - **用户字幕**：委派原文由前台模型自己写进 `delegate_task.message`（function calling），不依赖服务端转写；`providerInputTranscription` 只用于留痕。
 - **用量指标**：各家的 usage 帧（`response.done.usage` / `usageMetadata`）只落 wire 台账，没有换算成 `model_metrics` 里的秒数。
-- **上下文估计 / `/v1/info` 探测、音色库、原生配方**：这些是 MiniCPM-o 5.5 专属，对三家不生效。
+- **上下文估计 / `/v1/info` 探测、音色库**：这些是 MiniCPM-o 5.5 专属，对三家不生效。
 - **设置页**：已保存端点的词表认这三个方言（MOSS 默认端点为 ruiyu，旧 `api.mosi.cn` 地址仍可反推识别）；「前台语音模型」编辑器的服务商下拉内置 `omni` / `gpt-live` / `moss-live` / `gemini-live` / `qwen-omni-realtime` 五个预设：选中 Gemini Live / Qwen-Omni Realtime 后预填官方地址、对应协议、默认模型与音色（Gemini Live：`models/gemini-4-live` / `Zephyr`；Qwen-Omni Realtime：`qwen3.8-omni-flash-realtime` / `Tina`），保存条目时模型名 / 音色分别写进 `o5-adapter.providerModel` / `providerVoice`。provider 在配置里或「后端方言」下拉里选。
 
 ## 测试
 
 - 单元测试：`packages/core/test/wire-dialect-frontend-providers.test.ts`，覆盖三家配置切换、参数校验、URL / 鉴权头、init 帧、音频上下行、工具调用与回填、打断 / 插话、错误语义；`packages/core/test/moss-live.test.ts` 覆盖 MOSS 握手门控、工具别名 / 去重、tagged-v1 音频切帧、手动打断抑制、`session.closing` 与真实 `O5WsClient` 本地 ws 桩集成。
 - 集成测试：`packages/core/test/o5-adapter-frontend-providers.test.ts`，用真实 O5WsClient 连本地 ws 桩，检查三家鉴权头、门控、工具回填、打断、MOSS 二进制 tagged-v1 音频与 media 握手失败，以及 Gemini 的二进制帧。
-- bridge 测试：`packages/core/test/interaction-bridge-frontend-providers.test.ts`，三家各跑一遍，检查工具面下发、MiniCPM-o 5.5 协议段与配方不混入、委派回填、打断。
+- bridge 测试：`packages/core/test/interaction-bridge-frontend-providers.test.ts`，三家各跑一遍，检查工具面下发、MiniCPM-o 5.5 协议段不混入、委派回填、打断。
 - 真实冒烟（2026-12-17，每家 1 次短会话：文本触发 `delegate_task` → 回填 → 口播收尾）：
   - `gemini-live`（Google 官方，`models/gemini-4-live`）：通过。setup（`parametersJsonSchema` + `NON_BLOCKING`）被接受，收到 toolCall，toolResponse（`WHEN_IDLE`）之后模型带音频转述，收到 turn_eos。
   - `qwen-omni-realtime`（经兼容网关，`qwen3.8-omni-flash-realtime`）：通过。session.updated 之后收到 function_call，回填后模型带音频转述，收到 turn_eos。

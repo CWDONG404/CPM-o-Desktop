@@ -1,6 +1,4 @@
-import { deriveDefaultsBaseUrl } from './native-recipe';
-import { boundedGet, type RecipeHttpGet } from './recipe-sources/bounded-http';
-import { V4_INFO_PATH } from './recipe-sources/deployment-v4';
+import { V4_INFO_PATH, boundedGet, deriveDefaultsBaseUrl, type RecipeHttpGet } from './net-diagnostics';
 
 export interface ContextLimits {
   contextTokens?: number;
@@ -61,7 +59,7 @@ export const CONTEXT_INFO_TIMEOUT_MS = 2_000;
 export const CONTEXT_INFO_MAX_BYTES = 256 * 1024;
 
 /**
- * 上下文上限探测：读 <端点>/v1/info（v3 读 /info）。`headers` 必须带上会话用的那把 Token 的
+ * 上下文上限探测：读 <端点>/v1/info。`headers` 必须带上会话用的那把 Token 的
  * `Authorization: Bearer`（调用方走 buildAuthHeaders）——MiniCPM-o 5.5 网关的渠道池按渠道回答 /v1/info，
  * 不带 Key = 通用渠道、探渠道池一律 404，上限就只能靠本地估。探不到一律当「没探到」，不影响会话。
  */
@@ -75,7 +73,7 @@ export async function fetchContextLimits(options: {
     // 非 O5 部署（GPT-Live / 第三方实时语音 provider）没有 /info：不探
     if (['gpt-live', 'gemini-live', 'qwen-omni-realtime'].includes(options.dialect)) return {};
     const base = deriveDefaultsBaseUrl(options.backendWsUrl);
-    const url = `${base}${['semantic-v4', 'semantic-v5'].includes(options.dialect) ? V4_INFO_PATH : '/info'}`;
+    const url = `${base}${V4_INFO_PATH}`;
     const response = await get(url, { headers: options.headers, tlsInsecureSkipVerify: options.tlsInsecureSkipVerify,
       timeoutMs: CONTEXT_INFO_TIMEOUT_MS, maxBytes: CONTEXT_INFO_MAX_BYTES });
     return response.status === 200 ? infoContextLimits(JSON.parse(response.body)) : {};

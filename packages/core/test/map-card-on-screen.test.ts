@@ -1,6 +1,6 @@
 /**
  * 地图卡片上屏（整栈：真实 bridge + o5-adapter + brain，桩任务模型 + 高德替身，不连任何模型 / 网络）：
- * - 后台 map_search 的路线卡 → delegation.card（带 delegationId，独立卡片行），O5（semantic-v3）与 GPT-Live 两种前台都推；
+ * - 后台 map_search 的路线卡 → delegation.card（带 delegationId，独立卡片行），O5（semantic-v5）与 GPT-Live 两种前台都推；
  *   对应的 tool_result 中间消息不带卡（过程组里不重复一张）；结论说「已显示在屏幕上」不被「说做了没做」守卫补轮；
  * - 子任务里调 map_search：卡片记在顶层任务上，收尾前补推；
  * - 前台 map_search（O5 开关打开时）：地点结果照旧回填 card 交给 show_card、不直推；路线结果直推 delegation.card（会话级），
@@ -55,7 +55,7 @@ afterEach(async () => {
   for (const ctx of contexts.splice(0)) await ctx.stop();
 });
 
-async function createStack(options: { dialect: 'semantic-v3' | 'gpt-live'; llm: LlmClient; fetchImpl: typeof fetch; frontMapSearch?: boolean; subtasks?: boolean }) {
+async function createStack(options: { dialect: 'semantic-v5' | 'gpt-live'; llm: LlmClient; fetchImpl: typeof fetch; frontMapSearch?: boolean; subtasks?: boolean }) {
   const ctx = new Context();
   ctx.plugin(SqliteService, { path: MEMORY_DB });
   ctx.plugin(ContentBlockStore);
@@ -92,7 +92,7 @@ async function createStack(options: { dialect: 'semantic-v3' | 'gpt-live'; llm: 
   return { ctx, messages, outbound, call, resultOf, cards };
 }
 
-describe.each(['semantic-v3', 'gpt-live'] as const)('后台 map_search 路线卡上屏（%s 前台）', (dialect) => {
+describe.each(['semantic-v5', 'gpt-live'] as const)('后台 map_search 路线卡上屏（%s 前台）', (dialect) => {
   it('委派 → 后台 map_search → delegation.card（带 delegationId）；tool_result 中间消息不带卡；结论回填，不补轮', async () => {
     const fake = createAmapFake();
     const llm = new ScriptedLlm([mapCall('bg_map_1', { origin: '大钟寺', destination: '五道口', city: '北京' }), { content: CONCLUSION, toolCalls: [] }]);
@@ -161,7 +161,7 @@ describe('前台 map_search（MiniCPM-o 5.5 开关打开）', () => {
   it('地点：回填 { status, count, card } 交给 show_card，不直推；路线：直推会话级 delegation.card，回填摘要；都走网关 Bearer', async () => {
     const fake = createAmapFake();
     vi.stubGlobal('fetch', fake.fetchImpl);
-    const stack = await createStack({ dialect: 'semantic-v3', llm: new ScriptedLlm([]), fetchImpl: fake.fetchImpl, frontMapSearch: true });
+    const stack = await createStack({ dialect: 'semantic-v5', llm: new ScriptedLlm([]), fetchImpl: fake.fetchImpl, frontMapSearch: true });
 
     stack.call('map_search', 'fc_poi_1', { query: '咖啡', city: '北京' });
     await waitFor(() => stack.resultOf('fc_poi_1') !== undefined);
@@ -189,7 +189,7 @@ describe('前台 map_search（MiniCPM-o 5.5 开关打开）', () => {
   it('未配 Key：回「未配置」，不发请求、不推卡', async () => {
     const fake = createAmapFake();
     vi.stubGlobal('fetch', fake.fetchImpl);
-    const stack = await createStack({ dialect: 'semantic-v3', llm: new ScriptedLlm([]), fetchImpl: fake.fetchImpl, frontMapSearch: true });
+    const stack = await createStack({ dialect: 'semantic-v5', llm: new ScriptedLlm([]), fetchImpl: fake.fetchImpl, frontMapSearch: true });
     stack.ctx.configCenter.set('interaction', 'amapWebApiKey', '');
     stack.call('map_search', 'fc_unset_1', { origin: '大钟寺', destination: '五道口' });
     await waitFor(() => stack.resultOf('fc_unset_1') !== undefined);

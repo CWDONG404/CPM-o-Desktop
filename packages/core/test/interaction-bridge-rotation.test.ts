@@ -114,7 +114,7 @@ const toolResults = (events: O5ClientEvent[]) =>
 const taskSegment = (init: SessionInitEvent): string =>
   init.system.segments.flatMap((segment) => (segment.kind === 'text' ? [segment.text] : [])).join('\n');
 
-async function openHarness(options: { created?: boolean; rotation?: boolean; dialect?: 'semantic-v3' | 'semantic-v4' } = {}): Promise<Harness> {
+async function openHarness(options: { created?: boolean; rotation?: boolean; dialect?: 'semantic-v5' | 'semantic-v5' } = {}): Promise<Harness> {
   const llm = new GatedLlm();
   const gate = new ConnectGate();
   const ctx = new Context();
@@ -123,7 +123,7 @@ async function openHarness(options: { created?: boolean; rotation?: boolean; dia
   ctx.plugin(configCenterPlugin);
   await ctx.start();
   ctx.configCenter.set('o5-adapter', 'backendWsUrl', 'ws://o5.invalid/v1/realtime'); // 连接由测试注入，端点只需「已配置」
-  // 缺省方言（semantic-v5）把 URL 的媒体模式写成 ?mode=audio / ?mode=omni：要断言 ?mode=video 的用例显式钉 v3 / v4
+  // semantic-v5 把 URL 的媒体模式写成 ?mode=audio / ?mode=omni
   if (options.dialect !== undefined) ctx.configCenter.set('o5-adapter', 'dialect', options.dialect);
   ctx.plugin(wireLedgerPlugin);
   ctx.plugin(forkPlugin);
@@ -444,20 +444,6 @@ describe('cutover()', () => {
     expect(notes.n).toBe(1);
   });
 
-  it('新一代 init 组装不出来（InitAudioError）：如实报 errorKind=unconfigured + errorField（出错的配置键），不去连新一代', async () => {
-    const h = await openHarness();
-    await pushUnit(h, 1);
-    vi.spyOn(h.ctx.o5, 'buildInit').mockImplementation(() => {
-      throw new o5AdapterPlugin.InitAudioError('System 参考音频（o5-adapter.systemRefAudioPath）找不到本机文件 /gone.wav', 'o5-adapter.systemRefAudioPath');
-    });
-    const connectsBefore = h.gate.calls;
-    await expect(h.host.cutover(CARRYOVER, { trigger: 'media', mediaMode: 'video' })).rejects.toThrow('找不到本机文件 /gone.wav');
-    const last = ofType(h.messages, 'session.state').at(-1)!;
-    expect(last).toMatchObject({ active: false, errorKind: 'unconfigured', errorField: 'o5-adapter.systemRefAudioPath', sessionId: h.sessionId });
-    expect(last.error).toContain('会话切换失败');
-    expect(last.error).toContain('找不到本机文件 /gone.wav');
-    expect(h.gate.calls).toBe(connectsBefore);
-  });
 
   it('等就绪期间被中止：抛「切换被中止」，会话如实报错结束', async () => {
     const h = await openHarness();
@@ -497,16 +483,16 @@ describe('cutover()', () => {
 });
 
 describe('中途启用视频（cutover 带 mediaMode / control media.video.on）', () => {
-  it('cutover({ mediaMode: "video" })：新连接 URL 带 ?mode=video、host.mediaMode 与 session.state.mediaMode 变 video、切换前的最近一帧跨代保留且第一拍就带、上一代 unit 不带帧', async () => {
-    const h = await openHarness({ dialect: 'semantic-v3' });
+  it('cutover({ mediaMode: "video" })：新连接 URL 带 ?mode=omni、host.mediaMode 与 session.state.mediaMode 变 video、切换前的最近一帧跨代保留且第一拍就带、上一代 unit 不带帧', async () => {
+    const h = await openHarness({ dialect: 'semantic-v5' });
     await pushUnit(h, 1);
     expect(h.host.mediaMode).toBe('audio');
-    expect(h.ctx.o5.ws.endpoint).not.toContain('mode=video');
+    expect(h.ctx.o5.ws.endpoint).not.toContain('mode=omni');
     h.duplex.handleClientMessage({ type: 'video.frame', jpeg: 'AAAA', source: 'camera' });
     await tick();
     const cut = h.host.cutover(CARRYOVER, { trigger: 'media', mediaMode: 'video' });
     await tick();
-    expect(h.ctx.o5.ws.endpoint).toContain('mode=video');
+    expect(h.ctx.o5.ws.endpoint).toContain('mode=omni');
     expect(h.ctx.o5.activeMediaMode).toBe('video');
     h.ctx.o5.ws.dispatch({ type: 'session.created', session_id: 'stub-sess-2' });
     const result = await cut;
@@ -550,7 +536,7 @@ describe('中途启用视频（cutover 带 mediaMode / control media.video.on）
   });
 
   it('control media.video.on（插件装着但关着）：recent 临时编排换一代 video 连接——帧 trigger=media、同 sessionId、不等后台任务、任务照跑且不回填 B、切换记录 trigger=media；已是视频会话再点被拒', async () => {
-    const h = await openHarness({ rotation: true, dialect: 'semantic-v3' });
+    const h = await openHarness({ rotation: true, dialect: 'semantic-v5' });
     await pushUnit(h, 1);
     const taskA = await delegate(h, 'tc_000001', '帮我查下周六杭州的天气');
     await pushUnit(h, 2); // 检出那一拍的 tool_call lane 标记随下一拍清掉；此后只剩委派管道开着
@@ -565,7 +551,7 @@ describe('中途启用视频（cutover 带 mediaMode / control media.video.on）
     expect(frames.every((frame) => frame.trigger === 'media' && frame.mediaMode === 'video')).toBe(true);
     expect(frames.at(-1)).toMatchObject({ phase: 'switched', generation: 2, strategy: 'recent' });
     expect(h.host.mediaMode).toBe('video');
-    expect(h.ctx.o5.ws.endpoint).toContain('mode=video');
+    expect(h.ctx.o5.ws.endpoint).toContain('mode=omni');
     const states = ofType(h.messages, 'session.state');
     expect(states.every((state) => state.active && state.sessionId === h.sessionId && state.error === undefined)).toBe(true);
     expect(states.at(-1)?.mediaMode).toBe('video');

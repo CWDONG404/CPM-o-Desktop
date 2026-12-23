@@ -46,7 +46,7 @@ async function createHarness(options: { surface?: 'coding'; standalone?: boolean
   await ctx.start();
   ctx.configCenter.set('coding-agent', 'delegateOnlyTools', false);
   ctx.configCenter.set('o5-adapter', 'backendWsUrl', 'wss://203.0.113.10:7029/e/demo/v1/realtime?mode=audio');
-  for (const [key, value] of Object.entries({ dialect: 'semantic-v5', systemRefAudioPath: BUILTIN, ttsPromptAudioPath: BUILTIN, timeEnabled: true, standaloneEnabled: options.standalone ?? true })) {
+  for (const [key, value] of Object.entries({ dialect: 'semantic-v5', timeEnabled: true, standaloneEnabled: options.standalone ?? true })) {
     ctx.configCenter.set('o5-adapter', key, value);
   }
   ctx.plugin(wireLedgerPlugin);

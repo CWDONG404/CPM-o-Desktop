@@ -1,9 +1,9 @@
 /**
  * interaction-bridge × 冷启动追帧（只改「什么时候对外宣布就绪」，不改发给模型的帧、不改 ACK 流控）：
- * - semantic-v4 形状：等 session.created 期间上行压在 ACK 冷启动缓冲里（台账实测 23–24 拍）——created 到了照报 preparing
+ * - semantic-v5 形状：等 session.created 期间上行压在 ACK 冷启动缓冲里（台账实测 23–24 拍）——created 到了照报 preparing
  *   + catchUp 进度，积压追到 ≤1 拍才报 ready；committed 不带 input_id 的真机 ACK 形状照样推进；
  * - 保底：就绪后到点仍没追上 → 照报 ready + catchUp.lagging（后端比实时慢），追平后清掉；
- * - 积压 < CATCH_UP_GATE_MIN_UNITS（v3 台账 created 时 2–3 拍）、gpt-live（不走 ACK）、会话级关工具调用（旁路 ACK）：
+ * - 积压 < CATCH_UP_GATE_MIN_UNITS、gpt-live（不走 ACK）、会话级关工具调用（旁路 ACK）：
  *   created 一到即 ready，与改动前完全一样；
  * - 发给模型的帧不变：追帧期间 input.append 照旧逐拍、按 ACK 放行；会话结束即停表。
  * - 显示值不跳（集成树实测 17→22→14→16→18→13→23→15）：进度只在 1 秒定时器里算，其余 emitState 原样复用；剩余秒数 / 待处理拍数
@@ -27,7 +27,7 @@ import { CATCH_UP_GATE_MIN_UNITS } from '../src/plugins/interaction-bridge';
 import type { LlmClient } from '../src/plugins/brain';
 
 const BUILTIN = 'builtin:ref_minicpm_signature_fix.wav';
-const V4 = { dialect: 'semantic-v4', systemRefAudioPath: BUILTIN, ttsPromptAudioPath: BUILTIN, backendWsUrl: 'wss://203.0.113.10:7029/e/demo/v1/realtime?mode=audio' };
+const V5 = { dialect: 'semantic-v5', backendWsUrl: 'wss://203.0.113.10:7029/e/demo/v1/realtime?mode=audio' };
 const contexts: Context[] = [];
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,7 +74,7 @@ async function createHarness(config: Record<string, unknown>, options: { fc?: bo
   duplex.onMessage((message) => messages.push(message));
   duplex.start();
   duplex.handleClientMessage({ type: 'session.start', options: { muteOnConnect: false, ...(options.fc !== undefined ? { fc: options.fc } : {}) } });
-  // v4 init 要先读随包参考音频（异步）：等会话 active（backendUp）再推流，否则早到的块按「后端不可用」安静丢弃
+  // 等会话 active（backendUp）再推流，否则早到的块按「后端不可用」安静丢弃
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (messages.some((m) => m.type === 'session.state' && m.active)) break;
     await sleep(5);
@@ -100,14 +100,14 @@ async function createHarness(config: Record<string, unknown>, options: { fc?: bo
 }
 
 /** v4 真机 ACK 形状：started 带 input_id + unit_index（到达序号），committed 只带 unit_index。 */
-function ackV4(ctx: Context, inputId: string, unitIndex: number): void {
+function ackV5(ctx: Context, inputId: string, unitIndex: number): void {
   ctx.o5.ws.dispatch({ type: 'response.unit.started', input_id: inputId, unit_index: unitIndex, tool_events: [] });
   ctx.o5.ws.dispatch({ type: 'response.unit.committed', unit_index: unitIndex, resume: { status: 'unavailable', reason: 'resume_not_supported' } });
 }
 
 describe('冷启动追帧：created 之后积压追平才对外报就绪', () => {
   it('v4：created 时压着 23 拍 → 照报 preparing + 进度；ACK 一拍拍放行（帧不变），积压 ≤1 才报 ready 并不再带 catchUp', async () => {
-    const { ctx, pushUnits, states, lastState, appends, notes } = await createHarness(V4);
+    const { ctx, pushUnits, states, lastState, appends, notes } = await createHarness(V5);
     expect(lastState()).toMatchObject({ active: true, backendPhase: 'preparing' });
     await pushUnits(24); // 等 created 的 24 秒：unit_001 在途，其余 23 拍压在 ACK 冷启动缓冲
     expect(appends()).toEqual(['unit_001']);
@@ -118,13 +118,13 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
     expect(readyBefore).toBe(0);
     // 快速追帧：服务端逐拍处理，每条 ACK 放行下一拍（发给模型的 input.append 序列与改动前一致）
     for (let index = 0; index < 21; index += 1) {
-      ackV4(ctx, `unit_${String(index + 1).padStart(3, '0')}`, index);
+      ackV5(ctx, `unit_${String(index + 1).padStart(3, '0')}`, index);
       expect(lastState()?.backendPhase).toBe('preparing');
     }
     expect(states().some((state) => state.backendPhase === 'ready')).toBe(false);
     expect(lastState()?.catchUp?.units).toBe(23); // 进度只归 1 秒定时器刷，ACK 只判追平
     // 第 22 条 ACK：排队里只剩 1 拍（另有 1 拍在途）→ 对外报就绪
-    ackV4(ctx, 'unit_022', 21);
+    ackV5(ctx, 'unit_022', 21);
     expect(lastState()).toMatchObject({ active: true, backendPhase: 'ready' });
     expect(lastState()).not.toHaveProperty('catchUp');
     expect(appends()).toEqual(Array.from({ length: 23 }, (_, index) => `unit_${String(index + 1).padStart(3, '0')}`));
@@ -135,7 +135,7 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
   });
 
   it('追帧进度：1 秒一刷，按 ACK 时刻估的剩余秒数（v4 台账形状：单拍约 0.33 秒）；会话中途静音等快照照带 preparing + 同一份进度', async () => {
-    const { ctx, duplex, pushUnits, lastState } = await createHarness(V4);
+    const { ctx, duplex, pushUnits, lastState } = await createHarness(V5);
     await pushUnits(24);
     fakeClock();
     ctx.o5.ws.dispatch({ type: 'session.created', session_id: 'sess_v4_eta', mode: 'full_duplex' });
@@ -146,7 +146,7 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
       await pushUnits(1);
       for (let index = 0; index < 3; index += 1) {
         vi.advanceTimersByTime(333);
-        ackV4(ctx, `unit_${pad(next)}`, next - 1);
+        ackV5(ctx, `unit_${pad(next)}`, next - 1);
         next += 1;
       }
       vi.advanceTimersByTime(1);
@@ -158,13 +158,13 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
     expect(progress?.catchUp?.etaSeconds).toBeGreaterThanOrEqual(8);
     expect(progress?.catchUp?.etaSeconds).toBeLessThanOrEqual(11);
     // 其余 emitState（这里是静音）原样带定时器算好的那份，不按瞬时积压重算
-    ackV4(ctx, `unit_${pad(next)}`, next - 1);
+    ackV5(ctx, `unit_${pad(next)}`, next - 1);
     duplex.handleClientMessage({ type: 'control', action: 'mute' });
     expect(lastState()).toMatchObject({ muted: true, backendPhase: 'preparing', catchUp: progress?.catchUp });
   });
 
   it('积压 ±1 抖动（1 秒来一拍、0.4 秒走一拍）+ 每拍都有的其他状态帧：对外的剩余秒数与待处理拍数单调不增', async () => {
-    const { ctx, duplex, pushUnits, states } = await createHarness(V4);
+    const { ctx, duplex, pushUnits, states } = await createHarness(V5);
     await pushUnits(24);
     fakeClock();
     ctx.o5.ws.dispatch({ type: 'session.created', session_id: 'sess_v4_jitter', mode: 'full_duplex' });
@@ -182,7 +182,7 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
       while (nextAck < end) {
         vi.advanceTimersByTime(nextAck - clock);
         clock = nextAck;
-        ackV4(ctx, `unit_${pad(next)}`, next - 1);
+        ackV5(ctx, `unit_${pad(next)}`, next - 1);
         next += 1;
         nextAck += 400;
         backlogAtFrames.push(ctx.o5.inputBacklogUnits);
@@ -206,7 +206,7 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
   });
 
   it('后端确实变慢：剩余秒数要连续 3 拍都更大才回升，且每拍最多 +1（不一跳好几秒）', async () => {
-    const { ctx, pushUnits, states } = await createHarness(V4);
+    const { ctx, pushUnits, states } = await createHarness(V5);
     await pushUnits(24);
     fakeClock();
     ctx.o5.ws.dispatch({ type: 'session.created', session_id: 'sess_v4_slowdown', mode: 'full_duplex' });
@@ -215,7 +215,7 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
       await pushUnits(1);
       for (let index = 0; index < acks; index += 1) {
         vi.advanceTimersByTime(Math.floor(900 / acks));
-        ackV4(ctx, `unit_${pad(next)}`, next - 1);
+        ackV5(ctx, `unit_${pad(next)}`, next - 1);
         next += 1;
       }
       vi.advanceTimersByTime(1000 - Math.floor(900 / Math.max(1, acks)) * acks);
@@ -233,7 +233,7 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
   });
 
   it('保底之后「比实时慢约 N 秒」：积压 ±1 抖动不改措辞，变化 ≥2 秒才改', async () => {
-    const { ctx, pushUnits, states, lastState } = await createHarness(V4, { catchUpReadyTimeoutMs: 1_500 });
+    const { ctx, pushUnits, states, lastState } = await createHarness(V5, { catchUpReadyTimeoutMs: 1_500 });
     await pushUnits(10);
     fakeClock();
     ctx.o5.ws.dispatch({ type: 'session.created', session_id: 'sess_v4_lag', mode: 'full_duplex' });
@@ -247,14 +247,14 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
       await pushUnits(1);
       if (second % 2 === 0) {
         vi.advanceTimersByTime(400);
-        ackV4(ctx, `unit_${pad(next)}`, next - 1);
+        ackV5(ctx, `unit_${pad(next)}`, next - 1);
         next += 1;
         backlogAtTicks.push(ctx.o5.inputBacklogUnits);
         vi.advanceTimersByTime(600);
       } else {
         backlogAtTicks.push(ctx.o5.inputBacklogUnits);
         vi.advanceTimersByTime(1_000);
-        ackV4(ctx, `unit_${pad(next)}`, next - 1);
+        ackV5(ctx, `unit_${pad(next)}`, next - 1);
         next += 1;
       }
     }
@@ -269,11 +269,11 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
   });
 
   it('保底：到点还没追上照报 ready + lagging（后端比实时慢），追平后再报一帧 ready 清掉；之后不再逐秒刷屏', async () => {
-    const { ctx, pushUnits, states, lastState, notes } = await createHarness(V4, { catchUpReadyTimeoutMs: 300 });
+    const { ctx, pushUnits, states, lastState, notes } = await createHarness(V5, { catchUpReadyTimeoutMs: 300 });
     await pushUnits(24);
     ctx.o5.ws.dispatch({ type: 'session.created', session_id: 'sess_v4_slow', mode: 'full_duplex' });
     expect(lastState()?.backendPhase).toBe('preparing');
-    ackV4(ctx, 'unit_001', 0);
+    ackV5(ctx, 'unit_001', 0);
     await sleep(1_100); // 定时器第一次检查时已过保底
     expect(lastState()).toMatchObject({ active: true, backendPhase: 'ready', catchUp: { units: 22, lagging: true } });
     expect(lastState()?.catchUp?.etaSeconds).toBeUndefined();
@@ -281,9 +281,9 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
     const emitted = states().length;
     await sleep(1_100);
     expect(states()).toHaveLength(emitted); // lagging 之后只等追平
-    for (let index = 1; index < 21; index += 1) ackV4(ctx, `unit_${String(index + 1).padStart(3, '0')}`, index);
+    for (let index = 1; index < 21; index += 1) ackV5(ctx, `unit_${String(index + 1).padStart(3, '0')}`, index);
     expect(lastState()?.catchUp).toMatchObject({ lagging: true }); // 还剩 2 拍积压
-    ackV4(ctx, 'unit_022', 21);
+    ackV5(ctx, 'unit_022', 21);
     expect(lastState()).toMatchObject({ backendPhase: 'ready' });
     expect(lastState()).not.toHaveProperty('catchUp');
     expect(notes('catch_up_done')).toEqual([expect.objectContaining({ units: 1, lagging: true })]);
@@ -313,7 +313,7 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
   });
 
   it('会话级关工具调用（旁路 ACK）：积压恒为 0，created 一到即 ready', async () => {
-    const { ctx, pushUnits, lastState, appends } = await createHarness(V4, { fc: false });
+    const { ctx, pushUnits, lastState, appends } = await createHarness(V5, { fc: false });
     await pushUnits(24);
     expect(ctx.o5.inputBacklogUnits).toBe(0);
     expect(appends()).toHaveLength(24); // 旁路：每拍直接上 wire（outbox）
@@ -336,7 +336,7 @@ describe('冷启动追帧：created 之后积压追平才对外报就绪', () =>
   });
 
   it('追帧中结束会话：停表，之后不再下发状态', async () => {
-    const { ctx, duplex, pushUnits, messages, notes } = await createHarness(V4, { catchUpReadyTimeoutMs: 200 });
+    const { ctx, duplex, pushUnits, messages, notes } = await createHarness(V5, { catchUpReadyTimeoutMs: 200 });
     await pushUnits(24);
     ctx.o5.ws.dispatch({ type: 'session.created', session_id: 'sess_v4_end', mode: 'full_duplex' });
     duplex.handleClientMessage({ type: 'session.end', keepBackground: false });

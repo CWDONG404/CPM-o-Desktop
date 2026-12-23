@@ -194,9 +194,9 @@ describe('GptLiveCodec 上行编码', () => {
       narratesBackfill: true,
       video: false,
       rotation: false,
-      o5Recipe: false,
+      o5Native: false,
     });
-    expect(DIALECT_CAPABILITIES['semantic-v3'].foregroundTools).toBe(true);
+    expect(DIALECT_CAPABILITIES['semantic-v5'].foregroundTools).toBe(true);
   });
 });
 

@@ -601,7 +601,6 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     createMcpGateway,
     createMemoryGateway,
     createMetricsGateway,
-    createO5RecipeGateway,
     createPerceptionGateway,
     createCuaGateway,
     createRecordingGateway,
@@ -773,8 +772,6 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       toolflow: createToolflowGateway(app.ctx.toolflow),
       // 委派任务（GET /tasks 真表 + POST /delegations/:id/stop 手动停止）
       brain: brainGateway,
-      // O5 部署原生配方（POST /o5/native-recipe：设置页「拉取部署原生配方」按钮）
-      o5Recipe: createO5RecipeGateway(app.ctx.o5),
       // 链路拓扑（GET /topology + /ws 'topology.update' 推送）
       topology: topologyGateway,
       // MCP 服务（GET /mcp/servers 状态 + POST /mcp/servers/:name/refresh 重连重发现）

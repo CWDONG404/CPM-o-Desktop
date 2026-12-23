@@ -90,8 +90,7 @@ CPM-o Desktop 通过异步消息总线将实时对话与任务执行分开。后
 
 | 服务商 | 协议 | 工具与委派 | 视频 |
 | --- | --- | --- | --- |
-| MiniCPM-o | `semantic-v3`、`semantic-v4`、`semantic-v5` | 前台工具与任务委派 | 支持 |
-| MiniCPM-o | `realtime-plain` | 不支持 | 支持 |
+| MiniCPM-o | `semantic-v5` | 前台工具与任务委派 | 支持 |
 | OpenAI GPT-Live | `gpt-live` | 仅支持任务委派 | 不支持 |
 | MOSS Live | `moss-live` | 前台工具与任务委派 | 支持 |
 | Gemini Live | `gemini-live` | 前台工具与任务委派 | 不支持 |

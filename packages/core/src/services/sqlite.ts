@@ -25,6 +25,7 @@ import { migrateV33Voices, v33VoicesMissed } from './sqlite-v33-voices';
 import { migrateV34Photos, v34PhotosMissed } from './sqlite-v34-photos';
 import { migrateV35MemoryEvents, v35MemoryEventsMissed } from './sqlite-v35-memory-events';
 import { migrateV36UnifiedEvents, v36UnifiedEventsMissed } from './sqlite-v36-unified-events';
+import { migrateV37O5V5, v37O5V5Missed } from './sqlite-v37-o5-v5';
 import { migrateV29ForegroundMemory, v29ForegroundMemoryMissed } from './sqlite-v29-foreground-memory';
 
 declare module 'cordis' {
@@ -893,6 +894,7 @@ const GUARDED_MIGRATIONS: readonly GuardedMigration[] = [
   { version: 34, up: migrateV34Photos, missed: v34PhotosMissed },
   { version: 35, up: migrateV35MemoryEvents, missed: v35MemoryEventsMissed },
   { version: 36, up: migrateV36UnifiedEvents, missed: v36UnifiedEventsMissed },
+  { version: 37, up: (db) => migrateV37O5V5(db, (line) => migrationLog.info(line)), missed: v37O5V5Missed },
 ];
 
 export class SqliteService extends Service {

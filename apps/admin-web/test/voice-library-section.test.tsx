@@ -3,7 +3,7 @@
  * - 分段：跟随模型设置 →「预置音色」7 张（名字按 preset.key 本地化、默认那张带「默认」小标签、性别 · 语种、来源与许可 / 外链）→
  *   「我的音色」（来源标签 · 时长；空时一行引导）；不再有单独的「默认音色」卡；使用中标记；
  * - 预置卡没有改名 / 删除按钮；我的音色可改名，使用中不能删（按钮禁用 + 原因），其余可删（Popconfirm）；
- * - 不可用协议（GPT-Live / v3）：提示 + 选用禁用，库照常管理（导入 / 录一段 / 试听都在）；配置文件锁定、老核心同理；
+ * - semantic-v5 只显示中文 / 英文语言入口，隐藏跟随、导入和录音；其它协议显示完整音色库；不可用协议：提示 + 选用禁用；配置文件锁定、老核心同理；
  * - 会话进行中且选中的 ≠ 本场会话用的：区块里一条「这场会话用的是 X…」；
  * - 列表加载中 / 失败；「模型与端点」里不再有音色区块（10-18 挪到「音色」分组）；hideTitle 只留按钮；
  * - 导入 / 录制：超上传上限就地拒绝、原字节交服务端预检、服务端原因原样展示、麦克风失败如实说、剪过静音才注明。
@@ -46,7 +46,7 @@ const IMPORTED = userVoice({ id: 'v_fedcba9876543210', name: '播客片段', sou
 const BRIGHT = PRESET_VOICES[1]!;
 const EN_MALE = PRESET_VOICES[6]!;
 
-const BASE: VoiceSectionInput = { voices: [...PRESET_VOICES, MINE, IMPORTED], setting: { value: MINE.id, locked: false, missing: false }, unavailable: undefined, dialect: 'semantic-v4', sessionVoice: undefined };
+const BASE: VoiceSectionInput = { voices: [...PRESET_VOICES, MINE, IMPORTED], setting: { value: MINE.id, locked: false, missing: false }, unavailable: undefined, dialect: 'semantic-v5', sessionVoice: undefined };
 
 function render(input: Partial<VoiceSectionInput> = {}, extra: { loading?: boolean; loadError?: string; playingKey?: string; locale?: 'zh-CN' | 'en' } = {}): string {
   const m = extra.locale === 'en' ? en : zh;
@@ -112,55 +112,46 @@ describe('卡片', () => {
     expect(textOf(html)).toContain('英文');
   });
 
-  it('分段与顺序：跟随模型设置 → 预置 7 张（服务端顺序）→ 我的音色；不再有单独的默认音色卡', () => {
-    const html = render();
+  it('分段与顺序：semantic-v5 按语言给预置音色（中文 → 英文各一张），没有跟随 / 我的音色分组', () => {
+    const html = render({ setting: { value: VOICE_DEFAULT_ID, locked: false, missing: false } });
     const keys = [...html.matchAll(/data-voice="([^"]+)"/g)].map((match) => match[1]);
-    expect(keys).toEqual(['follow', ...PRESET_VOICES.map((item) => item.id), MINE.id, IMPORTED.id]);
-    expect(html.indexOf('data-group="presets"')).toBeLessThan(html.indexOf('data-group="mine"'));
+    expect(keys).toEqual([VOICE_DEFAULT_ID, 'builtin:en-female.wav']);
+    expect(html).toContain('data-group="presets"');
+    expect(html).not.toContain('data-group="mine"');
+    expect(html).not.toContain('data-voice="follow"');
     expect(textOf(html)).toContain('预置音色');
-    expect(textOf(html)).toContain('我的音色');
-    expect([...html.matchAll(/data-kind="preset"/g)]).toHaveLength(7);
-    expect(cardHtml(html, MINE.id)).toContain('data-in-use="true"');
-    expect(cardHtml(html, 'follow')).toContain('data-in-use="false"');
-    expect(textOf(cardHtml(html, MINE.id))).toContain('录制 · 7.4 秒');
-    expect(textOf(cardHtml(html, IMPORTED.id))).toContain('导入 · 9.0 秒');
-    expect(textOf(cardHtml(html, 'follow'))).toContain('用模型条目自己的参考音频（原来的做法）');
+    expect(textOf(html)).not.toContain('我的音色');
+    expect([...html.matchAll(/data-kind="preset"/g)]).toHaveLength(2);
+    expect(cardHtml(html, VOICE_DEFAULT_ID)).toContain('data-in-use="true"');
+    expect(cardHtml(html, 'builtin:en-female.wav')).toContain('data-in-use="false"');
     // 界面上不出现技术词
     expect(textOf(html)).not.toMatch(/sha|base64|WAV/i);
   });
 
-  it('预置卡：本地化名字、默认那张带「默认」小标签、性别 · 语种、来源与许可（有链接是外链），可试听可选用、没有改名 / 删除', () => {
+  it('预置卡：语言名（中文 / 英文）、默认那张带「默认」小标签、性别 · 语言，可试听可选用、没有改名 / 删除，也不显示来源许可行', () => {
     const html = render();
     const def = cardHtml(html, VOICE_DEFAULT_ID);
-    expect(textOf(def)).toContain('默认 · 温柔女声');
+    expect(textOf(def)).toContain('中文');
     expect(def).toContain('cpm-voice-default-tag');
     expect(textOf(def)).toContain('女声 · 中文');
-    // 项目自有、没有许可：只写来源
-    expect(textOf(def)).toContain('来源：MiniCPM-o 5.5 training reference audio');
-    const bright = cardHtml(html, BRIGHT.id);
-    expect(textOf(bright)).toContain('清亮女声');
-    expect(bright).not.toContain('cpm-voice-default-tag');
-    expect(textOf(bright)).toContain('来源：AISHELL-3 (OpenSLR 93), speaker SSB0057 · Apache-2.0');
-    expect(bright).toMatch(/<a [^>]*href="https:\/\/www.openslr.org\/93\/"/);
-    const male = cardHtml(html, EN_MALE.id);
-    expect(textOf(male)).toContain('英式男声');
-    expect(textOf(male)).toContain('男声 · 英文');
-    expect(textOf(male)).toContain('· CC0-1.0');
-    expect(male).not.toContain('<a ');
-    for (const item of PRESET_VOICES) {
-      const card = cardHtml(html, item.id);
-      expect(buttonTag(card, 'preview'), item.id).toBeDefined();
-      expect(buttonTag(card, 'select'), item.id).not.toContain('disabled');
-      expect(buttonTag(card, 'rename'), item.id).toBeUndefined();
-      expect(buttonTag(card, 'delete'), item.id).toBeUndefined();
+    expect(textOf(def)).not.toContain('来源');
+    const enCard = cardHtml(html, 'builtin:en-female.wav');
+    expect(textOf(enCard)).toContain('英文');
+    expect(enCard).not.toContain('cpm-voice-default-tag');
+    expect(textOf(enCard)).toContain('女声 · 英文');
+    for (const id of [VOICE_DEFAULT_ID, 'builtin:en-female.wav']) {
+      const card = cardHtml(html, id);
+      expect(buttonTag(card, 'preview'), id).toBeDefined();
+      expect(buttonTag(card, 'select'), id).not.toContain('disabled');
+      expect(buttonTag(card, 'rename'), id).toBeUndefined();
+      expect(buttonTag(card, 'delete'), id).toBeUndefined();
     }
-    // 服务端中文名不直接显示（英文界面）
+    // 英文界面
     const english = render({}, { locale: 'en' });
-    expect(textOf(cardHtml(english, VOICE_DEFAULT_ID))).toContain('Default · Gentle female');
+    expect(textOf(cardHtml(english, VOICE_DEFAULT_ID))).toContain('Chinese');
     expect(textOf(cardHtml(english, VOICE_DEFAULT_ID))).toContain('Female · Chinese');
-    expect(textOf(cardHtml(english, EN_MALE.id))).toContain('British male');
-    expect(textOf(cardHtml(english, EN_MALE.id))).toContain('Male · English');
-    expect(textOf(cardHtml(english, BRIGHT.id))).toContain('Source: AISHELL-3');
+    expect(textOf(cardHtml(english, 'builtin:en-female.wav'))).toContain('English');
+    expect(textOf(cardHtml(english, 'builtin:en-female.wav'))).toContain('Female · English');
     expect(english).not.toMatch(/温柔女声|清亮女声|英式男声/);
   });
 
@@ -175,37 +166,14 @@ describe('卡片', () => {
     expect(presetLanguageText('ja-JP', t)).toBe('ja-JP');
   });
 
-  it('跟随模型设置那张：没有试听 / 改名 / 删除；使用中的显示「使用中」', () => {
-    const follow = cardHtml(render({ setting: { value: '', locked: false, missing: false } }), 'follow');
-    expect(buttonTag(follow, 'preview')).toBeUndefined();
-    expect(buttonTag(follow, 'rename')).toBeUndefined();
-    expect(buttonTag(follow, 'delete')).toBeUndefined();
-    expect(buttonTag(follow, 'select')).toContain('data-state="in-use"');
-    expect(textOf(follow)).toContain('使用中');
-  });
-
-  it('我的音色：可改名；使用中的不能删（原因进模型），其余可删', () => {
-    const html = render();
-    const inUse = cardHtml(html, MINE.id);
-    expect(buttonTag(inUse, 'delete')).toContain('disabled');
-    expect(buttonTag(inUse, 'rename')).not.toContain('disabled');
-    const other = cardHtml(html, IMPORTED.id);
-    expect(buttonTag(other, 'delete')).not.toContain('disabled');
-    expect(buttonTag(other, 'select')).not.toContain('disabled');
-    const model = voiceSectionModel(BASE, zh.voices);
-    expect(model.mine.find((card) => card.id === MINE.id)?.deleteBlocked).toBe('正在使用，先换别的音色再删');
-    expect(model.presets.every((card) => !card.manageable)).toBe(true);
-  });
-
-  it('我的音色为空：一行引导', () => {
-    const html = render({ voices: PRESET_VOICES, setting: { value: VOICE_DEFAULT_ID, locked: false, missing: false } });
-    expect(html).toContain('cpm-voice-mine-empty');
-    expect(textOf(html)).toContain(zh.voices.section.mineEmpty);
-    expect(cardHtml(html, VOICE_DEFAULT_ID)).toContain('data-in-use="true"');
-  });
-
   it('试听中的卡显示「停止」', () => {
-    expect(textOf(cardHtml(render({}, { playingKey: IMPORTED.id }), IMPORTED.id))).toContain('停止');
+    expect(textOf(cardHtml(render({}, { playingKey: VOICE_DEFAULT_ID }), VOICE_DEFAULT_ID))).toContain('停止');
+  });
+
+  it('refAudioLang 决定当前选中的语言卡', () => {
+    const html = render({ refAudioLang: 'en' });
+    expect(cardHtml(html, 'builtin:en-female.wav')).toContain('data-in-use="true"');
+    expect(cardHtml(html, VOICE_DEFAULT_ID)).toContain('data-in-use="false"');
   });
 });
 
@@ -222,28 +190,27 @@ describe('不可用 / 锁定 / 会话中', () => {
     expect(voiceSectionModel({ ...BASE, unavailable: 'gpt-live', dialect: 'gpt-live' }, zh.voices).selectBlocked).toBe(zh.voices.unavailable.gptLive);
   });
 
-  it('semantic-v3 / realtime-plain 各一句', () => {
-    expect(textOf(render({ unavailable: 'semantic-v3', dialect: 'semantic-v3' }))).toContain(zh.voices.unavailable.semanticV3);
-    expect(textOf(render({ unavailable: 'realtime-plain', dialect: 'realtime-plain' }))).toContain(zh.voices.unavailable.realtimePlain);
+  it('其它协议：提示说明原因', () => {
+    expect(textOf(render({ unavailable: 'other', dialect: 'future-x' }))).toContain(zh.voices.unavailable.other('future-x'));
   });
 
   it('协议还没读到：不出提示，但选用先禁用', () => {
     const html = render({ unavailable: 'loading', dialect: '' });
     expect(html).not.toContain('data-notice=');
-    expect(buttonTag(cardHtml(html, IMPORTED.id), 'select')).toContain('disabled');
+    expect(buttonTag(cardHtml(html, VOICE_DEFAULT_ID), 'select')).toContain('disabled');
   });
 
   it('配置文件锁定：说明 + 选用禁用', () => {
     const html = render({ setting: { value: MINE.id, locked: true, missing: false, file: '/Users/x/.cpm-harness/config.json' } });
     expect(html).toContain('data-notice="locked"');
     expect(textOf(html)).toContain('音色由配置文件 /Users/x/.cpm-harness/config.json 指定');
-    expect(buttonTag(cardHtml(html, IMPORTED.id), 'select')).toContain('disabled');
+    expect(buttonTag(cardHtml(html, VOICE_DEFAULT_ID), 'select')).toContain('disabled');
   });
 
   it('老核心没有这个键：提示升级，选用禁用', () => {
     const html = render({ setting: { value: undefined, locked: false, missing: true } });
     expect(html).toContain('data-notice="core"');
-    expect(buttonTag(cardHtml(html, IMPORTED.id), 'select')).toContain('disabled');
+    expect(buttonTag(cardHtml(html, VOICE_DEFAULT_ID), 'select')).toContain('disabled');
   });
 
   it('会话进行中且选中的 ≠ 本场会话用的：一条提示；相同则不出', () => {
@@ -258,9 +225,9 @@ describe('不可用 / 锁定 / 会话中', () => {
 });
 
 describe('加载态与插槽', () => {
-  it('列表加载中：只有跟随模型设置一张 + 转圈（不出两段小标题）；失败：错误提示', () => {
+  it('列表加载中：不出卡片、转圈（不出分组）；失败：错误提示', () => {
     const loading = render({ voices: undefined }, { loading: true });
-    expect([...loading.matchAll(/data-voice="/g)].length).toBe(1);
+    expect([...loading.matchAll(/data-voice="/g)].length).toBe(0);
     expect(loading).toContain('ant-spin');
     expect(loading).not.toContain('data-group=');
     expect(textOf(render({ voices: undefined }, { loadError: 'HTTP 500' }))).toContain('音色库加载失败：HTTP 500');
@@ -271,7 +238,7 @@ describe('加载态与插槽', () => {
   });
 
   it('模型与端点里不再有音色区块（10-18 挪到「音色」分组）', () => {
-    const html = renderToStaticMarkup(<ModelListPaneView more={<i data-slot="more" />} recipeAction={null} onAdd={noop} onEdit={noop} onUse={noop} onEditRuntime={noop} />);
+    const html = renderToStaticMarkup(<ModelListPaneView more={<i data-slot="more" />} onAdd={noop} onEdit={noop} onUse={noop} onEditRuntime={noop} />);
     expect(html).toContain('data-slot="more"');
     expect(html).not.toContain('cpm-voice-library');
     expect(html).not.toContain('data-anchor="voices"');

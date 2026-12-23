@@ -235,6 +235,6 @@ describe('SQLite v28：过期提示词换成当前默认值', () => {
     expect(row(again, 'interaction.delegationContract')).toEqual({ value: USER_STALE['interaction.delegationContract'].value, version: 5 });
     const fresh = await open(':memory:');
     expect(fresh.sqlite.db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(36);
+    expect(SCHEMA_VERSION).toBe(37);
   });
 });

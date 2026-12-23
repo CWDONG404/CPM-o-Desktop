@@ -2,7 +2,6 @@
  * 某配置面的紧凑行列表：useConfig(ns) 取 descriptor → compactRowsOf 过滤（档位 / only / exclude / 能力页与系统提示词组接管的字段 / visibleWhen / 搜索）
  * → 每字段一行 CompactFieldRow（名称在前 · 控件在后 · 说明进右侧解释面板）。顶部不渲染标题（由调用方 / 主弹窗渲染），空结果一行次要文字。
  * focusField：挂载后滚到该行（data-key）并高亮 2.4s（useFocusFlash）。
- * 输入提示：o5-adapter 的两个音频键在 semantic-v4 下按本机 WAV / builtin: 给占位与说明首行（voiceProviders.localAudioHintOf；v3 不出）。
  * 组名（分组短名，没有短名用注册表 label）传给每行：光秃秃的「启用」开关显示成「启用 + 组名」（enabledSwitch.ts）。
  * 容器上把主题 token 写成 --cpm-cfg-* 变量供 compact.css 取色（随配色 / 玻璃主题，不写死白底）。
  */
@@ -14,8 +13,6 @@ import { ACCENT, LINE_STRONG, STATUS_CRITICAL, STATUS_OK, STATUS_WARNING, TEXT_P
 import type { CompactTier } from '../../../store/advancedSettings';
 import { rowHiddenFieldsOf } from '../promptFields';
 import { namespaceShortLabel } from '../settingsSections';
-import { fieldText } from '../models/savedModels';
-import { localAudioHintOf } from '../models/voiceProviders';
 import { CompactFieldRow } from './CompactFieldRow';
 import { compactRowsOf } from './compactModel';
 import { useFocusFlash } from './useFocusFlash';
@@ -70,10 +67,6 @@ export function CompactNamespaceRows({ namespace, tier = 'common', only, exclude
 
   const rootRef = useRef<HTMLDivElement>(null);
   const flashKey = useFocusFlash(rootRef, focusField, data !== undefined);
-  // 协议联动的输入提示（o5-adapter 音频键在 semantic-v4 下读本机 WAV / builtin:）：协议取配置面现值，改协议保存后随缓存重拉自动换
-  const dialect = fieldText(data, 'dialect');
-  const hintText = m.settings.configForm.o5LocalAudio;
-
   if (isLoading && data === undefined) {
     return (
       <div className="cpm-cfg-rows cpm-cfg-rows-loading" data-namespace={namespace} style={COMPACT_THEME_STYLE}>
@@ -99,7 +92,6 @@ export function CompactNamespaceRows({ namespace, tier = 'common', only, exclude
             enumLabels={effectiveEnumLabels}
             dense={dense}
             focused={flashKey === row.field.key}
-            inputHint={localAudioHintOf(namespace, row.field.key, dialect, hintText)}
             groupName={groupName}
           />
         ))

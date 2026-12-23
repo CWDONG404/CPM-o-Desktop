@@ -52,12 +52,10 @@ describe('与 @cpmo/protocol voice.ts 一致', () => {
 });
 
 describe('协议与名字', () => {
-  it('只有 semantic-v4 可用；配置没到 = loading；其余按协议给原因', () => {
-    expect(local.voiceUnavailableOf('semantic-v4')).toBeUndefined();
-    expect(local.voiceUnavailableOf(' semantic-v4 ')).toBeUndefined();
+  it('只有 semantic-v5 可用；配置没到 = loading；其余按协议给原因', () => {
+    expect(local.voiceUnavailableOf('semantic-v5')).toBeUndefined();
+    expect(local.voiceUnavailableOf(' semantic-v5 ')).toBeUndefined();
     expect(local.voiceUnavailableOf('')).toBe('loading');
-    expect(local.voiceUnavailableOf('semantic-v3')).toBe('semantic-v3');
-    expect(local.voiceUnavailableOf('realtime-plain')).toBe('realtime-plain');
     expect(local.voiceUnavailableOf('gpt-live')).toBe('gpt-live');
     expect(local.voiceUnavailableOf('future-x')).toBe('other');
   });
@@ -107,7 +105,7 @@ describe('协议与名字', () => {
   });
   it('配置读法：值 / 配置文件锁定 / 老核心没有这个键 / 配置没到', () => {
     expect(local.voiceSettingOf(undefined)).toEqual({ value: undefined, locked: false, missing: false });
-    expect(local.voiceSettingOf([{ key: 'dialect', value: 'semantic-v4' }])).toEqual({ value: undefined, locked: false, missing: true });
+    expect(local.voiceSettingOf([{ key: 'dialect', value: 'semantic-v5' }])).toEqual({ value: undefined, locked: false, missing: true });
     expect(local.voiceSettingOf([{ key: 'voice', value: ' v_0123456789abcdef ', source: 'db' }])).toEqual({ value: 'v_0123456789abcdef', locked: false, missing: false });
     expect(local.voiceSettingOf([{ key: 'voice', value: '', source: 'file', sourceFile: '/x/config.json' }])).toEqual({ value: '', locked: true, missing: false, file: '/x/config.json' });
   });
@@ -136,48 +134,53 @@ describe('接口路径', () => {
 });
 
 describe('开始页「音色」下拉', () => {
-  const v4 = { setting: { value: MINE.id, locked: false, missing: false }, voices: LIBRARY, unavailable: undefined, dialect: 'semantic-v4' } as const;
-  it('选项：跟随模型设置 → 预置音色组（7 个，本地化名）→ 我的音色组；可选时不禁用', () => {
-    const model = startVoiceModel(v4, zh);
-    expect(model.value).toBe(MINE.id);
+  const v5 = { setting: { value: MINE.id, locked: false, missing: false }, voices: LIBRARY, unavailable: undefined, dialect: 'semantic-v5', refAudioLang: 'zh' as const };
+  it('semantic-v5：直接给中文 / 英文语言入口，隐藏跟随 / 我的音色；可选时不禁用', () => {
+    const model = startVoiceModel(v5, zh);
+    expect(model.options).toEqual([
+      {
+        key: 'presets',
+        label: '预置音色',
+        options: [
+          { value: local.VOICE_DEFAULT_ID, label: '中文' },
+          { value: 'builtin:en-female.wav', label: '英文' },
+        ],
+      },
+    ]);
+    expect(model.value).toBe(local.VOICE_DEFAULT_ID);
+    expect(model.disabledReason).toBeUndefined();
+    expect(flatVoiceOptions(model.options).map((option) => option.label)).toEqual(['中文', '英文']);
+    // 英文界面
+    const english = startVoiceModel(v5, en);
+    expect(flatVoiceOptions(english.options).map((option) => option.label)).toEqual(['Chinese', 'English']);
+  });
+  it('semantic-v5：refAudioLang 选择对应的语言音色；列表没到时给默认音色', () => {
+    expect(startVoiceModel({ ...v5, refAudioLang: 'en' }, zh).value).toBe('builtin:en-female.wav');
+    expect(startVoiceModel({ ...v5, voices: undefined, setting: { value: undefined, locked: false, missing: false } }, zh).options).toEqual([
+      { key: 'presets', label: '预置音色', options: [{ value: local.VOICE_DEFAULT_ID, label: '默认 · 温柔女声' }] },
+    ]);
+  });
+  it('非 semantic-v5：保留跟随 / 预置 / 我的音色分组', () => {
+    const legacy = { ...v5, dialect: 'gpt-live', unavailable: 'gpt-live' as const, refAudioLang: undefined };
+    const model = startVoiceModel(legacy, zh);
     expect(model.options[0]).toEqual({ value: '', label: '跟随模型设置' });
     expect(model.options[1]).toEqual({ key: 'presets', label: '预置音色', options: PRESET_VOICES.map((item) => ({ value: item.id, label: zh.names.presets[item.preset!.key] })) });
     expect(model.options[2]).toEqual({ key: 'mine', label: '我的音色', options: [{ value: MINE.id, label: '小王' }] });
-    expect(model.disabledReason).toBeUndefined();
-    expect(flatVoiceOptions(model.options).map((option) => option.label)).toContain('低沉男声');
-    // 英文界面
-    const english = startVoiceModel(v4, en);
-    expect(flatVoiceOptions(english.options).map((option) => option.label)).toEqual(['Follow model settings', 'Default · Gentle female', 'Bright female', 'Calm female', 'Young male', 'Deep male', 'British female', 'British male', '小王']);
+    expect(model.disabledReason).toBe('GPT-Live 用自己的音色名，在模型条目里设置。');
   });
-  it('没有我的音色：不出空组', () => {
-    expect(startVoiceModel({ ...v4, voices: PRESET_VOICES, setting: { value: '', locked: false, missing: false } }, zh).options).toHaveLength(2);
-  });
-  it('列表没到：预置组先给默认音色；当前值不在列表里补到它该在的组（列表没到写省略号，到了写「找不到」）', () => {
-    expect(startVoiceModel({ ...v4, voices: undefined }, zh).options).toEqual([
-      { value: '', label: '跟随模型设置' },
-      { key: 'presets', label: '预置音色', options: [{ value: local.VOICE_DEFAULT_ID, label: '默认 · 温柔女声' }] },
-      { key: 'mine', label: '我的音色', options: [{ value: MINE.id, label: '…' }] },
-    ]);
-    const gone = startVoiceModel({ ...v4, setting: { value: 'v_ffffffffffffffff', locked: false, missing: false } }, zh);
-    expect(flatVoiceOptions(gone.options).at(-1)).toEqual({ value: 'v_ffffffffffffffff', label: zh.names.missing });
-    const oddBuiltin = startVoiceModel({ ...v4, setting: { value: 'builtin:gone.wav', locked: false, missing: false } }, zh);
-    const presets = oddBuiltin.options[1] as { options: Array<{ value: string }> };
-    expect(presets.options.at(-1)).toEqual({ value: 'builtin:gone.wav', label: zh.names.missing });
-  });
-  it('禁用原因：GPT-Live / semantic-v3 / realtime-plain / 配置文件锁定 / 老核心', () => {
-    expect(startVoiceModel({ ...v4, unavailable: 'gpt-live', dialect: 'gpt-live' }, zh).disabledReason).toBe('GPT-Live 用自己的音色名，在模型条目里设置。');
-    expect(startVoiceModel({ ...v4, unavailable: 'semantic-v3', dialect: 'semantic-v3' }, zh).disabledReason).toBe(zh.unavailable.semanticV3);
-    expect(startVoiceModel({ ...v4, unavailable: 'realtime-plain', dialect: 'realtime-plain' }, zh).disabledReason).toBe(zh.unavailable.realtimePlain);
-    expect(startVoiceModel({ ...v4, setting: { value: '', locked: true, missing: false, file: '/c.json' } }, zh).disabledReason).toBe(zh.section.locked('/c.json'));
-    expect(startVoiceModel({ ...v4, setting: { value: undefined, locked: false, missing: true } }, zh).disabledReason).toBe(zh.section.coreMissing);
+  it('禁用原因：GPT-Live / 其它协议 / 配置文件锁定 / 老核心', () => {
+    expect(startVoiceModel({ ...v5, unavailable: 'gpt-live', dialect: 'gpt-live' }, zh).disabledReason).toBe('GPT-Live 用自己的音色名，在模型条目里设置。');
+    expect(startVoiceModel({ ...v5, unavailable: 'other', dialect: 'future-x' }, zh).disabledReason).toBe(zh.unavailable.other('future-x'));
+    expect(startVoiceModel({ ...v5, setting: { value: '', locked: true, missing: false, file: '/c.json' } }, zh).disabledReason).toBe(zh.section.locked('/c.json'));
+    expect(startVoiceModel({ ...v5, setting: { value: undefined, locked: false, missing: true } }, zh).disabledReason).toBe(zh.section.coreMissing);
   });
   it('摘要：选了具体音色且协议可用才出名字（预置按当前语言）', () => {
-    expect(startVoiceSummary(v4, zh)).toBe('小王');
-    expect(startVoiceSummary({ ...v4, setting: { value: local.VOICE_DEFAULT_ID, locked: false, missing: false } }, en)).toBe('Default · Gentle female');
-    expect(startVoiceSummary({ ...v4, setting: { value: PRESET_VOICES[6]!.id, locked: false, missing: false } }, en)).toBe('British male');
-    expect(startVoiceSummary({ ...v4, setting: { value: '', locked: false, missing: false } }, zh)).toBeUndefined();
-    expect(startVoiceSummary({ ...v4, unavailable: 'gpt-live' }, zh)).toBeUndefined();
-    expect(startVoiceSummary({ ...v4, setting: { value: undefined, locked: false, missing: false } }, zh)).toBeUndefined();
+    expect(startVoiceSummary(v5, zh)).toBe('小王');
+    expect(startVoiceSummary({ ...v5, setting: { value: local.VOICE_DEFAULT_ID, locked: false, missing: false } }, en)).toBe('Default · Gentle female');
+    expect(startVoiceSummary({ ...v5, setting: { value: PRESET_VOICES[6]!.id, locked: false, missing: false } }, en)).toBe('British male');
+    expect(startVoiceSummary({ ...v5, setting: { value: '', locked: false, missing: false } }, zh)).toBeUndefined();
+    expect(startVoiceSummary({ ...v5, unavailable: 'gpt-live' }, zh)).toBeUndefined();
+    expect(startVoiceSummary({ ...v5, setting: { value: undefined, locked: false, missing: false } }, zh)).toBeUndefined();
   });
 });
 

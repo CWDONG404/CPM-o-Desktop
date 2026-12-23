@@ -52,8 +52,6 @@ async function createHarness(options: { video?: boolean } = {}) {
   ctx.configCenter.set('o5-adapter', 'standaloneEnabled', true); // 文本通道用例：总开关打开（默认关）
   // 切到 gpt-live 之前用过 O5 留下的配方：不得混进 init
   ctx.configCenter.set('o5-adapter', 'systemSegments', ['<MiniCPM-o 5.5 训练壳>']);
-  ctx.configCenter.set('o5-adapter', 'systemRefAudioPath', '/srv/ref06.wav');
-  ctx.configCenter.set('o5-adapter', 'ttsPromptAudioPath', '/srv/ref06.wav');
   ctx.configCenter.set('interaction', 'speakNudgeMaxAttempts', 2);
   ctx.plugin(metricsPlugin);
   ctx.plugin(forkPlugin);

@@ -40,8 +40,6 @@ export interface VoicePreset {
   standaloneEnabled: boolean;
   /** 壳文本段（`[]` = 无壳）。 */
   systemSegments: readonly string[];
-  systemRefAudioPath: string;
-  ttsPromptAudioPath: string;
   /** `{}` = 跟随部署。 */
   unitPolicy: Readonly<Record<string, unknown>>;
   /** 空串 = 跟随部署（session.init 不带 checkpoint_profile_id）。 */
@@ -54,7 +52,7 @@ export interface VoicePreset {
 /** 预设落到条目上的字段（words 不是条目字段，不在其中）。 */
 export type VoicePresetFields = Pick<
   SavedVoiceEndpoint,
-  'provider' | 'backendWsUrl' | 'dialect' | 'tlsInsecureSkipVerify' | 'standaloneEnabled' | 'systemSegments' | 'systemRefAudioPath' | 'ttsPromptAudioPath' | 'unitPolicy' | 'checkpointProfileId' | 'decodingPolicy'
+  'provider' | 'backendWsUrl' | 'dialect' | 'tlsInsecureSkipVerify' | 'standaloneEnabled' | 'systemSegments' | 'unitPolicy' | 'checkpointProfileId' | 'decodingPolicy'
 >;
 
 const registered: VoicePreset[] = [];

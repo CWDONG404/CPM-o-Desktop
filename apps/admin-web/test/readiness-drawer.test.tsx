@@ -80,7 +80,7 @@ function find(node: ReactNode, match: (element: ReactElement) => boolean): React
 function client(items?: HealthPrecheckItem[]): QueryClient {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false, staleTime: Number.POSITIVE_INFINITY } } });
   if (items !== undefined) queryClient.setQueryData(PRECHECK_QUERY_KEY, { items });
-  queryClient.setQueryData(['config', 'o5-adapter'], { namespace: 'o5-adapter', label: '语音模型', fields: [{ key: 'backendWsUrl', value: ENDPOINT }, { key: 'dialect', value: 'semantic-v4' }] });
+  queryClient.setQueryData(['config', 'o5-adapter'], { namespace: 'o5-adapter', label: '语音模型', fields: [{ key: 'backendWsUrl', value: ENDPOINT }, { key: 'dialect', value: 'semantic-v5' }] });
   return queryClient;
 }
 

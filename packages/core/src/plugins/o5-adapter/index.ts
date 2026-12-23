@@ -2,7 +2,7 @@
  * o5-adapter 插件 —— 小脑（前台 MiniCPM-o 5.5）。
  *
  * 已实现：PCM 互转、1 秒 unit 分帧（force_commit 静音补齐）、one-in-flight ACK 队列、
- *         v3 / v4 init 构造（system.segments/system.tools、训练顺序重排、tts_prompt_audio；v4 音频读本机 WAV 转 base64，见 init-audio.ts）、
+ *         semantic-v5 init 构造（system.segments/system.tools、训练顺序重排）、
  *         tool_result 回填（≤2048B 原子，超限 delta/done 切片）、
  *         WS 连接（O5WsClient：wire 协议互译 / outbox 缓存 / 网关队列门控 / 鉴权头）、
  *         监控插桩（unit RTT / 一句话 / 首响 / model metrics 附着字段）。
@@ -14,8 +14,6 @@ import { Context } from 'cordis';
 import { z } from 'zod';
 import {
   METRIC_KIND,
-  O5_PROTOCOL_VERSION,
-  O5_PROTOCOL_VERSION_V4,
   O5_PROTOCOL_VERSION_V5,
   TOOL_RESULT_MAX_BYTES,
   savedVoiceEndpointSchema,
@@ -27,21 +25,12 @@ import {
   type InputToolResultDoneEvent,
   type InputToolResultEvent,
   type O5ClientEvent,
-  type O5NativeRecipeResult,
-  type O5RecipeApplyRequest,
-  type O5RecipeApplyResult,
-  type O5RecipeGateway,
-  type O5RecipePullRequest,
-  type O5RecipePullResult,
-  type O5RecipeSourcesResult,
   type O5ServerEvent,
   type SessionInitEvent,
   type StandaloneOrigin,
   type SystemSegment,
   type ToolDefinition,
-  VOICE_BUILTIN_PREFIX,
   VOICE_FOLLOW_MODEL,
-  VOICE_USER_ID_PATTERN,
   type SessionVoiceCheck,
 } from '@cpmo/protocol';
 import {
@@ -49,33 +38,14 @@ import {
   TOOL_RESULT_DELTA_CHUNK_BYTES,
   WIRE_DEFAULT_O5_SESSION,
 } from '../../constants';
-import { ConfigurablePlugin, defineConfigSpec, resolveSecret } from '../../services/configurable';
+import { ConfigurablePlugin, defineConfigSpec } from '../../services/configurable';
 // 纯函数工具（无插件依赖）：WS 握手注入 traceparent（agent-service-go 先例——网关透传即可在 Tempo 串起模型侧）
 import { formatTraceparent, newSpanId, newTraceId } from '../turn-trace/w3c';
 // 类型侧引入以激活 Context 模块增强（ctx.traceLog，可选依赖：outbox 丢帧流水）
 import type {} from '../trace-log';
-// 同上（ctx.voiceLibrary，可选依赖：o5-adapter.voice 选的库里音色 → 文件路径 / 名字；目录序在本插件之后、运行期用到时已就位）
-import type {} from '../voice-library';
 import { AckQueue, type AckQueueOptions } from './ack-queue';
 import { PreparedSession } from './prepared-session';
-import { BUILTIN_REF_AUDIO, InitAudioError, isBuiltinAudioValue, listBuiltinAudio, loadInitAudio, type InitAudio } from './init-audio';
-// 预置音色清单（纯数据、不 import 任何模块）：没装音色库插件时也能给随包音色起名字
-import { voicePresetOfFile } from '../voice-library/presets';
-import { fetchNativeRecipe } from './native-recipe';
-import {
-  DEFAULT_RECIPE_SOURCES,
-  applyRecipeFromSource,
-  boundedGet,
-  certificateHint,
-  isCertificateFailure,
-  listRecipeSources,
-  migrateRecipeSourceDefaults,
-  pullRecipes,
-  recipeSourceConfigEnvName,
-  recipeSourcesSchema,
-  withRecipeSourceConfigFields,
-  type RecipeServiceDeps,
-} from './recipe-sources';
+import { certificateHint, isCertificateFailure } from './net-diagnostics';
 import { UnitFramer, type MediaMode, type UnitFragment } from './unit-framer';
 import {
   createWireCodec,
@@ -88,7 +58,6 @@ import {
   DIALECTS_WITHOUT_ACK,
   WIRE_DIALECTS,
   isSemanticDialect,
-  isBase64SemanticDialect,
   type DialectCapabilities,
   type WireDialect,
   type WireLifecycleEvent,
@@ -111,8 +80,7 @@ export type { ContextLimits } from './context-limits';
 
 export * from './pcm';
 export * from './init-audio';
-export * from './native-recipe';
-export * from './recipe-sources';
+export * from './net-diagnostics';
 export * from './unit-framer';
 export * from './ack-queue';
 export * from './ws-client';
@@ -267,41 +235,25 @@ export function buildBackendUrl(options: {
   return parsed.toString();
 }
 
-/** 解码策略（session.init config.decoding_policy，v4 与 v5 发；服务端缺省 raise_protocol_error，Demo 用 constrained_decoding）。 */
+/** 解码策略（session.init config.decoding_policy，semantic-v5 发；服务端缺省 raise_protocol_error，Demo 用 constrained_decoding）。 */
 export const O5_DECODING_POLICIES = ['constrained_decoding', 'raise_protocol_error'] as const;
 
-/** init 音频配置键的人话名（拼进错误提示 / 体检）。 */
-const SYSTEM_REF_AUDIO_LABEL = 'System 参考音频（o5-adapter.systemRefAudioPath）';
-const TTS_PROMPT_AUDIO_LABEL = 'TTS Prompt 音频（o5-adapter.ttsPromptAudioPath）';
-/** 两处 init 音频的配置键（`<命名空间>.<键>`）：InitAudioError.field → session.state.errorField（前端深链到字段）。 */
-const SYSTEM_REF_AUDIO_FIELD = 'o5-adapter.systemRefAudioPath';
-const TTS_PROMPT_AUDIO_FIELD = 'o5-adapter.ttsPromptAudioPath';
-/** 选用音色的配置键（o5-adapter.voice）与人话名：选的音色读不出来时 errorField 指它（前端「去设置」落到音色区块）。 */
-const VOICE_FIELD = 'o5-adapter.voice';
-const VOICE_LABEL = '音色（o5-adapter.voice）';
-/** 「去哪儿改」的指路（拼进音色相关的报错）。 */
-const VOICE_SETTINGS_HINT = '去「设置 › 音色」重新选一个，或选「跟随模型设置」';
-
 /**
- * 本场会话的参考音频（semantic-v4 = 读好的 base64 WAV；v3 / realtime-plain = 部署服务器路径）：会话开始时定下
- * （pinSessionAudio），之后这场会话的每一代连接（会话切换 / 预热交接 / 中途换媒体模式）组装 init 都用它，
+ * 本场会话的音色：会话开始时定下（pinSessionAudio），之后这场会话的每一代连接（会话切换 / 预热交接 / 中途换媒体模式）沿用，
  * 中途改设置只影响下一场会话。
  */
 export interface InitAudioPlan {
   dialect: string;
   generateAudio: boolean;
-  systemRef?: AudioRef;
-  ttsPrompt?: AudioRef;
-  /** semantic-v4：发出去的两份音频的 sha256（核对 session.created 的 resume 回报用）。 */
+  /** 发出去的参考音频 sha256（保留字段；semantic-v5 不上传参考音频，恒为空对象）。 */
   sha256: { systemRef?: string; ttsPrompt?: string };
-  /** 选用的音色：id = o5-adapter.voice（'' = 跟随模型设置）；name / builtin = 随包或库里的音色才有。 */
+  /** 选用的音色：id = o5-adapter.voice（'' = 跟随模型设置）。 */
   voice: { id: string; name?: string; builtin?: boolean };
 }
 
 /**
- * 一次音色核对（v4 session.created 回报的 resume.tts_prompt_audio_sha256 对发出去的 TTS 参考音频；system_audio_sha256 只记录）：
- * ok=对上；replaced=对不上（服务端换掉了，如网关配方没放行自定义音色）；unreported=服务端没回报。
- * connection：active=当前连接；prepared=预热中的备用连接（交接后接管）。没发 TTS 参考音频（不生成音频）的连接不核对。
+ * 一次音色核对（session.created 回报的 resume.tts_prompt_audio_sha256 对发出去的 TTS 参考音频；system_audio_sha256 只记录）：
+ * ok=对上；replaced=对不上；unreported=服务端没回报。没发 TTS 参考音频的连接不核对。
  */
 export interface VoiceCheckResult {
   connection: 'active' | 'prepared';
@@ -421,9 +373,9 @@ export const o5ConfigSpec = defineConfigSpec({
     /** MiniCPM-o 5.5 后端是否支持会话内动态工具定义更新；旧 worker 不认识该事件，默认关闭。 */
     liveToolUpdateEnabled: z.boolean(),
     /**
-     * standalone 总开关（默认关）：允许 CPM-o Desktop 经 input.standalone 独立向语音模型注入文字 / 事件（键入文字、后台提问口播、
-     * 主动进度、后台无管道通知）。只有协议支持（semantic-v4 且工具调用开着 / gpt-live）且开关打开时 textChannelSupported 才为 true；
-     * semantic-v3 / realtime-plain 部署发了会被掐会话（红线 §14.8），开关打开也不会发。
+     * standalone 总开关（默认开）：允许 CPM-o Desktop 经 input.standalone 独立向语音模型注入文字 / 事件（键入文字、后台提问口播、
+     * 主动进度、后台无管道通知）。只有协议支持（semantic-v5 且工具调用开着 / gpt-live / gemini-live / qwen-omni-realtime）且开关打开时
+     * textChannelSupported 才为 true。
      */
     standaloneEnabled: z.boolean(),
     dialect: z.enum(WIRE_DIALECTS),
@@ -458,16 +410,11 @@ export const o5ConfigSpec = defineConfigSpec({
     queueDoneTimeoutMs: z.number().int().positive(),
     mediaMode: z.enum(['audio', 'video']),
     generateAudio: z.boolean(),
-    systemRefAudioPath: z.string(),
-    ttsPromptAudioPath: z.string(),
-    segmentsLayout: z.string(),
     checkpointProfileId: z.string(),
     unitPolicy: z.record(z.unknown()),
     nonSpokenScheduling: z.enum(['latency', 'quality']),
-    /** 写进 init config.decoding_policy：semantic-v4 与 semantic-v5（判据 isBase64SemanticDialect），其余协议不读。 */
+    /** 写进 init config.decoding_policy：semantic-v5 发，其余协议不读。 */
     decodingPolicy: z.enum(O5_DECODING_POLICIES),
-    /** 「拉取原生配方」的来源列表（内置自定义 URL / 部署自报，外加本发行自带的来源；可扩展）。 */
-    recipeSources: recipeSourcesSchema,
     /** 设置页「模型与端点」保存的多个端点（整数组覆盖写入；核心不读它，「使用」时由前端写进上面的运行键）。 */
     savedEndpoints: z.array(savedVoiceEndpointSchema),
     /**
@@ -486,22 +433,22 @@ export const o5ConfigSpec = defineConfigSpec({
     refAudioLang: 'zh' as const,
     systemSegments: [],
     delegateTaskEnabled: true,
-    queryTaskProgressEnabled: false,
+    queryTaskProgressEnabled: true,
     showCardEnabled: true,
-    contentBlockEnabled: false,
+    contentBlockEnabled: true,
     searchEnabled: true,
     calculateEnabled: true,
     locationEnabled: false,
     locationFallback: '',
-    timeEnabled: false,
-    cardEventEnabled: false,
+    timeEnabled: true,
+    cardEventEnabled: true,
     mapSearchEnabled: false,
-    memoryRetrieveEnabled: true,
+    memoryRetrieveEnabled: false,
     openUrlEnabled: true,
     photoEnabled: false,
     readingCompanionEnabled: false,
     liveToolUpdateEnabled: false,
-    standaloneEnabled: false,
+    standaloneEnabled: true,
     dialect: 'semantic-v5' as const,
     liveModel: GPT_LIVE_DEFAULT_MODEL,
     liveVoice: GPT_LIVE_DEFAULT_VOICE,
@@ -521,14 +468,10 @@ export const o5ConfigSpec = defineConfigSpec({
     queueDoneTimeoutMs: 30_000,
     mediaMode: 'audio' as const,
     generateAudio: true,
-    systemRefAudioPath: '',
-    ttsPromptAudioPath: '',
-    segmentsLayout: 'sysalign = [shell, ref_audio, task] / task_only = [task]',
     checkpointProfileId: '',
     unitPolicy: {},
     nonSpokenScheduling: 'quality' as const,
     decodingPolicy: 'constrained_decoding' as const,
-    recipeSources: DEFAULT_RECIPE_SOURCES,
     savedEndpoints: [],
     activeEntryId: '',
   },
@@ -560,8 +503,7 @@ export const o5ConfigSpec = defineConfigSpec({
       label: '音色',
       help:
         '语音模型用哪个音色。semantic-v5 通过「参考音频语言」选择中文或英文，不上传本机参考音频。留空 = 跟随模型设置；' +
-        '否则是音色库里的音色（在「设置 › 音色」里导入 / 录制 / 选用）：生成音频时替换 TTS Prompt 音频，模型设置本来带 System 参考音频时一并替换。' +
-        '会话开始时定下，中途改了从下一场会话生效。semantic-v3 / realtime-plain 的参考音频在部署服务器上、GPT-Live 有自己的音色名，这里不生效。',
+        '否则是音色库里的音色（在「设置 › 音色」里导入 / 录制 / 选用）。GPT-Live 有自己的音色名，这里不生效。',
       tier: 'common',
     },
     refAudioLang: {
@@ -572,7 +514,7 @@ export const o5ConfigSpec = defineConfigSpec({
     },
     systemSegments: {
       label: 'System Segments',
-      help: 'system 文本段（shell 段，逐段注入在任务提示词之前）。sysalign checkpoint 首段必须填训练壳原文（末尾含换行）；task_only 布局留空。可点卡片右上角「拉取原生配方」从配方来源列表里的任一来源带出（部署自报、配方目录 URL 等）。',
+      help: 'system 文本段（shell 段，逐段注入在任务提示词之前）。sysalign checkpoint 首段必须填训练壳原文（末尾含换行）；task_only 布局留空。',
       tier: 'common',
     },
     delegateTaskEnabled: { label: 'delegate_task 开关', help: '关闭后语音模型不再暴露委派工具。新建、追加、换题、取消、查进度统一通过 delegate_task。', tier: 'common' },
@@ -583,8 +525,7 @@ export const o5ConfigSpec = defineConfigSpec({
         '前台按需调出内容卡片那条路（show_card 填 tool_call_id）的开关。后台登记的内容卡片默认已随结论自动展示' +
         '（会话接入 › 内容卡片随结论自动展示），这里只决定语音模型能不能再把某块主动调出来：' +
         '后台把内容备成存储块随委派结论回填，前台需要展示时调 show_card、' +
-        '把提示给的 tool_call_id 填进 tool_call_id 参数即可展示，不必口播正文。**默认关**——show_card 顶层新增的 ' +
-        'tool_call_id 入参需训练侧覆盖后再打开；关时 show_card 自产六型卡片不受影响。变更下次会话生效。',
+        '把提示给的 tool_call_id 填进 tool_call_id 参数即可展示，不必口播正文。**默认开**；关时 show_card 自产六型卡片不受影响。变更下次会话生效。',
       tier: 'common',
     },
     queryTaskProgressEnabled: {
@@ -592,16 +533,15 @@ export const o5ConfigSpec = defineConfigSpec({
       help:
         '查进度统一走带 message 的 delegate_task（委派路由器判成「查进度」后回一句可口播的进度话：第几轮/在做什么/已用多久，在等用户回答时直接是那个问题）；' +
         '不带 message 的旧查询形态（只带 task_id）不再写进工具定义，模型真那样调时仍兼容。' +
-        '本开关只控制是否在委派纪律后再追加一段「进度查询纪律」（文案在 设置 › 系统提示词，interaction.queryProgressContract）。默认关——部署的 checkpoint 对提示词分布敏感，' +
-        '训练面没覆盖的保持关闭。变更下次会话生效。',
+        '本开关只控制是否在委派纪律后再追加一段「进度查询纪律」（文案在 设置 › 系统提示词，interaction.queryProgressContract）。默认开；' +
+        '部署的 checkpoint 对提示词分布敏感时可关闭。变更下次会话生效。',
       tier: 'common',
     },
     searchEnabled: {
       label: 'web_search 开关',
       help:
         '前台搜索工具：语音模型统一调用 web_search，并复用任务模型的多服务商自动降级链。' +
-        '命中「结构化、值得展示」的结果时随 tool_result 附一张卡片直出。默认开；已部署的 v3 checkpoint 对工具面敏感，' +
-        '未训练过 web_search 的 checkpoint 可在这里关闭做对照。变更下次会话生效。',
+        '命中「结构化、值得展示」的结果时随 tool_result 附一张卡片直出。默认开；对工具面敏感的 checkpoint 可在这里关闭做对照。变更下次会话生效。',
       tier: 'common',
     },
     calculateEnabled: {
@@ -623,12 +563,12 @@ export const o5ConfigSpec = defineConfigSpec({
     },
     timeEnabled: {
       label: 'get_current_time 开关',
-      help: '前台当前时间/时区工具，使用会话开始时浏览器提供的 IANA 时区。默认关，按 checkpoint 能力开启。',
+      help: '前台当前时间/时区工具，使用会话开始时浏览器提供的 IANA 时区。默认开，按 checkpoint 能力调整。',
       tier: 'common',
     },
     cardEventEnabled: {
       label: 'card_event 开关',
-      help: '允许语音模型在用户口头选择交互卡片操作时主动调用。浏览器真实点击仍走直接事件通道。默认关，按 checkpoint 能力开启。',
+      help: '允许语音模型在用户口头选择交互卡片操作时主动调用。浏览器真实点击仍走直接事件通道。默认开，按 checkpoint 能力调整。',
       tier: 'common',
     },
     openUrlEnabled: {
@@ -654,7 +594,7 @@ export const o5ConfigSpec = defineConfigSpec({
     },
     memoryRetrieveEnabled: {
       label: 'retrieve_memory 开关',
-      help: '允许前台按事件标题检索记忆，返回最相关的 3 个事件原文。变更下次会话生效。',
+      help: '允许前台按事件标题检索记忆，返回最相关的 3 个事件原文。默认关。变更下次会话生效。',
       tier: 'common',
     },
     mapSearchEnabled: {
@@ -668,8 +608,8 @@ export const o5ConfigSpec = defineConfigSpec({
     liveToolUpdateEnabled: {
       label: '会话内动态工具更新',
       help:
-        '启用后，动态工具发布/收回会在当前 MiniCPM-o 5.5 会话发送 input.tool_definition；必须确认 MiniCPM-o 5.5 worker 已实现该扩展，' +
-        '旧 semantic-v3 worker 不认识此事件，默认关闭。关闭时保持下次新会话加载。',
+        '启用后，动态工具发布/收回会在当前 MiniCPM-o 5.5 会话发送 input.tool_definition；必须确认部署 worker 已实现该扩展，' +
+        '默认关闭。关闭时保持下次新会话加载。',
       tier: 'advanced',
     },
     tlsInsecureSkipVerify: {
@@ -681,19 +621,16 @@ export const o5ConfigSpec = defineConfigSpec({
       label: '独立文本通道（standalone）',
       help:
         '允许 CPM-o Desktop 经 input.standalone 独立向语音模型注入文字/事件（键入文字、后台提问口播、主动进度、后台通知）。' +
-        '只有 semantic-v4（工具调用开着）与 GPT-Live 协议支持；semantic-v3 / realtime-plain 部署发了会被掐会话，开关打开也不会发。' +
-        '默认关。关着时键入文字框不可用、后台提问只弹卡或借管道回填、主动进度与后台无管道通知一律不发（会话切换的两阶段预热交接不受此开关影响）。变更下次会话生效。',
+        'semantic-v5（工具调用开着）与 GPT-Live / Gemini Live / Qwen-Omni Realtime 协议支持。' +
+        '默认开。关着时键入文字框不可用、后台提问只弹卡或借管道回填、主动进度与后台无管道通知一律不发（会话切换的两阶段预热交接不受此开关影响）。变更下次会话生效。',
       tier: 'common',
     },
     dialect: {
       label: '后端协议',
       // 面向所有用户的说明：只讲「怎么选」。各协议的 wire 细节（帧形状 / init / ACK / 部署示例）见 wire-dialect.ts 里各协议自己的文件头注释。
       help:
-        '语音模型服务用的通信协议，要和服务那边一致，选错会连不上或没有声音。一般不用手动选：用预设、「拉取原生配方」或经账户集成接入时会自动填好。' +
-        'semantic-v3：MiniCPM-o 双工部署或网关；' +
-        'semantic-v4：MiniCPM-o 5.5 Realtime API（地址形如 …/e/<端点名>/v1/realtime），参考音频用本机 WAV 文件；' +
-        'semantic-v5：MiniCPM-o 最新实时端点，通过 ref_audio_lang 选择中文或英文音色，不上传本机参考音频（默认）；' +
-        'realtime-plain：MiniCPM-o-Demo 的简单实时协议，不支持工具调用，音色由服务端决定；' +
+        '语音模型服务用的通信协议，要和服务那边一致，选错会连不上或没有声音。一般不用手动选：用预设或经账户集成接入时会自动填好。' +
+        'semantic-v5：MiniCPM-o 5.5 实时端点，通过 ref_audio_lang 选择中文或英文音色，不上传本机参考音频（默认）；' +
         'gpt-live：OpenAI GPT-Live，模型与音色在「GPT-Live 模型 / 音色」里设；' +
         'moss-live：MOSS-Live 实时语音（直连 ruiyu 官方接口，默认 wss://ruiyumaas.com/v1/realtime，上游 api.mosi.cn；前台模型自己调工具），模型与人设在「MOSS」各项里设；' +
         'gemini-live / qwen-omni-realtime / moss-live：第三方前台模型（前台模型自己调工具），' +
@@ -772,7 +709,7 @@ export const o5ConfigSpec = defineConfigSpec({
     },
     queueGate: {
       label: '网关队列门控',
-      help: 'semantic-v3 / v4 / realtime-plain 生效：连接后等网关 session.queue_done 再发 init（outbox 缓存）。直连 worker（无网关队列帧）请关闭，否则会等到超时。变更下次连接生效。',
+      help: 'semantic-v5 生效：连接后等网关 session.queue_done 再发 init（outbox 缓存）。直连 worker（无网关队列帧）请关闭，否则会等到超时。变更下次连接生效。',
       tier: 'advanced',
     },
     queueDoneTimeoutMs: {
@@ -782,31 +719,6 @@ export const o5ConfigSpec = defineConfigSpec({
     },
     mediaMode: { label: '媒体模式', help: 'audio / video（变更下次会话生效）。', tier: 'advanced' },
     generateAudio: { label: '生成音频', help: '关闭后仅文本响应（默认开）。', tier: 'advanced' },
-    systemRefAudioPath: {
-      label: 'System 参考音频',
-      help:
-        'SYS-ALIGN 参考音频。semantic-v3：模型部署服务器上的绝对路径（非本机路径）；' +
-        `semantic-v4：本机 WAV 的绝对路径（或 ~/ 开头），或 ${BUILTIN_REF_AUDIO}（随包训练参考音频），开会话时读出以 base64 WAV 上传` +
-        '（不是 16 kHz 单声道 PCM16 会自动转换）。sysalign checkpoint 必填（训练用 ref06，一般与 TTS Prompt 音频填同一个文件）；task_only 布局必须留空。',
-      tier: 'advanced',
-      visibleWhen: { key: 'dialect', equals: ['semantic-v3', 'semantic-v4'] },
-    },
-    ttsPromptAudioPath: {
-      label: 'TTS Prompt 音频',
-      help:
-        '语音模型开口时参照的声音。开着「生成音频」时必填，缺了会话起不来。' +
-        'semantic-v3：填模型服务所在服务器上的文件路径（不是本机路径）；' +
-        `semantic-v4：填本机 WAV 文件的完整路径（或 ~/ 开头），也可以填 ${BUILTIN_REF_AUDIO} 使用随包自带的参考音频。` +
-        '模型设置里带「System 参考音频」时，一般两项填同一个文件。',
-      tier: 'advanced',
-      visibleWhen: { key: 'dialect', equals: ['semantic-v3', 'semantic-v4'] },
-    },
-    segmentsLayout: {
-      label: 'Segments 布局',
-      help: 'v3 segments 排布方式。',
-      tier: 'locked',
-      lockReason: '训练锁定项：v3 segments 布局为 checkpoint 训练属性，改动会破坏模型行为。',
-    },
     checkpointProfileId: {
       label: 'Checkpoint Profile ID',
       help:
@@ -817,7 +729,7 @@ export const o5ConfigSpec = defineConfigSpec({
     },
     unitPolicy: {
       label: 'FC Unit Policy',
-      help: 'FC unit 资源策略，随 semantic-v3 / v4 session.init 发送（留空 {} = 不发，跟随部署）。',
+      help: 'FC unit 资源策略，随 semantic-v5 session.init 发送（留空 {} = 不发，跟随部署）。',
       tier: 'advanced',
     },
     nonSpokenScheduling: {
@@ -828,17 +740,8 @@ export const o5ConfigSpec = defineConfigSpec({
     decodingPolicy: {
       label: '解码策略',
       help:
-        'semantic-v4 与 semantic-v5 发（session.init config.decoding_policy），其余协议不读。constrained_decoding（默认，与 Demo 一致）：' +
+        'semantic-v5 发（session.init config.decoding_policy），其余协议不读。constrained_decoding（默认，与 Demo 一致）：' +
         '服务端按协议约束模型输出，不因输出违规断会话；raise_protocol_error：服务端缺省值，模型输出一违规就报协议错误并结束会话（排障用）。变更下次会话生效。',
-      tier: 'advanced',
-    },
-    recipeSources: {
-      label: '原生配方来源',
-      help:
-        '卡片右上角「拉取原生配方」的来源下拉框，按本列表顺序排列，默认选中第一个**就绪**的来源（都不就绪时退到第一个本机读得了的）。每项 {id, label, type, enabled, …}：' +
-        'type=url 读一个配方目录 JSON（url，可在拉取弹窗里临时填写）；type=deployment 读当前模型端点部署自报的配方；' +
-        'type=builtin 读随应用分发的那份示例目录（不联网、永远可用，所以排在最后当兜底）。' +
-        '自建配置中心一类的来源可以自己注册适配器后在这里加一条（server / app / env / namespace 四个字段留给它们用）。',
       tier: 'advanced',
     },
     savedEndpoints: {
@@ -863,7 +766,7 @@ export const o5ConfigSpec = defineConfigSpec({
    */
   checkConnection: async (config, secretOf) => {
     const url = String(config.backendWsUrl ?? '').trim();
-    const dialect = String(config.dialect ?? 'semantic-v3');
+    const dialect = String(config.dialect ?? 'semantic-v5');
     // gpt-live：只握手、绝不发 session.start（网关一开 session 就预扣 60 秒费用）；Token 是必需项
     const gptLive = dialect === GPT_LIVE_DIALECT;
     const liveModel = String(config.liveModel ?? '').trim() || GPT_LIVE_DEFAULT_MODEL;
@@ -924,7 +827,7 @@ export const o5ConfigSpec = defineConfigSpec({
       };
     } catch (error) {
       const reason = String(error instanceof Error ? error.message : error);
-      // 按错误类型给指路提示，避免误导（曾把 v3 网关 503 误提示成缺 token）
+      // 按错误类型给指路提示，避免误导（避免把网关 503 误提示成缺 token）
       let hint: string;
       if (reason.includes('503')) {
         hint = '（网关可达但上游模型 worker 未就绪：部署未启动/正在冷启动（Token2Wav 初始化约 27s）/已下线——向模型侧确认部署状态后重试）';
@@ -945,7 +848,7 @@ export const o5ConfigSpec = defineConfigSpec({
       } else if (reason.toLowerCase().includes('unexpected server response')) {
         hint = '（服务端拒绝 WS 升级：确认地址路径正确、后端在跑）';
       } else if (isCertificateFailure(reason)) {
-        // 指到具体位置（端点编辑器的勾选框 / 分区「高级设置」的同名开关）；会话连接失败、部署配方拉取同一句
+        // 指到具体位置（端点编辑器的勾选框 / 分区「高级设置」的同名开关）；会话连接失败同一句
         hint = `（${certificateHint(reason)}）`;
       } else {
         hint = '（检查端点是否启动、地址是否可达）';
@@ -1127,11 +1030,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   private readonly voiceCheckHandlers: Array<(result: VoiceCheckResult) => void> = [];
 
   constructor(ctx: Context, options: O5AdapterConfig = {}) {
-    // 并入已注册配方来源适配器贡献的配置项（本发行不带任何自带来源时就是原样的 o5ConfigSpec）
-    super(ctx, withRecipeSourceConfigFields(o5ConfigSpec));
-    // 老库兼容：缺省来源清单补上「随包内置示例配方」这条兜底来源——从没改过的种子行跟上新缺省，用户改过的一律不动
-    // eslint-disable-next-line no-console
-    migrateRecipeSourceDefaults(ctx.configCenter, (message) => console.info(message));
+    super(ctx, o5ConfigSpec);
     this.options = options;
     this.buildTransport();
     ctx.on('dispose', () => this.tokenCounter?.stop());
@@ -1165,7 +1064,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     const mediaMode = this.activeMediaMode;
     this.framer = new UnitFramer(mediaMode, this.startUnitSeq);
     this.outboxDropped = 0;
-    // 红线 §14.2：realtime-plain 无 ACK 帧，必须旁路 one-in-flight（否则永久卡死）
+    // 红线 §14.2：无 ACK 帧的方言必须旁路 one-in-flight
     this.ackQueue = new AckQueue({
       ...this.options,
       ...(DIALECTS_WITHOUT_ACK.includes(dialect) ? { disableUnitAck: true } : {}),
@@ -1207,10 +1106,10 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
         ? buildAuthHeaders(process.env, this.config.backendToken, dialect)
         : { ...buildAuthHeaders(process.env, this.config.backendToken), traceparent: this.wsTraceparentValue },
       tlsInsecureSkipVerify: this.config.tlsInsecureSkipVerify === true,
-      // 网关队列门控：semantic-v3 / realtime-plain 走网关排队帧
+      // 网关队列门控：semantic-v5 走网关排队帧
       queueGate: DIALECTS_WITH_QUEUE_GATE.includes(dialect) && this.config.queueGate !== false,
       queueDoneTimeoutMs: this.config.queueDoneTimeoutMs,
-      // realtime-plain：session.created 前不推流（created 前收 input.append 有被踢风险）；gpt-live：session.started 前不能送音频
+      // semantic-v5 / gpt-live：session.created / session.started 前不推流
       holdInputUntilCreated: DIALECTS_HOLD_INPUT_UNTIL_CREATED.includes(dialect) || this.holdForRotation,
       // 连接 / 排队 / 冷启动期间 outbox 里的音频 unit 有上限（会话切换时新连接冷启动可达 28s）：超出丢最旧并记账
       onOutboxDropped: (unit, reason) => this.noteOutboxDropped(unit, reason),
@@ -1228,21 +1127,19 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     this.ws.onEvent((event) => { if (generation === this.transportGeneration) this.handleServerEvent(event); });
     // wire 台账（可选依赖）：上行在语义事件层观测（含 outbox 缓存的事件），下行在 handleServerEvent 落账；
     // adapter 级 onOutbound 订阅者（会话切换的用量计量等）在同一处广播——handler 同步调用、不拷贝事件体（input.append 很大）
-    // 音色核对（v4）：记下本连接 init 发出去的两份参考音频 sha256，session.created 回报时对一遍
+    // 音色核对：记下本连接 init 发出去的两份参考音频 sha256，session.created 回报时对一遍
     let sentAudio: { systemRef?: string; ttsPrompt?: string } | undefined;
     this.ws.onOutbound((event) => {
       if (generation !== this.transportGeneration) return;
       if (event.type === 'session.init') {
         this.initialEvent = event;
-        if (isBase64SemanticDialect(dialect)) sentAudio = initAudioSha256(event);
+        sentAudio = initAudioSha256(event);
       }
       this.recordWireFor(owner.sessionId, 'up', event);
       for (const handler of this.outboundHandlers) handler(event);
     });
     // sp_tokens 落账（红线 §14.3「只存不用」——台账是唯一存放处，供审计/会话导出）：
-    // 协议若经 spTokens 通道单独上抛 token（不产生语义事件），在此落账，否则永久丢失；
-    // semantic-v3 协议无 spTokens 通道（sp_tokens 帧走 decode default 透传，
-    // 经 handleServerEvent 落账），本回调不会触发，无重复行。
+    // 协议若经 spTokens 通道单独上抛 token（不产生语义事件），在此落账，否则永久丢失。
     this.ws.onSpToken((token) => { if (generation === this.transportGeneration) this.recordWire('down', { type: 'response.output.sp_tokens', token }); });
     // 生命周期帧（排队 / created / closed / 网关 error）只走 lifecycle 通道、不产生语义事件——也在这里落账，排障时
     // 查得到排了多久、服务端 session_id、关闭原因（此前台账里没有，10-02 那次排障只能进程外旁路抓帧）
@@ -1277,7 +1174,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   }
 
   createPreparedSession(): PreparedSession {
-    if (!isBase64SemanticDialect(this.dialect) || !this.fcEnabled) throw new Error('两阶段预热需要 semantic-v4/v5 FC');
+    if (!isSemanticDialect(this.dialect) || !this.fcEnabled) throw new Error('两阶段预热需要 semantic-v5 FC');
     const ws = new O5WsClient(withMediaModeUrl(this.config.backendWsUrl, 'audio', this.dialect), {
       codec: createWireCodec(this.dialect), headers: buildAuthHeaders(process.env, this.config.backendToken),
       tlsInsecureSkipVerify: this.config.tlsInsecureSkipVerify, queueGate: this.config.queueGate,
@@ -1362,7 +1259,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
 
   /**
    * 上行积压：已分帧、还压在 ACK 队列里等放行的 unit 数（不含在途那一条；1 unit = 1 秒音频 ≈ 模型比实时晚几秒）。
-   * 旁路 ACK 的会话（realtime-plain / gpt-live / 会话级关工具调用）恒为 0。只读观测，不改流控。
+   * 旁路 ACK 的会话（gpt-live / 会话级关工具调用）恒为 0。只读观测，不改流控。
    */
   get inputBacklogUnits(): number { return this.ackQueue.queuedCount; }
 
@@ -1373,7 +1270,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   setSession(sessionId: string | undefined, generation = 1): void {
     this.sessionId = sessionId;
     this.generation = Number.isInteger(generation) && generation >= 1 ? generation : 1;
-    // 会话结束（undefined）不清本连接的归属：关闭握手里迟到的 session.closed / 最终用量（v4 / gpt-live 结束后约 0.4s 才到）
+    // 会话结束（undefined）不清本连接的归属：关闭握手里迟到的 session.closed / 最终用量（结束后约 0.4s 才到）
     // 仍按本连接所属会话落账，不掉进伪会话 o5-adapter；下一个会话由 resetTransport 换新 owner
     if (sessionId === undefined) return;
     this.transportOwner.sessionId = this.sessionId;
@@ -1502,8 +1399,8 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   }
 
   /**
-   * 当前连接的协议是否支持 input.standalone（不看总开关）：gpt-live；semantic-v4 另要求本会话工具调用开着——普通双工会话的
-   * codec 把 standalone 编码为 null。semantic-v3 / realtime-plain worker 都不支持（codec 静默丢弃）。体检 / 诊断用。
+   * 当前连接的协议是否支持 input.standalone（不看总开关）：gpt-live / gemini-live / qwen-omni-realtime；
+   * semantic-v5 另要求本会话工具调用开着——普通双工会话的 codec 把 standalone 编码为 null。体检 / 诊断用。
    */
   get standaloneDialectSupported(): boolean {
     const dialect = this.ws.dialect as WireDialect;
@@ -1513,8 +1410,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
 
   /**
    * 文本通道是否可用 = 总开关 `standaloneEnabled` 打开 **且** 协议支持（standaloneDialectSupported）。
-   * 所有 standalone 发送点（键入文字、后台提问口播、主动进度、后台无管道通知）都以它为准：开关关着（默认）或
-   * v3 / realtime-plain 部署下一条都不发——与开关出现之前的 v3 行为完全一致。
+   * 所有 standalone 发送点（键入文字、后台提问口播、主动进度、后台无管道通知）都以它为准：开关关着或协议不支持时一条都不发。
    */
   get textChannelSupported(): boolean {
     return this.config.standaloneEnabled === true && this.standaloneDialectSupported;
@@ -1632,91 +1528,23 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   }
 
   /**
-   * 拉取部署自报配方（2026-09-02 排障定案）：MiniCPM-o-Demo 系网关部署在 HTTP 面自报
-   * 正确配方（agent_tools_v2 / fc_board defaults）。壳/ref 音频与 checkpoint 训练线不匹配时
-   * 模型全程 listen 永不开口（unit 四件套正常但零口播），照抄自报配方即通。
-   * 只读探测：写回配置由前端确认后走 PUT /config/o5-adapter（版本历史可回滚）。
-   */
-  fetchNativeRecipe(): Promise<O5NativeRecipeResult> {
-    // 非 MiniCPM-o 5.5 协议（gpt-live）没有部署自报配方面：不去探它的 HTTP 路径（也不把 Bearer Token 发到那些路径上）
-    if (!this.configuredCapabilities.o5Recipe) {
-      return Promise.resolve({
-        ok: false,
-        baseUrl: '',
-        detail: `当前后端协议 ${this.config.dialect} 没有 MiniCPM-o 5.5 原生配方：只需端点、Token、模型名与音色`,
-        fetchedAt: Date.now(),
-      });
-    }
-    return fetchNativeRecipe({
-      backendWsUrl: this.config.backendWsUrl,
-      tlsInsecureSkipVerify: this.config.tlsInsecureSkipVerify === true,
-      headers: buildAuthHeaders(process.env, this.config.backendToken),
-      dialect: this.config.dialect,
-    });
-  }
-
-  /** 「拉取原生配方」多来源服务的依赖（每次调用现取配置：设置页改了来源 / 密钥立即生效）。 */
-  private recipeServiceDeps(): RecipeServiceDeps {
-    return {
-      registry: this.ctx.configRegistry,
-      service: this.ctx.configCenter,
-      sources: () => this.config.recipeSources,
-      context: (urlOverride) => ({
-        o5: {
-          backendWsUrl: this.config.backendWsUrl,
-          backendToken: resolveBackendToken(process.env, this.config.backendToken),
-          tlsInsecureSkipVerify: this.config.tlsInsecureSkipVerify === true,
-          dialect: this.config.dialect,
-        },
-        // 适配器自己贡献的密钥键：按名字取（公共代码不知道有哪些键），留空回退它登记的环境变量
-        secretOf: (configKey) => resolveSecret(this.ctx.configCenter, o5ConfigSpec.namespace, configKey, recipeSourceConfigEnvName(configKey)),
-        httpGet: boundedGet,
-        ...(urlOverride !== undefined ? { urlOverride } : {}),
-      }),
-    };
-  }
-
-  /** 配方来源列表（o5-adapter.recipeSources 里启用的项 + 就绪状态）。 */
-  listRecipeSources(): O5RecipeSourcesResult {
-    return listRecipeSources(this.recipeServiceDeps());
-  }
-
-  /** 从指定来源拉配方目录并逐字段预览（只读）。 */
-  pullRecipes(request: O5RecipePullRequest): Promise<O5RecipePullResult> {
-    return pullRecipes(this.recipeServiceDeps(), request);
-  }
-
-  /** 重拉、比对指纹后按勾选分组写入配置（配置文件锁定 / 不合法的字段跳过；版本历史可回滚）。 */
-  applyRecipe(request: O5RecipeApplyRequest): Promise<O5RecipeApplyResult> {
-    return applyRecipeFromSource(this.recipeServiceDeps(), request);
-  }
-
-  /**
-   * v3 / v4 init：segments 布局 sysalign=[shell, ref audio, task] / task_only=[task]。
-   * semantic-v4：protocol_version '4'，两处音频读本机 WAV 转 base64（initAudioRefs / init-audio.ts），config 另带 decoding_policy；
-   * 音频读不出来抛 InitAudioError（message 就是给用户看的原因；bridge 开会话前先用 initAudioProblem 预检）。
-   * semantic-v3 输出与 v4 接入前逐字节一致（测试锁住），只多一条：填了 builtin: 直接报错（v3 要的是部署服务器上的路径）。
+   * semantic-v5 init：segments 布局 [shell 文本段, task 文本段]。
+   * protocol_version '5'，input_mode 按当前媒体模式 audio / omni，config 另带 decoding_policy。
+   * MiniCPM-o 5.5 专属项只对 semantic-v5 协议有意义：gpt-live 只带任务段，工具面也不下发（client 委派）。
    */
   buildInit(params: BuildInitParams): SessionInitEvent {
     const config = this.config;
     const generateAudio = params.generateAudio ?? config.generateAudio;
-    // MiniCPM-o 5.5 专属项（训练壳 / 参考音频 / TTS prompt / checkpoint / unit_policy）只对 MiniCPM-o 5.5 协议有意义：gpt-live 只带任务段，
+    // MiniCPM-o 5.5 专属项（训练壳 / checkpoint / unit_policy）只对 MiniCPM-o 5.5 协议有意义：gpt-live 只带任务段，
     // 工具面也不下发（client 委派，前台模型没有工具）——切到 gpt-live 时配置里残留的 MiniCPM-o 5.5 配方不会混进 instructions
     const caps = this.capabilities;
     // init 跟着本条连接的协议走（codec 按它编码；resetTransport 按配置定死，与 config.dialect 一致）
-    const v4 = isBase64SemanticDialect(this.transportDialect);
     const v5 = this.transportDialect === 'semantic-v5';
-    // 参考音频与音色：本场会话开始时定下的（pinSessionAudio）优先——之后每一代连接都用同一份，中途改设置只影响下一场；
-    // 没定（或协议 / 生成音频开关与定下时不同）按当前配置现取，要转换时告警一次（缓存命中也告警，见 loadInitAudio）
-    const audio = this.audioPlanFor(this.transportDialect, generateAudio);
     const segments: SystemSegment[] = [];
-    for (const shell of caps.o5Recipe ? config.systemSegments : []) {
+    for (const shell of caps.o5Native ? config.systemSegments : []) {
       if (shell.trim() === '') continue;
       // shell 段训练属性：末尾必须有换行
       segments.push({ kind: 'text', text: shell.endsWith('\n') ? shell : `${shell}\n` });
-    }
-    if (audio.systemRef !== undefined) {
-      segments.push({ kind: 'audio', audio: audio.systemRef });
     }
     const taskText = [params.taskPrompt, params.memoryText].filter((text) => text?.trim()).join('\n\n');
     if (taskText !== '') {
@@ -1725,7 +1553,7 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     // 会话级工具调用开关关闭 = 普通双工：不发工具、fc_duplex=false（连接同一地址）
     const init: SessionInitEvent = {
       type: 'session.init',
-      protocol_version: v5 ? O5_PROTOCOL_VERSION_V5 : v4 ? O5_PROTOCOL_VERSION_V4 : O5_PROTOCOL_VERSION,
+      protocol_version: O5_PROTOCOL_VERSION_V5,
       ...(v5 ? { input_mode: this.activeMediaMode === 'video' ? 'omni' as const : 'audio' as const } : {}),
       mode: params.mode ?? 'full_duplex',
       fc_duplex: this.sessionFcEnabled,
@@ -1735,8 +1563,8 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
         tools: this.sessionFcEnabled && caps.foregroundTools ? this.initToolDefinitions(params.tools, params.forcedToolNames) : [],
       },
     };
-    // checkpoint 断言 / unit_policy / 调度模式：v3 与 v4 都发（v4 下是「断言 / 会话覆盖值」，语义兼容），只在工具调用开着时；
-    // decoding_policy：v4 与 v5（isBase64SemanticDialect）发，且关工具调用（fc=false）也发——不发服务端回到缺省 raise_protocol_error（实测 K2/K3 都带了 constrained_decoding）
+    // checkpoint 断言 / unit_policy / 调度模式只在工具调用开着时发；
+    // decoding_policy：semantic-v5 发，且关工具调用（fc=false）也发——不发服务端回到缺省 raise_protocol_error
     if (this.sessionFcEnabled && isSemanticDialect(this.config.dialect)) {
       if (this.config.checkpointProfileId.trim() !== '') {
         init.checkpoint_profile_id = this.config.checkpointProfileId.trim();
@@ -1746,158 +1574,44 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
       }
       init.config = {
         non_spoken_scheduling: this.config.nonSpokenScheduling,
-        ...(v4 ? { decoding_policy: this.config.decodingPolicy } : {}),
+        ...(v5 ? { decoding_policy: this.config.decodingPolicy } : {}),
       };
-    } else if (v4) {
+    } else if (v5) {
       init.config = { decoding_policy: this.config.decodingPolicy };
-    }
-    if (audio.ttsPrompt !== undefined) {
-      init.tts_prompt_audio = audio.ttsPrompt;
     }
     return init;
   }
 
-  /**
-   * init 的两处音频引用 + 选用的音色（按 dialect）：
-   * - semantic-v4：两个键 = 本机文件（builtin: / 绝对路径 / ~/），读出转 base64 WAV（init-audio，按文件缓存；需要转换时记 warn）；
-   *   选了音色（o5-adapter.voice 非空）→ 生成音频时 TTS Prompt 换成它，模型设置本来带 System 参考音频时一并换（没带 = task_only，不加）；
-   *   generate_audio=true 而没选音色、TTS Prompt 音频又留空 → 明确报错（不静默兜底）；System 参考音频留空 = 不带音频段（task_only，同 v3）；
-   * - semantic-v3 / realtime-plain：原样 {source:'path'}（部署服务器路径；realtime-plain 的 codec 不上 wire）——semantic-v3 填了
-   *   builtin: 直接报错（发出去部署也读不到）；音色选择不生效（参考音频在部署服务器上）；
-   * - 没有 MiniCPM-o 5.5 配方面的协议（gpt-live）：不带音频。
-   * 失败抛 InitAudioError（可读中文原因 + field = 出错的配置键）。warn：参考音频要转换时告警（预检不传，免得一次开会话告警两遍）。
-   */
-  private resolveAudioPlan(dialect: string, generateAudio: boolean, warn?: (message: string) => void): InitAudioPlan {
-    const config = this.config;
-    const voiceId = config.voice.trim();
-    const base = { dialect, generateAudio, sha256: {}, voice: { id: voiceId } };
-    if (!dialectCapabilities(dialect).o5Recipe) return base;
-    // semantic-v5 selects the built-in voice through ref_audio_lang in the URL and never uploads reference audio.
-    if (dialect === 'semantic-v5') return base;
-    if (isBase64SemanticDialect(dialect)) {
-      const selected = voiceId !== VOICE_FOLLOW_MODEL ? this.resolveVoice(voiceId) : undefined;
-      const load = (value: string, label: string, field: string): { ref: AudioRef; sha256: string } => {
-        const audio: InitAudio = loadInitAudio(value, { label, field, ...(warn !== undefined ? { warn } : {}) });
-        return { ref: { source: 'base64', format: 'wav', data: audio.data }, sha256: audio.sha256 };
-      };
-      const systemRefValue = config.systemRefAudioPath.trim();
-      const ttsPromptValue = config.ttsPromptAudioPath.trim();
-      if (generateAudio && selected === undefined && ttsPromptValue === '') {
-        throw new InitAudioError(
-          `semantic-v4 生成音频需要 ${TTS_PROMPT_AUDIO_LABEL}，现在是空的：填本机 WAV 的绝对路径，或填 ${BUILTIN_REF_AUDIO}（随包训练参考音频），` +
-            '或在「设置 › 音色」里选一个音色；不需要语音输出可在高级设置里关闭「生成音频」',
-          TTS_PROMPT_AUDIO_FIELD,
-        );
-      }
-      const systemRef =
-        systemRefValue === '' ? undefined : selected !== undefined ? load(selected.value, VOICE_LABEL, VOICE_FIELD) : load(systemRefValue, SYSTEM_REF_AUDIO_LABEL, SYSTEM_REF_AUDIO_FIELD);
-      const ttsPrompt = !generateAudio
-        ? undefined
-        : selected !== undefined
-          ? load(selected.value, VOICE_LABEL, VOICE_FIELD)
-          : load(ttsPromptValue, TTS_PROMPT_AUDIO_LABEL, TTS_PROMPT_AUDIO_FIELD);
-      return {
-        dialect,
-        generateAudio,
-        ...(systemRef !== undefined ? { systemRef: systemRef.ref } : {}),
-        ...(ttsPrompt !== undefined ? { ttsPrompt: ttsPrompt.ref } : {}),
-        sha256: {
-          ...(systemRef !== undefined ? { systemRef: systemRef.sha256 } : {}),
-          ...(ttsPrompt !== undefined ? { ttsPrompt: ttsPrompt.sha256 } : {}),
-        },
-        voice: {
-          id: voiceId,
-          ...(selected?.name !== undefined ? { name: selected.name } : {}),
-          ...(selected !== undefined ? { builtin: selected.builtin } : {}),
-        },
-      };
-    }
-    const ttsPrompt = generateAudio ? config.ttsPromptAudioPath : '';
-    if (dialect === 'semantic-v3') {
-      const keys = [
-        [config.systemRefAudioPath, SYSTEM_REF_AUDIO_LABEL, SYSTEM_REF_AUDIO_FIELD],
-        [ttsPrompt, TTS_PROMPT_AUDIO_LABEL, TTS_PROMPT_AUDIO_FIELD],
-      ] as const;
-      for (const [value, label, field] of keys) {
-        if (!isBuiltinAudioValue(value)) continue;
-        throw new InitAudioError(
-          `semantic-v3 需要部署服务器上的路径：${label}填的是 ${value.trim()}（随包音频只给 semantic-v4 用）——` +
-            '改成模型部署服务器上的绝对路径，或把「后端协议」切到 semantic-v4',
-          field,
-        );
-      }
-    }
-    return {
-      ...base,
-      ...(config.systemRefAudioPath !== '' ? { systemRef: { source: 'path' as const, file_path: config.systemRefAudioPath } } : {}),
-      ...(ttsPrompt !== '' ? { ttsPrompt: { source: 'path' as const, file_path: ttsPrompt } } : {}),
-    };
+  /** semantic-v5 通过 ref_audio_lang 选用模型音色，不上传本机参考音频；这里只记下当前配置的语音参数供会话核对。 */
+  private resolveAudioPlan(dialect: string, generateAudio: boolean): InitAudioPlan {
+    return { dialect, generateAudio, sha256: {}, voice: { id: this.config.voice.trim() } };
   }
 
   /**
-   * o5-adapter.voice → 交给 init-audio 读的取值（随包音色 = builtin: 原值；库里的音色 = 文件绝对路径）+ 名字。
-   * 读不到（被删了 / 文件丢了 / 音色库没装载 / 取值认不出）抛 InitAudioError(field = o5-adapter.voice)，前端「去设置」落到音色区块。
-   */
-  private resolveVoice(id: string): { value: string; name?: string; builtin: boolean } {
-    const library = this.ctx.voiceLibrary;
-    if (id.startsWith(VOICE_BUILTIN_PREFIX)) {
-      const file = id.slice(VOICE_BUILTIN_PREFIX.length);
-      if (!listBuiltinAudio().includes(file)) {
-        throw new InitAudioError(`${VOICE_LABEL}选的随包音色 ${id} 不在了（安装包可能不完整）：${VOICE_SETTINGS_HINT}`, VOICE_FIELD);
-      }
-      const name = library?.get(id)?.name ?? voicePresetOfFile(file)?.name;
-      return { value: id, ...(name !== undefined ? { name } : {}), builtin: true };
-    }
-    if (!VOICE_USER_ID_PATTERN.test(id)) {
-      throw new InitAudioError(`${VOICE_LABEL}的取值「${id.slice(0, 40)}」认不出来：${VOICE_SETTINGS_HINT}`, VOICE_FIELD);
-    }
-    if (library === undefined) throw new InitAudioError(`音色库没有装载，用不了选的音色：${VOICE_SETTINGS_HINT}`, VOICE_FIELD);
-    const voice = library.get(id);
-    if (voice === undefined) throw new InitAudioError(`选的音色已经不在音色库里了（可能被删了）：${VOICE_SETTINGS_HINT}`, VOICE_FIELD);
-    const file = library.filePath(id);
-    if (file === undefined) throw new InitAudioError(`音色「${voice.name}」的音频文件找不到了：重新导入它，或${VOICE_SETTINGS_HINT}`, VOICE_FIELD);
-    return { value: file, name: voice.name, builtin: false };
-  }
-
-  /** buildInit 用的参考音频：本场会话定下的（协议 / 生成音频与定下时一致才用）优先，否则按当前配置现取（要转换时告警）。 */
-  private audioPlanFor(dialect: string, generateAudio: boolean): InitAudioPlan {
-    const pinned = this.sessionAudio;
-    if (pinned !== undefined && pinned.dialect === dialect && pinned.generateAudio === generateAudio) return pinned;
-    return this.resolveAudioPlan(dialect, generateAudio, (message) => this.ctx.logger?.warn?.(message));
-  }
-
-  /**
-   * 开会话：按当前配置（协议 / 生成音频 / 参考音频 / 选用的音色）定下本场会话的参考音频，读好放在内存里——之后这场会话的每一代连接
-   * （会话切换、预热交接、中途换媒体模式）组装 init 都用这一份；中途改设置只影响下一场会话，会话中删掉音色也不影响这一场。
-   * 有问题返回可读原因 + 出错的配置键（bridge 据此直接拒绝开会话，不去连接），并清掉上一场留下的；没问题返回 undefined。
+   * 开会话：按当前配置定下本场会话的语音参数——之后这场会话的每一代连接（会话切换、预热交接、中途换媒体模式）沿用这一份；
+   * 中途改设置只影响下一场会话。
    */
   pinSessionAudio(): { message: string; field?: string } | undefined {
-    this.sessionAudio = undefined;
-    try {
-      this.sessionAudio = this.resolveAudioPlan(this.config.dialect, this.config.generateAudio, (message) => this.ctx.logger?.warn?.(message));
-      return undefined;
-    } catch (error) {
-      if (error instanceof InitAudioError) return { message: error.message, ...(error.field !== undefined ? { field: error.field } : {}) };
-      return { message: error instanceof Error ? error.message : String(error) };
-    }
+    this.sessionAudio = this.resolveAudioPlan(this.config.dialect, this.config.generateAudio);
+    return undefined;
   }
 
-  /** 会话结束：放掉本场会话定下的参考音频（下一场按届时的配置重新定）。 */
+  /** 会话结束：放掉本场会话定下的语音参数（下一场按届时的配置重新定）。 */
   releaseSessionAudio(): void {
     this.sessionAudio = undefined;
   }
 
-  /** 本场会话的音色（只有 semantic-v4 且已定下时有；bridge 随 session.state.voice 下发）。 */
+  /** 本场会话的音色（semantic-v5 且已定下时有；bridge 随 session.state.voice 下发）。 */
   get sessionVoice(): InitAudioPlan['voice'] | undefined {
-    return this.sessionAudio && isBase64SemanticDialect(this.sessionAudio.dialect) ? this.sessionAudio.voice : undefined;
+    return this.sessionAudio && isSemanticDialect(this.sessionAudio.dialect) ? this.sessionAudio.voice : undefined;
   }
 
-  /** 本场会话发出去的两份参考音频的 sha256（semantic-v4 且已定下时有；bridge 落 wire note 对账）。 */
+  /** 本场会话发出去的两份参考音频的 sha256（semantic-v5 不上传参考音频，恒为空对象）。 */
   get sessionAudioSha256(): InitAudioPlan['sha256'] | undefined {
-    return this.sessionAudio && isBase64SemanticDialect(this.sessionAudio.dialect) ? this.sessionAudio.sha256 : undefined;
+    return this.sessionAudio && isSemanticDialect(this.sessionAudio.dialect) ? this.sessionAudio.sha256 : undefined;
   }
 
-  /** 音色核对订阅（v4 每条连接 session.created 时一次；没发 TTS 参考音频的连接不核对）。 */
+  /** 音色核对订阅（每条连接 session.created 时一次；没发 TTS 参考音频的连接不核对）。 */
   onVoiceCheck(handler: (result: VoiceCheckResult) => void): () => void {
     this.voiceCheckHandlers.push(handler);
     return () => {
@@ -1918,23 +1632,14 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     }
   }
 
-  /**
-   * 开会话前预检 init 参考音频（按配置的协议 = 下一条连接要用的协议；v4 读本机 WAV 走缓存，v3 只挡 builtin:；含选用的音色）：
-   * 有问题返回可读原因 + 出错的配置键，没问题返回 undefined。不告警、不定下（开会话用 pinSessionAudio）。体检（routes-health）另有同口径的检查。
-   */
+  /** 开会话前预检 init 参考音频：semantic-v5 不上传参考音频，无需预检（保留接口给会话入口）。 */
   initAudioIssue(): { message: string; field?: string } | undefined {
-    try {
-      this.resolveAudioPlan(this.config.dialect, this.config.generateAudio);
-      return undefined;
-    } catch (error) {
-      if (error instanceof InitAudioError) return { message: error.message, ...(error.field !== undefined ? { field: error.field } : {}) };
-      return { message: error instanceof Error ? error.message : String(error) };
-    }
+    return undefined;
   }
 
   /** initAudioIssue 的原因文本（没问题 = undefined）。 */
   initAudioProblem(): string | undefined {
-    return this.initAudioIssue()?.message;
+    return undefined;
   }
 
   /**
@@ -1990,8 +1695,8 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
   pushToolResult(toolCallId: string, result: string): O5ClientEvent[] {
     const bytes = Buffer.byteLength(result, 'utf8');
     const events: O5ClientEvent[] = [];
-    // v4 documents only atomic string content, not the legacy delta/done extension.
-    if (isBase64SemanticDialect(this.dialect) || bytes <= TOOL_RESULT_MAX_BYTES) {
+    // semantic-v5 uses atomic string content.
+    if (isSemanticDialect(this.dialect) || bytes <= TOOL_RESULT_MAX_BYTES) {
       const event: InputToolResultEvent = {
         type: 'input.tool_result',
         tool_call_id: toolCallId,
@@ -2097,16 +1802,6 @@ export class O5Adapter extends ConfigurablePlugin<typeof o5ConfigSpec.schema> {
     this.ackQueue.stop();
     this.ws.close();
   }
-}
-
-/** 部署原生配方网关（admin-server POST /o5/native-recipe 注入用）。 */
-export function createO5RecipeGateway(adapter: O5Adapter): O5RecipeGateway {
-  return {
-    fetchNativeRecipe: () => adapter.fetchNativeRecipe(),
-    listRecipeSources: () => adapter.listRecipeSources(),
-    pullRecipes: (request) => adapter.pullRecipes(request),
-    applyRecipe: (request) => adapter.applyRecipe(request),
-  };
 }
 
 export const name = 'o5-adapter';

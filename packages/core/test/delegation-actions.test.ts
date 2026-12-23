@@ -228,9 +228,7 @@ describe('用户问进度、前台没去查（兜底到期）→ unqueried', () 
           flushForHandoff: async () => {},
           drainTranscripts: async () => {},
         } as unknown as Context['recording']);
-        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v4');
-        ctx.configCenter.set('o5-adapter', 'systemRefAudioPath', 'builtin:ref_minicpm_signature_fix.wav');
-        ctx.configCenter.set('o5-adapter', 'ttsPromptAudioPath', 'builtin:ref_minicpm_signature_fix.wav');
+        ctx.configCenter.set('o5-adapter', 'dialect', 'semantic-v5');
         ctx.configCenter.set('o5-adapter', 'standaloneEnabled', true);
       },
     });

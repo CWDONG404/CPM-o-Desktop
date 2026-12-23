@@ -20,8 +20,7 @@
  *  「已存在，直接使用」；
  * - 页脚：测试连接（草稿映射成运行键形状 POST /config/<ns>/check，用编辑器里的值、含 TLS；没连上且原因是证书问题时结果旁一键
  *  「跳过 TLS 证书校验并重测」）/ 保存（按 id 合并写回列表：savedListWrite 先取最新列表再 upsert，不拿打开编辑器时的旧快照整份覆盖）/
- *   保存并使用（同一次 PUT 里带上运行键 + activeEntryId + lastUsedAt；沿用的音频现值口径对不上条目协议时另给警告 toast、协议变了又没存全配方时
- *   回列表后出「应用推荐配方」提示，同列表「使用」）/ 删除（Popconfirm；只删列表，不动运行键，删的正是使用中记录的那条时清空记录）；
+ *   保存并使用（同一次 PUT 里带上运行键 + activeEntryId + lastUsedAt）/ 删除（Popconfirm；只删列表，不动运行键，删的正是使用中记录的那条时清空记录）；
  *   校验：名称 + WS 地址（ws:// / wss://）或端点 + 模型名必填，
  *   错误用行 meta 红字，保存禁用；
  * - 右侧解释面板：挂载时 setFallback({title: 编辑器标题, text: 一句话说明})，卸载时恢复之前的兜底。
@@ -38,14 +37,13 @@ import { useSettingsHelp } from '../../../store/settingsHelp';
 import type { ConfigCheckResult, ConfigNamespaceDescriptor } from '../../../types/api';
 import { SettingRow } from '../compact';
 import { BRAIN_PROVIDERS, protocolOf, providerById, type BrainProviderId } from './brainProviders';
-import { VOICE_PROVIDERS, dialectSelectable, isBase64SemanticDialect, isTlsCertificateProblem, voiceProviderById, type VoiceProviderId } from './voiceProviders';
-import { useRecipeSuggestion } from './recipeSuggestion';
+import { VOICE_PROVIDERS, dialectSelectable, isTlsCertificateProblem, voiceProviderById, type VoiceProviderId } from './voiceProviders';
 import { applyVoicePreset, duplicateVoiceEntry, existingEntryPlan, presetDraft, voicePresetById, voicePresets, type VoicePresetId } from './voicePresets';
 import { useVoicePresetLabels } from '../../../ext/voice-presets';
 import { useLocale, type Locale } from '../../../i18n/locale';
 import { activationPlan, removalPlan, useSavedListCommit, type SavedListCommit } from './savedListWrite';
 import {
-  AUDIO_NOTICE_SECONDS,
+  NOTICE_SECONDS,
   BRAIN_NAMESPACE,
   ROLE_NAMESPACE,
   STANDALONE_CHOICES,
@@ -67,13 +65,11 @@ import {
   newEntryId,
   normalizeEntry,
   providerOfEntry,
-  recipeSuggestionOf,
   recipeSummary,
   runtimeRecipeOf,
   savedEntriesOf,
   settleEntrySettings,
   showsStandaloneRow,
-  staleAudioNotice,
   standaloneChoiceOf,
   standaloneSettingOf,
   tlsChoiceOf,
@@ -149,7 +145,7 @@ export function entryHasRecipe(entry: SavedVoiceEndpoint): boolean {
  * 会被算上解码策略这一项却永远记不上，摘要一直报「配方未记录」，再点也消不掉。
  */
 export function snapshotRecipeOf(entry: SavedVoiceEndpoint, descriptor: ConfigNamespaceDescriptor | undefined): SavedVoiceEndpoint {
-  return { ...withoutRecipe(entry), ...runtimeRecipeOf(descriptor, { v4: isBase64SemanticDialect(entryWireDialect(entry)) }) };
+  return { ...withoutRecipe(entry), ...runtimeRecipeOf(descriptor) };
 }
 
 export interface ModelEntryEditorViewProps {
@@ -417,7 +413,7 @@ export function ModelEntryEditorView(props: ModelEntryEditorViewProps) {
           />
         )}
         {showsStandaloneRow(voice) && (
-          // semantic-v4 / semantic-v5 支持；三态，新增或切换到支持的协议时定成开启（withDialect）
+          // semantic-v5 支持；三态，新增或切换到支持的协议时定成开启（withDialect）
           <SettingRow
             data-key="standaloneEnabled"
             label={f.standalone}
@@ -453,7 +449,7 @@ export function ModelEntryEditorView(props: ModelEntryEditorViewProps) {
                   </Button>
                 )}
                 {entryHasRecipe(voice) && (
-                  <Button type="link" size="small" data-action="clear-recipe" style={{ paddingInline: 0, flex: 'none' }} disabled={busy} onClick={() => onPatch({ systemSegments: undefined, systemRefAudioPath: undefined, ttsPromptAudioPath: undefined, unitPolicy: undefined, decodingPolicy: undefined })}>
+                  <Button type="link" size="small" data-action="clear-recipe" style={{ paddingInline: 0, flex: 'none' }} disabled={busy} onClick={() => onPatch({ systemSegments: undefined, unitPolicy: undefined, decodingPolicy: undefined })}>
                     {te.clearRecipe}
                   </Button>
                 )}
@@ -643,7 +639,6 @@ export function ModelEntryEditor({ role, id, presetId, onBack }: ModelEntryEdito
   const mutation = useSavedListCommit(role);
   const check = useConfigCheck(namespace);
   const setFallback = useSettingsHelp((state) => state.setFallback);
-  const suggestRecipe = useRecipeSuggestion((state) => state.suggest);
 
   const entries = useMemo(() => savedEntriesOf(data, role), [data, role]);
   const existing = id !== undefined ? entries.find((entry) => entry.id === id) : undefined;
@@ -684,7 +679,7 @@ export function ModelEntryEditor({ role, id, presetId, onBack }: ModelEntryEdito
   const errors = validateEntry(role, draft);
   const visibleErrors: EntryErrors = attempted ? errors : Object.fromEntries(Object.entries(errors).filter(([key]) => touched[key] === true));
   const effective = withTypedSecret(draft, secretTyped);
-  // 改协议走 withDialect：改选 semantic-v4 / semantic-v5 且 standalone 还没定 → 定成开启
+  // 改协议走 withDialect：改到 semantic-v5 且 standalone 还没定 → 定成开启
   const patch = (changes: Patch): void =>
     setDraft((current) => {
       if (current === undefined) return current;
@@ -697,13 +692,13 @@ export function ModelEntryEditor({ role, id, presetId, onBack }: ModelEntryEdito
   const duplicate = mode === 'new' && isVoiceEntry(draft) ? duplicateVoiceEntry(entries, draft) : undefined;
 
   const warnDropped = (commit: SavedListCommit): void => {
-    if (commit.dropped > 0) void message.warning(m.settings.modelsPanel.list.dropped(commit.dropped), AUDIO_NOTICE_SECONDS);
+    if (commit.dropped > 0) void message.warning(m.settings.modelsPanel.list.dropped(commit.dropped), NOTICE_SECONDS);
   };
   const persist = (activate: boolean): void => {
     setAttempted(true);
     if (!entryValid(errors) || mutation.isPending) return;
     const now = Date.now();
-    // 端点级设置按编辑器里看到的定下来再存（TLS 没勾 = 否、v4/v5 的 standalone 没动 = 开）
+    // 端点级设置按编辑器里看到的定下来再存（TLS 没勾 = 否、v5 的 standalone 没动 = 开）
     const entry = normalizeEntry(settleDraft(effective), now);
     // 「保存」只按 id 合并进最新列表；「保存并使用」同列表「使用」：连同运行键 + activeEntryId + lastUsedAt 一次写入
     const plan = activate ? activationPlan(role, entry, now, { upsert: true }) : { ops: [{ kind: 'upsert' as const, entry }] };
@@ -711,13 +706,6 @@ export function ModelEntryEditor({ role, id, presetId, onBack }: ModelEntryEdito
       onSuccess: (commit) => {
         void message.success(activate ? m.settings.modelsPanel.list.activated(entry.label) : te.saved(entry.label));
         warnDropped(commit);
-        // 音频口径提示 / 推荐配方提示按写入之前的最新运行键算，只提示、不改写
-        if (activate && role === 'voice') {
-          const audioNotice = staleAudioNotice(entry, commit.before, m.settings.modelsPanel.list);
-          if (audioNotice !== undefined) void message.warning(audioNotice, AUDIO_NOTICE_SECONDS);
-          // 回到列表后前台卡顶部出「应用推荐配方」（这次不需要就清掉旧提示）
-          suggestRecipe(recipeSuggestionOf(entry, commit.before));
-        }
         void queryClient.invalidateQueries({ queryKey: PRECHECK_QUERY_KEY });
         onBack();
       },
@@ -769,9 +757,6 @@ export function ModelEntryEditor({ role, id, presetId, onBack }: ModelEntryEdito
       onSuccess: (commit) => {
         void message.success(m.settings.modelsPanel.list.activated(plan.entry.label));
         warnDropped(commit);
-        const audioNotice = staleAudioNotice(plan.entry, commit.before, m.settings.modelsPanel.list);
-        if (audioNotice !== undefined) void message.warning(audioNotice, AUDIO_NOTICE_SECONDS);
-        suggestRecipe(recipeSuggestionOf(plan.entry, commit.before));
         void queryClient.invalidateQueries({ queryKey: PRECHECK_QUERY_KEY });
         onBack();
       },

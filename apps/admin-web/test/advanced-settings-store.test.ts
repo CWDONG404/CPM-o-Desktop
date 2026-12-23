@@ -47,8 +47,8 @@ describe('useAdvancedSettings', () => {
   });
 
   it('open 带 tier / focusField / exclude 原样进 target；再次 open 整体替换', () => {
-    useAdvancedSettings.getState().open('o5-adapter', { tier: 'all', focusField: 'ttsPromptAudioPath', exclude: ['backendWsUrl', 'backendToken'] });
-    expect(useAdvancedSettings.getState().target).toEqual({ namespace: 'o5-adapter', tier: 'all', focusField: 'ttsPromptAudioPath', exclude: ['backendWsUrl', 'backendToken'] });
+    useAdvancedSettings.getState().open('o5-adapter', { tier: 'all', focusField: 'decodingPolicy', exclude: ['backendWsUrl', 'backendToken'] });
+    expect(useAdvancedSettings.getState().target).toEqual({ namespace: 'o5-adapter', tier: 'all', focusField: 'decodingPolicy', exclude: ['backendWsUrl', 'backendToken'] });
     useAdvancedSettings.getState().open('asr', { tier: 'common' });
     expect(useAdvancedSettings.getState().target).toEqual({ namespace: 'asr', tier: 'common' });
   });
@@ -67,7 +67,7 @@ describe('advancedFieldCount', () => {
       namespace: 'o5-adapter',
       label: 'Voice',
       version: 1,
-      fields: [field('backendWsUrl', ''), field('delegateTaskEnabled', true, 'advanced'), field('queueGate', true, 'advanced'), field('segmentsLayout', 'x', 'locked', { lockReason: 'r' })],
+      fields: [field('backendWsUrl', ''), field('delegateTaskEnabled', true, 'advanced'), field('queueGate', true, 'advanced'), field('nonSpokenScheduling', 'x', 'locked', { lockReason: 'r' })],
     };
     expect(advancedFieldCount(o5)).toBe(2);
     expect(advancedFieldCount(o5, { hidden: [] })).toBe(3);

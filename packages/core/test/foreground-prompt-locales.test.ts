@@ -34,6 +34,14 @@ let ctx: Context;
 
 beforeEach(async () => {
   ctx = await createLocaleHarness(contexts);
+  // 逐字节基线抓取时的默认工具面（semantic-v5 新默认由 foreground-tools / training-doc 覆盖）：这里显式钉住基线场景
+  for (const [key, value] of Object.entries({
+    memoryRetrieveEnabled: true,
+    contentBlockEnabled: false,
+    timeEnabled: false,
+    cardEventEnabled: false,
+    queryTaskProgressEnabled: false,
+  })) ctx.configCenter.set('o5-adapter', key, value);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(FIXED_NOW));
 });

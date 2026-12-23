@@ -128,7 +128,7 @@ async function startStack(options: { o5Url: string; evalServe?: Record<string, u
   fs.writeFileSync(
     configFile,
     JSON.stringify({
-      'o5-adapter': { backendWsUrl: options.o5Url, ttsPromptAudioPath: '/stub/ref.wav' },
+      'o5-adapter': { backendWsUrl: options.o5Url },
       brain: { endpoint: 'http://127.0.0.1:9/v1', model: 'stub-model', warmupEnabled: false },
       perception: { enabled: false },
       ...(options.evalServe !== undefined ? { evalServe: options.evalServe } : {}),

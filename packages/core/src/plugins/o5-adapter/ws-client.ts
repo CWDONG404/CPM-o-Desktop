@@ -1,10 +1,10 @@
 /**
  * O5 后端 WS 客户端（JSON 文本帧；moss-live 另有 tagged-v1 二进制帧）。
  *
- * - 经 WireCodec 与后端方言互译（semantic-v3 / semantic-v4 直连 / realtime-plain / gpt-live / moss-live）；
+ * - 经 WireCodec 与后端方言互译（semantic-v5 / gpt-live / moss-live / gemini-live / qwen-omni-realtime）；
  * - 握手 headers 支持鉴权（token 优先配置中心 o5-adapter.backendToken，回退环境变量）；
  * - 未连接时 send 进 outbox，连接后按序冲刷；
- * - semantic-v3 / v4 方言默认带网关队列门控：连接后等 session.queue_done
+ * - semantic-v5 方言默认带网关队列门控：连接后等 session.queue_done
  *   （直连 worker 兜底 session.created）才冲刷 outbox（init 不抢跑）；
  *   排队进度帧（session.queued / queue_update）每来一条就续期，进度停了超过
  *   queueDoneTimeoutMs（默认 30s）才以 session.closed(queue_gate_timeout) 上抛；
@@ -14,7 +14,7 @@
  * （对齐 Go 版服务端行为：generation 管理放在会话层）。
  */
 import { INPUT_SAMPLE_RATE, PCM16_BYTES_PER_SAMPLE, QUEUE_HOLD_MAX_UNITS, type InputAppendEvent, type O5ClientEvent, type O5ServerEvent } from '@cpmo/protocol';
-import { SemanticV3Codec, isSemanticDialect, type WireCodec, type WireDecodeResult, type WireLifecycleEvent, type WireUsageSnapshot } from './wire-dialect';
+import { SemanticV5Codec, isSemanticDialect, type WireCodec, type WireDecodeResult, type WireLifecycleEvent, type WireUsageSnapshot } from './wire-dialect';
 
 /** ws 的 message data → 字节。字符串和无法识别的形态返回 null。 */
 function toBytes(data: unknown): Uint8Array | null {
@@ -45,12 +45,12 @@ export type UsageHandler = (usage: WireUsageSnapshot) => void;
 export interface O5WsClientOptions {
   /** 握手 headers（如 Authorization: Bearer <token>）。 */
   headers?: Record<string, string>;
-  /** wire 方言编解码器（缺省 semantic-v3 直连）。 */
+  /** wire 方言编解码器（缺省 semantic-v5）。 */
   codec?: WireCodec;
   /** 跳过 TLS 证书校验（自签/内网 CA 的 wss 端点用；仅限实验环境）。 */
   tlsInsecureSkipVerify?: boolean;
   /**
-   * 网关队列门控（缺省：semantic-v3 / v4 方言开、其余方言关）。
+   * 网关队列门控（缺省：semantic-v5 方言开、其余方言关）。
    * MiniCPM-o-Demo gateway.py 连接后先发 session.queued/queue_update 排队进度，
    * worker 分配成功必发 session.queue_done——queue_done 前发 init 会打在还没
    * 就绪的代理链路上，因此 outbox 持续缓存直到 queue_done（或 session.created，
@@ -64,7 +64,7 @@ export interface O5WsClientOptions {
    */
   queueDoneTimeoutMs?: number;
   /**
-   * session.created 前不推流（realtime-plain 方言用）：init 随 queue_done 放行，
+   * session.created 前不推流（semantic-v5 等方言用）：init 随 queue_done 放行，
    * 其余上行事件（音频 unit 等）继续缓存，直到 session.created 才冲刷——
    * 该协议在 created 前收到 input.append 有被踢风险（探针脚本同款时序）。
    * 超时沿用 queueDoneTimeoutMs（从 queue_done 起重新计时），超时以
@@ -147,10 +147,10 @@ export class O5WsClient {
   private createdTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly url?: string, options: O5WsClientOptions = {}) {
-    this.codec = options.codec ?? new SemanticV3Codec();
+    this.codec = options.codec ?? new SemanticV5Codec();
     this.headers = options.headers ?? {};
     this.tlsInsecureSkipVerify = options.tlsInsecureSkipVerify ?? false;
-    // 队列门控缺省只对 semantic-v3 / v4（网关）生效；其余方言由 o5-adapter 按配置显式传入
+    // 队列门控缺省只对 semantic-v5（网关）生效；其余方言由 o5-adapter 按配置显式传入
     this.queueGateEnabled = options.queueGate ?? isSemanticDialect(this.codec.dialect);
     this.queueDoneTimeoutMs = options.queueDoneTimeoutMs ?? DEFAULT_QUEUE_DONE_TIMEOUT_MS;
     this.holdInputUntilCreated = options.holdInputUntilCreated ?? false;
@@ -547,7 +547,7 @@ export class O5WsClient {
         this.openGate();
       }
       if (lifecycle.type === 'session.created' && !this.gated && this.isConnected && this.ws) {
-        // 队列门早已打开（常规 realtime-plain 时序：queue_done → init → created）：
+        // 队列门早已打开（常规 semantic-v5 时序：queue_done → init → created）：
         // openGate 已因 !gated 短路，这里补冲刷 created 门控攒下的音频 unit。
         this.flushOutbox(this.ws);
       }

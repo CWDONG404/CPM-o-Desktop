@@ -73,7 +73,7 @@ describe('后台提问口播（voicePromptMode）', () => {
   });
 
   it('auto · ≥2 条调用：较早那条回填一句澄清话（带答案入口），最新那条留给最终结论', async () => {
-    const h = await createHarness({ router: answerOrAppend(), userPrompt: true });
+    const h = await createHarness({ router: answerOrAppend(), userPrompt: true, beforeSession: (ctx) => ctx.configCenter.set('o5-adapter', 'standaloneEnabled', false) });
     h.delegate('flight', { message: '帮我查明天的机票' });
     h.delegate('cabin', { message: '要经济舱' });
     const task = h.ctx.brain.list()[0]!;
@@ -107,7 +107,7 @@ describe('后台提问口播（voicePromptMode）', () => {
   });
 
   it('超长问题与选项：包上口播指令后的回填仍 ≤2048B（多管道原子回填，不拆 delta）', async () => {
-    const h = await createHarness({ router: answerOrAppend(), userPrompt: true });
+    const h = await createHarness({ router: answerOrAppend(), userPrompt: true, beforeSession: (ctx) => ctx.configCenter.set('o5-adapter', 'standaloneEnabled', false) });
     h.delegate('flight', { message: '帮我查明天的机票' });
     h.delegate('cabin', { message: '要经济舱' });
     await vi.waitFor(() => expect(h.ctx.brain.pipesOf(h.ctx.brain.list()[0]!.id)).toHaveLength(2));

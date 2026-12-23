@@ -17,7 +17,7 @@
  * - 队列：同一时刻只出一张（前端只展示队首；本中心保证创建序）；任务取消/销毁时对应请求关闭。
  * - 分发：总线 topic `user.prompt`（opened/closed，body_ref=prompt.id，session_id=归属会话）——
  *   interaction-bridge 订阅后推 WS `prompt.request/closed`，并按 interaction.voicePromptMode 与方言能力
- *   决定要不要把问题念给用户（有 standalone 的方言——gpt-live、开着工具调用的 semantic-v4——直接经文本通道念；semantic-v3 上
+ *   决定要不要把问题念给用户（有 standalone 的方言——gpt-live、开着工具调用的 semantic-v5——直接经文本通道念；旧方言上
  *   只在该任务有多条未闭合调用时借较早一条回填澄清句，否则只弹卡）；REST 走 UserPromptGateway。
  * 旁路纪律：发布/订阅失败不反噬工具执行；无人回应只会超时，绝不悬挂。
  */

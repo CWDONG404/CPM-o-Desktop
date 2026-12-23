@@ -5,7 +5,7 @@
  *   工具调用胶囊悬停说明「后台委派照常」；
  * - 中间：对齐的「标签 | 控件」两列网格——记忆空间、权限（标「全局」：写的是全局配置 permission.tier，悬停说明等于改 设置 › 权限）、
  *   语种（StartLanguageSelect：跟随界面语言 / 中文 / English / 自定义语种，存 sessionPrefs.promptLanguage），
- *   音色（StartVoiceSelect，同样标「全局」：写的是 o5-adapter.voice，等于改 设置 › 音色；协议不是 semantic-v4 时禁用 + 悬停原因），
+ *   音色（StartVoiceSelect，同样标「全局」：写的是 o5-adapter.voice，等于改 设置 › 音色；协议不是 semantic-v5 时禁用 + 悬停原因），
  *   勾了视频才多出一行「视频来源」（放最后，开关视频时上面几行不挪位）；
  * - 最后一行：两个复选项（进入后先静音 / 完整文字供后台任务使用）；
  * - 末尾一行小号灰字：本次会话请求 mode=… · fc=…（调试向，默认视图里没有它；mode / fc 的释义悬停看）。

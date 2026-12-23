@@ -111,7 +111,7 @@ function render({ precheck, dialect, system, sessions = [], tasks = [], groups, 
       namespace: 'o5-adapter',
       label: 'Voice',
       version: 1,
-      fields: [{ key: 'dialect', kind: 'enum', value: dialect, defaultValue: 'semantic-v3', enumOptions: ['semantic-v3', 'realtime-plain', 'gpt-live'], uiHint: { label: 'dialect', tier: 'common' } }],
+      fields: [{ key: 'dialect', kind: 'enum', value: dialect, defaultValue: 'semantic-v5', enumOptions: ['semantic-v5', 'semantic-v5', 'gpt-live'], uiHint: { label: 'dialect', tier: 'common' } }],
     });
   }
   if (precheck !== undefined) client.setQueryData(PRECHECK_QUERY_KEY, { items: precheck });
@@ -281,7 +281,7 @@ describe('开始页：前台是 GPT-Live', () => {
     const text = textOf(render({ precheck: ALL_OK, dialect: 'gpt-live' }));
     expect(text).toContain(zh.start.summary.thisSession(`文本 + ${zh.start.channels.voiceWith('GPT-Live')} · 工具调用 · ${zh.start.mic.sharedMemory} · ${zh.common.permissionTiers.tierSuffix(zh.common.permissionTiers.standard.label)}`));
     expect(zh.start.channels.voiceWith('GPT-Live')).toBe('语音（GPT-Live）');
-    expect(textOf(render({ precheck: ALL_OK, dialect: 'semantic-v3' }))).not.toContain('GPT-Live');
+    expect(textOf(render({ precheck: ALL_OK, dialect: 'semantic-v5' }))).not.toContain('GPT-Live');
   });
 
   it('勾了视频：摘要不算视频，选项面板视频胶囊置灰（未勾、disabled）+ 提示，没有「视频来源」，请求小字仍是 mode=audio', () => {
@@ -298,7 +298,7 @@ describe('开始页：前台是 GPT-Live', () => {
     expect(text).toContain('mode=audio · fc=on');
     // 偏好本身不改：切回 MiniCPM-o 5.5 视频照旧
     expect(useSessionPrefs.getState().video).toBe(true);
-    const back = textOf(render({ precheck: ALL_OK, dialect: 'semantic-v3' }));
+    const back = textOf(render({ precheck: ALL_OK, dialect: 'semantic-v5' }));
     expect(back).toContain(zh.start.options.videoSource);
     expect(back).toContain('mode=video · fc=on');
   });

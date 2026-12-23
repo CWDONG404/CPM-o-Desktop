@@ -148,8 +148,8 @@ export class LocalContextEstimator {
 
   /**
    * Observe encoded input only after ws.send, excluding dropped units and unsupported messages.
-   * 认 v3 与 v4 两套 wire 形：v4 的 input.audio_base64、input.standalone_event.content、tool_result.content 字符串；
-   * init 带 system_prompt 时（realtime-plain / v4 fc_duplex=false 垫片）服务端只读它、忽略 system 段，只数它一份。
+   * 认 semantic-v5 的 wire 形：input.audio_base64、input.standalone_event.content、tool_result.content 字符串；
+   * init 带 system_prompt 时（fc_duplex=false 垫片）服务端只读它、忽略 system 段，只数它一份。
    */
   input(payload: unknown): void {
     if (!this.estimateEnabled) return;

@@ -90,8 +90,7 @@ The foreground adapter translates each provider's protocol into the same interna
 
 | Provider | Protocol | Tools and delegation | Video |
 | --- | --- | --- | --- |
-| MiniCPM-o | `semantic-v3`, `semantic-v4`, `semantic-v5` | Foreground tools and delegation | Yes |
-| MiniCPM-o | `realtime-plain` | None | Yes |
+| MiniCPM-o | `semantic-v5` | Foreground tools and delegation | Yes |
 | OpenAI GPT-Live | `gpt-live` | Delegation only | No |
 | MOSS Live | `moss-live` | Foreground tools and delegation | Yes |
 | Gemini Live | `gemini-live` | Foreground tools and delegation | No |

@@ -105,7 +105,9 @@ async function createHarness(
     contentBlockEnabled?: boolean;
     /** interaction.contentBlockAutoShow（内容卡片随结论自动展示）；缺省用配置默认值（开）。 */
     contentBlockAutoShow?: boolean;
-    dialect?: 'semantic-v3' | 'realtime-plain';
+    dialect?: 'semantic-v5';
+    /** o5-adapter.standaloneEnabled（缺省用产品默认 = 开）。 */
+    standaloneEnabled?: boolean;
     frontendTextMaxChars?: number;
     timezone?: string;
     locale?: string;
@@ -151,6 +153,7 @@ async function createHarness(
     ctx.configCenter.set('o5-adapter', 'contentBlockEnabled', options.contentBlockEnabled);
   }
   if (options.dialect !== undefined) ctx.configCenter.set('o5-adapter', 'dialect', options.dialect);
+  if (options.standaloneEnabled !== undefined) ctx.configCenter.set('o5-adapter', 'standaloneEnabled', options.standaloneEnabled);
   if (options.photoEnabled !== undefined) ctx.configCenter.set('o5-adapter', 'photoEnabled', options.photoEnabled);
   ctx.plugin(metricsPlugin);
   ctx.plugin(forkPlugin);
@@ -291,8 +294,8 @@ describe('interaction-bridge', () => {
     const catalog = gateway.listForegroundTools();
     expect(catalog.find((tool) => tool.name === 'web_search')?.description).toBe('自定义联网提示词');
     expect(catalog.find((tool) => tool.name === 'show_card')?.enabled).toBe(false);
-    expect(catalog.find((tool) => tool.name === 'get_current_time')?.enabled).toBe(false);
-    expect(catalog.find((tool) => tool.name === 'card_event')?.enabled).toBe(false);
+    expect(catalog.find((tool) => tool.name === 'get_current_time')?.enabled).toBe(true);
+    expect(catalog.find((tool) => tool.name === 'card_event')?.enabled).toBe(true);
 
     const preview = gateway.previewForegroundPrompt({
       timezone: 'Asia/Shanghai',
@@ -389,7 +392,7 @@ describe('interaction-bridge', () => {
         return { content: '已处理完整输入。', toolCalls: [] };
       },
     };
-    const { ctx, duplex, outbound } = await createHarness({ llm });
+    const { ctx, duplex, outbound } = await createHarness({ llm, standaloneEnabled: false });
     const forkTexts: Array<{ text?: unknown; fullText?: unknown }> = [];
     ctx.forkHub.subscribe('test-fork-text', (frame) => {
       if (frame.track === 'text') forkTexts.push(frame.payload as { text?: unknown; fullText?: unknown });
@@ -401,7 +404,7 @@ describe('interaction-bridge', () => {
     duplex.handleClientMessage({ type: 'image.input', data: Buffer.from('image').toString('base64'), mimeType: 'image/jpeg', source: 'upload' });
     await tick();
 
-    // 前台只拿截断文本（semantic-v3 不支持 standalone：不上 wire，但截断口径不变）；完整原文只随 Fork 给后台
+    // standalone 关着：前台文本不上 wire，但截断口径不变；完整原文只随 Fork 给后台
     expect(forkTexts[0]).toEqual(expect.objectContaining({ fullText }));
     expect(forkTexts[0]).not.toHaveProperty('text');
     expect(outbound.some((event) => event.type === 'input.standalone')).toBe(false);
@@ -921,12 +924,11 @@ describe('interaction-bridge', () => {
     expect(faceEngine.fedJpegs[0]?.[0]).toBe(0x01);
   });
 
-  it('video 意图透传：session.start video:true → 会话级 mediaMode=video、URL 带 ?mode=video、unit 附最后一帧', async () => {
-    // ?mode=video 是 semantic-v3 / v4 的 URL 形状（缺省方言已改为 semantic-v5，它改写成 ?mode=omni）：显式钉住被测的那档
-    const { ctx, messages, duplex } = await createHarness({ dialect: 'semantic-v3', video: true });
+  it('video 意图透传：session.start video:true → 会话级 mediaMode=video、URL 带 ?mode=omni、unit 附最后一帧', async () => {
+    const { ctx, messages, duplex } = await createHarness({ dialect: 'semantic-v5', video: true });
     // 会话级意图落 adapter + session.state 下发 mediaMode（前端据此判定黑帧维持/重连提示）
     expect(ctx.o5.activeMediaMode).toBe('video');
-    expect(ctx.o5.ws.endpoint).toContain('mode=video');
+    expect(ctx.o5.ws.endpoint).toContain('mode=omni');
     expect(lastState(messages)?.mediaMode).toBe('video');
 
     const framed: Array<string[] | undefined> = [];
@@ -983,10 +985,11 @@ describe('interaction-bridge', () => {
   });
 
   it('video 意图优先于配置：config mediaMode=video + session.start video:false → audio，中途帧被忽略', async () => {
-    // 同上钉 semantic-v3：v5 的 audio 档 URL 是 ?mode=audio，不含 mode=video 这个否定断言会恒真、测不出泄漏
-    const { ctx, messages, duplex } = await createHarness({ dialect: 'semantic-v3', video: false, configMediaMode: 'video' });
+    // 同上钉 semantic-v5：v5 的 audio 档 URL 是 ?mode=audio，不含 mode=video 这个否定断言会恒真、测不出泄漏
+    const { ctx, messages, duplex } = await createHarness({ dialect: 'semantic-v5', video: false, configMediaMode: 'video' });
     expect(ctx.o5.activeMediaMode).toBe('audio');
-    expect(ctx.o5.ws.endpoint).not.toContain('mode=video');
+    expect(ctx.o5.ws.endpoint).toContain('mode=audio');
+    expect(ctx.o5.ws.endpoint).not.toContain('mode=omni');
     expect(lastState(messages)?.mediaMode).toBe('audio');
 
     const framed: Array<string[] | undefined> = [];
@@ -1000,9 +1003,9 @@ describe('interaction-bridge', () => {
   });
 
   it('video 意图缺省（老客户端）：回落 o5-adapter.mediaMode 配置', async () => {
-    const { ctx } = await createHarness({ dialect: 'semantic-v3', configMediaMode: 'video' });
+    const { ctx } = await createHarness({ dialect: 'semantic-v5', configMediaMode: 'video' });
     expect(ctx.o5.activeMediaMode).toBe('video');
-    expect(ctx.o5.ws.endpoint).toContain('mode=video');
+    expect(ctx.o5.ws.endpoint).toContain('mode=omni');
   });
 
   it('录音旁路：用户 VAD 段 + 助手 spoken turn 落 utterances（WAV 落盘 + text_source=model）', async () => {
