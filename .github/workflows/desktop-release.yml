@@ -46,13 +46,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Confirm repository privacy
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(gh api "repos/${GITHUB_REPOSITORY}" --jq .private)" = true
-
       - name: Validate version and release mode
         id: metadata
         env:
@@ -582,7 +575,7 @@ jobs:
             --clobber
 
   release:
-    name: Create private GitHub Release
+    name: Publish GitHub Release
     needs:
       - prepare
       - verify
@@ -592,13 +585,6 @@ jobs:
       actions: read
       contents: write
     steps:
-      - name: Confirm repository privacy before publishing
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(gh api "repos/${GITHUB_REPOSITORY}" --jq .private)" = true
-
       - name: Publish the draft release
         env:
           GH_TOKEN: ${{ github.token }}
