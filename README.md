@@ -245,3 +245,13 @@ CPM-o Desktop is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](
 <td align="center"><img src="docs/assets/readme/qr/qr-discord.png" width="200" alt="Discord QR code"/></td>
 </tr>
 </table>
+
+## Star History
+
+<a href="https://star-history.com/#OpenBMB/CPM-o-Desktop&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=OpenBMB/CPM-o-Desktop&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=OpenBMB/CPM-o-Desktop&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=OpenBMB/CPM-o-Desktop&type=Date" />
+  </picture>
+</a>
