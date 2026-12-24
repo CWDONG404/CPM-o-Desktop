@@ -1,6 +1,6 @@
 {
   "name": "cpmo-desktop-shell",
-  "version": "0.2.73",
+  "version": "0.2.74",
   "private": true,
   "description": "CPM-o Desktop macOS 桌面壳（Tauri 2）：只开窗 + 拉起内置 Node sidecar，业务零行",
   "scripts": {

@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "cpmo-desktop-shell"
-version = "0.2.73"
+version = "0.2.74"
 dependencies = [
  "block2",
  "gtk",
