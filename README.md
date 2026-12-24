@@ -140,16 +140,6 @@ https://github.com/user-attachments/assets/85f3a71b-4f54-4479-89cb-bbce8528ce3e
   </tr>
 </table>
 
-### τ-Voice
-
-**MiniCPM-o 5.5 + CPM-o Desktop scored 87.7% overall**, up **18.5 percentage points** from 69.2% for MiniCPM-o 5.5 alone. The largest gain was in airline tasks, from 62.0% to 86.0%.
-
-<img src="docs/figures/tau-voice-comparison.svg" width="100%" alt="τ-Voice: MiniCPM-o 5.5 with CPM-o Desktop scored 87.7% overall, 86.0% on airline, 79.8% on retail and 97.4% on telecom." />
-
-Both runs used the same MiniCPM-o 5.5 model. The highlighted configuration adds CPM-o Desktop and `gpt-6-astra` (medium) as the background model.
-
-The top group shows our runs under the official τ-Voice v1 protocol, using the [evaluation bridge](docs/eval-bridge.md) where applicable. The bottom group lists vendor reports, official leaderboard scores and third-party evaluations separately because their setups may differ. The Setup column distinguishes bare models from systems with Harness; systems that delegate to a background model are marked With Harness. When multiple scores exist for the same model, only the highest is shown. [Scores and configurations for all 14 systems (CSV)](docs/figures/tau-voice-comparison.csv).
-
 ## Quick start
 
 Download a desktop build from [Releases](https://github.com/OpenBMB/CPM-o-Desktop/releases) or run the web interface from source. See [platform support](docs/multiplatform.md) for macOS and Linux requirements and experimental Windows support.
@@ -170,7 +160,7 @@ Open <http://localhost:46173>. The [coding interface](docs/coding-front-door.md)
 
 ### Start a voice session
 
-You can access the MiniCPM-o 5.5 Realtime API through the ModelBest Open Platform. [View MiniCPM-o 5.5 model details](https://platform.modelbest.cn/console/models/minicpm-o5-realtime).
+You can access the MiniCPM-o 5.5 Realtime API through the ModelBest Open Platform. [View MiniCPM-o 5.5 model details](https://platform.modelbest.cn/console/models/MiniCPM-o-5.5).
 
 In **Settings → Models & endpoints**, configure the two models using your own endpoints:
 

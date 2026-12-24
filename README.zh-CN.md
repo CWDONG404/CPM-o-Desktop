@@ -140,16 +140,6 @@ https://github.com/user-attachments/assets/85f3a71b-4f54-4479-89cb-bbce8528ce3e
   </tr>
 </table>
 
-### τ-Voice
-
-**MiniCPM-o 5.5 + CPM-o Desktop 总分为 87.7%**，比 MiniCPM-o 5.5 单独运行时的 69.2% 高 **18.5 个百分点**。其中航空任务提升最大，从 62.0% 升至 86.0%。
-
-<img src="docs/figures/tau-voice-comparison-zh.svg" width="100%" alt="τ-Voice：MiniCPM-o 5.5 + CPM-o Desktop 总分 87.7%，航空 86.0%，零售 79.8%，电信 97.4%。" />
-
-两组实验使用相同的 MiniCPM-o 5.5 模型。图中高亮的方案加入了 CPM-o Desktop，后台模型为 `gpt-6-astra`（medium）。
-
-图中上半部分是我们在 τ-Voice v1 官方协议下的实测结果，适用时通过[评测桥](docs/eval-bridge.md)接入。下半部分按来源列出厂商自报、官方榜单和第三方复测成绩，评测配置可能不同。“运行方式”列区分裸模型和使用 Harness 的方案，有后台模型的系统标为“使用 Harness”；同一模型存在多组成绩时仅保留最高分。[查看全部 14 组分数与配置（CSV）](docs/figures/tau-voice-comparison.csv)
-
 ## 快速开始
 
 从 [Releases](https://github.com/OpenBMB/CPM-o-Desktop/releases) 下载桌面安装包，或从源码启动 Web 界面。macOS、Linux 的系统要求及 Windows 实验性支持情况见[平台说明](docs/multiplatform.md)。
@@ -170,7 +160,7 @@ pnpm dev
 
 ### 开始语音会话
 
-通过面壁智能模型开放平台接入 MiniCPM-o 5.5 实时 API。[查看 MiniCPM-o 5.5 模型详情](https://platform.modelbest.cn/console/models/minicpm-o5-realtime)
+通过面壁智能模型开放平台接入 MiniCPM-o 5.5 实时 API。[查看 MiniCPM-o 5.5 模型详情](https://platform.modelbest.cn/console/models/MiniCPM-o-5.5)
 
 在 **设置 → 模型与端点** 中配置自己的模型服务：
 
