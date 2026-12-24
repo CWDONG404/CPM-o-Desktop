@@ -9,6 +9,7 @@ import { installAppearance } from './theme/appearance';
 import { AppearanceConfigProvider, AppearanceSync } from './theme/AppearanceProvider';
 import { GlassLayer } from './theme/GlassLayer';
 import { installNoAutoCapitalize } from './utils/noAutoCapitalize';
+import { loadCustomLocales } from './i18n/customLocales';
 // 标题字体霞鹜文楷（FONT_DISPLAY）随包打包：按 unicode-range 分片，页面用到哪片才从本地 assets 加载，不走外网、不要用户装字体
 import 'lxgw-wenkai-webfont/lxgwwenkai-regular.css';
 import 'lxgw-wenkai-webfont/lxgwwenkai-bold.css';
@@ -23,6 +24,9 @@ installNoAutoCapitalize();
 
 // 桌面客户端（WKWebView）：取一次应用信息，桌面模式下接管 window.open / 外链点击 → 系统浏览器
 void installDesktopBridge();
+
+// 先发起自定义语言包加载（渲染前进入 loading 状态，?lang=<自定义码> 可待定到加载完成；结果由 AppLocaleProvider 响应）
+void loadCustomLocales();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

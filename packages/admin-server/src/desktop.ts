@@ -597,7 +597,7 @@ async function prepareEnvironment(): Promise<PreparedEnvironment | undefined> {
 
   // ① 家目录
   const home = path.resolve(expandHome(readProductEnv(process.env, 'CPMO_HOME') ?? '~/.cpm-harness'));
-  for (const dir of ['data', 'logs', path.join('tools', 'dynamic')]) fs.mkdirSync(path.join(home, dir), { recursive: true });
+  for (const dir of ['data', 'logs', 'locales', path.join('tools', 'dynamic')]) fs.mkdirSync(path.join(home, dir), { recursive: true });
   // 回写新旧两个名字：壳与子进程（随包 npm 包装脚本、沙盒启动器）里还有只认旧名的
   writeProductEnv(process.env, 'CPMO_HOME', home);
   process.env.CPM_DESKTOP = envValue('CPM_DESKTOP') ?? '1';

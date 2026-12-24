@@ -8,6 +8,7 @@
 | Configuration | [Generated reference](config-reference.md) · [Defaults](config.example.json) · [Presets](config-presets/README.md) · [Model recipes](recipes/README.md) |
 | Integrations | [Local agents](sub-agents.md) · [Coding interface](coding-front-door.md) · [Browser companion](reading-companion.md) · [Evaluation bridge](eval-bridge.md) |
 | Desktop | [Build and sidecar](../desktop/README.md) · [Platforms](multiplatform.md) · [Appearance](appearance-and-palettes.md) · [Desktop pet](desktop-pet.md) · [Live2D](pet-live2d.md) |
+| Localization | [Languages and translations](languages.md) |
 
 For changes, see [Contributing](../CONTRIBUTING.md). For sensitive reports, follow the [security policy](../SECURITY.md).
 

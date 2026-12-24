@@ -170,6 +170,20 @@ In **Settings → Models & endpoints**, configure the two models using your own 
 
 SQLite is created on first launch. Data and settings live in `~/.cpm-harness` on macOS and Linux or `%USERPROFILE%\.cpm-harness` on Windows. Audio goes to your selected voice endpoint. See the [configuration reference](docs/config-reference.md) for file-based settings and optional services.
 
+### Languages
+
+The interface comes with six built-in languages: Simplified Chinese, English, French, Russian, Japanese and Korean. Language packs shipped in `apps/admin-web/public/locales/` (built into the app) also appear in the language menu and are selected automatically when they match your system language — for example, when `pt-BR.json` is bundled, it is used on a `pt-BR` / `pt-*` system without any setup. We do not release every requested language as a built-in; you can supply your own translation file instead.
+
+To add a language such as `pt-BR`:
+
+```sh
+pnpm i18n:template en --out pt-BR.json
+mkdir -p ~/.cpm-harness/locales
+mv pt-BR.json ~/.cpm-harness/locales/pt-BR.json
+```
+
+Edit `native`, `english` and the translated strings first (parameterized messages use `{0}`, `{1}`… placeholders). Refresh the page: the language appears in the language menu, is selected automatically when your system language matches (`pt-BR` or another `pt-*` tag), and missing entries fall back to English. A file with the same code in `~/.cpm-harness/locales/` overrides the bundled one; on Windows the user directory is `%USERPROFILE%\.cpm-harness\locales`. See [Languages and translations](docs/languages.md) for the file format, template generator and limitations.
+
 ### FAQ
 
 <details>

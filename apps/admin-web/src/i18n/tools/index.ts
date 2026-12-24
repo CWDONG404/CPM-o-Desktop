@@ -12,21 +12,21 @@
  * 热注册工具与 MCP 工具的描述来自用户清单 / 三方服务端，不在本表里，一律原样显示。
  */
 import { useMemo } from 'react';
-import { SOURCE_LOCALE, useLocale, type Locale } from '../locale';
+import { isBuiltinLocale, SOURCE_LOCALE, useLocale, type BuiltinLocale, type Locale } from '../locale';
 import { en } from './en';
 import { TOOL_SOURCES } from './sources';
 
 /** 键 `<surface>.<工具名>`（与 sources.ts 同一套键），值为该语言的译文。 */
 export type ToolDescriptionOverlay = Record<string, string>;
 
-const OVERLAYS: Partial<Record<Locale, ToolDescriptionOverlay>> = { en };
+const OVERLAYS: Partial<Record<BuiltinLocale, ToolDescriptionOverlay>> = { en };
 /** 回落基准：只备了 en 时，fr / ru / ja / ko 也先给英文（与 config 覆盖层 help 回落同口径）。 */
 const BASE: ToolDescriptionOverlay = en;
 /** 同名工具的两份描述：按打开它的面优先，再试另一面。 */
 const SURFACES = ['foreground', 'background'] as const;
 
 function pickText(locale: Locale, id: string): string | undefined {
-  return OVERLAYS[locale]?.[id] ?? BASE[id];
+  return (isBuiltinLocale(locale) ? OVERLAYS[locale]?.[id] : undefined) ?? BASE[id];
 }
 
 /**

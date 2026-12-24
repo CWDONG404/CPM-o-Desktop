@@ -13,10 +13,12 @@ import { queryClient } from '../queryClient';
 import { PetApp } from './PetApp';
 import { getPetShell } from './shell';
 import { installNoAutoCapitalize } from '../utils/noAutoCapitalize';
+import { loadCustomLocales } from '../i18n/customLocales';
 import './styles.css';
 
 getPetShell();
 void installDesktopBridge();
+void loadCustomLocales();
 // 桌宠文本框同样不要系统自动首字母大写 / 纠错
 installNoAutoCapitalize();
 

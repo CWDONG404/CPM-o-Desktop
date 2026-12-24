@@ -266,6 +266,10 @@ export async function createAdminServer(port: number = DEFAULT_PORT, options: Ad
   });
   const routerOptions: ApiRouterOptions = {
     ...options,
+    // 随包语言包目录按实际界面产物目录（webDist/locales）推导；用户目录照旧 ~/.cpm-harness/locales
+    ...(options.webDist !== undefined
+      ? { customLocales: { ...(options.customLocales ?? {}), webDist: options.webDist } }
+      : {}),
     liveSessionCount: () => bridge.activeCount(),
     interactionLive: () => bridge.liveState(),
     perceptionFeedArmed: () => perceptionFeed.armedCount() > 0,

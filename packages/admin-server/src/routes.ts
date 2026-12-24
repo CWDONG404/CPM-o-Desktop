@@ -117,6 +117,7 @@ import { registerPhotoRoutes } from './routes-photos';
 import { registerReadingCompanionRoutes, type ReadingCompanionExportOptions } from './routes-reading-companion';
 import { registerSessionRotationRoutes } from './routes-session-rotation';
 import { registerSessionAdminRoutes } from './routes-session-admin';
+import { registerI18nRoutes, type I18nRouteOptions } from './routes-i18n';
 import { registerSystemAudioRoutes, type SystemAudioDevicesService } from './system-audio';
 import { buildStoredZip, type ZipEntry } from './zip';
 import { sendRecordingBytes } from './recording-response';
@@ -175,6 +176,8 @@ export interface ApiRouterOptions {
   readingCompanionExport?: ReadingCompanionExportOptions;
   /** 系统音频设备读取（GET /system/audio-devices；不依赖 core，缺省按本机现跑 system_profiler，测试注入假探测）。 */
   systemAudio?: SystemAudioDevicesService;
+  /** 自定义语言包目录（GET /i18n/locales*；缺省用户目录 + 随包目录，测试注入）。 */
+  customLocales?: I18nRouteOptions['customLocales'];
   /** 规则写网关（由 core 注入；缺省时 /rules 读写路由均 503）。 */
   rules?: RuleGateway;
   /** 工具管理网关（三层开关 + 动态工具审核；缺省时相关路由 503）。 */
@@ -540,6 +543,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): Router {
       .then((opened) => res.json(ok({ opened, pane })))
       .catch((error: unknown) => res.status(500).json(fail(error instanceof Error ? error.message : String(error), API_CODE.INTERNAL)));
   });
+  registerI18nRoutes(router, { customLocales: options.customLocales });
   registerAsrRoutes(router, options.asr);
   registerSearchEmbeddingRoutes(router, options.searchEmbedding);
   registerSpeakerLockRoutes(router, options.speakerLock);
