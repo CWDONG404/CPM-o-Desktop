@@ -4534,11 +4534,11 @@
       },
       "cua.llmEndpoint": {
         "label": "Endpoint do modelo do modo de instruções",
-        "help": "Raiz da API compatível com OpenAI, separada do modelo da tarefa em segundo plano, por exemplo https://api.deepseek.com (chat/completions é acrescentado automaticamente). Recomendados: DeepSeek Flash (deepseek-v4.1-flash-mb), GPT 6.1 Terra (gpt-6.1-terra); outros modelos compatíveis com OpenAI também funcionam."
+        "help": "Raiz da API compatível com OpenAI, separada do modelo da tarefa em segundo plano, por exemplo https://api.deepseek.com (chat/completions é acrescentado automaticamente). Recomendados: GPT 6.3 Astra (gpt-6.3-astra); outros modelos compatíveis com OpenAI também funcionam."
       },
       "cua.llmModel": {
         "label": "Modelo do modo de instruções",
-        "help": "O nome do modelo enviado no corpo da solicitação, separado do modelo da tarefa em segundo plano. Recomendados: DeepSeek Flash (deepseek-v4.1-flash-mb), GPT 6.1 Terra (gpt-6.1-terra); outros modelos compatíveis com OpenAI também funcionam."
+        "help": "O nome do modelo enviado no corpo da solicitação, separado do modelo da tarefa em segundo plano. Recomendados: GPT 6.3 Astra (gpt-6.3-astra); outros modelos compatíveis com OpenAI também funcionam."
       },
       "cua.llmApiKey": {
         "label": "Chave de API do modelo do modo de instruções",
