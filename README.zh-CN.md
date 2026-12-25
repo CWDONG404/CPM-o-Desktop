@@ -98,6 +98,39 @@ CPM-o Desktop 通过异步消息总线将实时对话与任务执行分开。后
 
 </details>
 
+<details>
+<summary><b>长期多模态记忆</b> · 原始音视频存档、异步文本压缩、混合检索与跨会话记忆交接</summary>
+
+原始的音频、视频、消息与事件可按需存档在本机；已提交的对话由后台异步压缩成精简的 L1 画像和可检索的 L2 摘要，检索同时支持关键词与向量。长会话接近语音模型的上下文上限时，会在自然停顿处整理旧对话、预热新的语音连接并带着记忆无缝接管，会话连续不断，没有固定轮数上限。
+
+<img src="docs/assets/readme/long-memory-zh.png" width="100%" alt="记忆页：长期记忆事件、L2 汇总提炼层与索引健康，以及两个会话的前台会话记忆压缩状态" />
+
+存档、压缩与交接细节见[前台记忆与会话切换](docs/foreground-memory.md)。
+
+</details>
+
+<details>
+<summary><b>浏览器伴读</b> · 在你自己打开的 Chrome 网页上，边讲边高亮、分步导览</summary>
+
+在**设置 → 浏览器伴读**中启用并导出 Chrome 扩展，加载一次即可。对话时，MiniCPM-o 5.5 能读取你当前打开的网页，边讲解边高亮、分步导览；后台还能读长文、翻译网页，并在你授权后代为操作页面。
+
+<img src="docs/assets/readme/reading-companion-zh.png" width="100%" alt="设置 › 浏览器伴读：已启用，等待扩展连入 127.0.0.1:18931，含导出扩展按钮与三步安装指引" />
+
+安装、权限与诊断见[浏览器伴读](docs/reading-companion.md)。
+
+</details>
+
+<details>
+<summary><b>指令模式</b> · 说一句或键入一句电脑操作指令，屏幕上照做、不出声</summary>
+
+在**设置 → 桌宠 → 桌宠模式**里选择「指令操作（不出声）」（也可在桌宠右键菜单「模式」里切换）。说一句或键入一句电脑操作指令，比如「打开 Safari 搜一下这周末的天气」：由指令模式模型（或 MiniCPM-o 5.5 的 Freefall 模式直接接管）规划成行命令，本机辅助进程负责执行，屏幕上出现伴随光标、圈选、提示与标注，只用短气泡显示进度，不出声。
+
+<img src="docs/assets/readme/command-mode-zh.png" width="100%" alt="设置 › 桌宠：桌宠模式下拉展开，可选「语音对话」与「指令操作（不出声）」，右侧为模式说明" />
+
+需要 macOS 桌面客户端，并授予辅助功能与屏幕录制权限。设置与说明见[桌宠](docs/desktop-pet.md)与 [cua 配置参考](docs/config-reference.md#cua)。
+
+</details>
+
 ## 演示与评测
 
 ### 应用演示

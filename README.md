@@ -98,6 +98,39 @@ The foreground adapter translates each provider's protocol into the same interna
 
 </details>
 
+<details>
+<summary><b>Long-running multimodal memory</b> · Original media archive, background summaries, hybrid search and session handoff</summary>
+
+An optional local archive keeps the original audio, video, messages and events; committed turns are compressed in the background into a compact L1 profile and searchable L2 summaries, with keyword and vector search on top. When a long session nears the voice model's context limit, the conversation is condensed and a fresh connection warms up with that memory at a natural pause, so the session continues without a fixed turn limit.
+
+<img src="docs/assets/readme/long-memory-en.png" width="100%" alt="Memory page: long-term memory events, L2 distilled summaries with index health, and foreground session compression status across two sessions" />
+
+See [Long-running foreground memory](docs/foreground-memory.md) for the archive, compression and handoff details.
+
+</details>
+
+<details>
+<summary><b>Browser reading companion</b> · Read, highlight and walk through your own Chrome pages while you talk</summary>
+
+Turn it on in **Settings → Browser reading companion**, export the Chrome extension and load it once. While you talk, MiniCPM-o 5.5 can read the page you are on, highlight passages as it explains them and walk through it step by step; in the background it can also read long articles, translate pages and act on the page with your approval.
+
+<img src="docs/assets/readme/reading-companion-en.png" width="100%" alt="Settings › Browser reading companion: enabled, waiting for the extension on 127.0.0.1:18931, Export extension button and three-step Chrome install guide" />
+
+See [Browser reading companion](docs/reading-companion.md) for setup, permissions and diagnostics.
+
+</details>
+
+<details>
+<summary><b>Command mode</b> · Say or type one desktop command; it acts on screen without a spoken reply</summary>
+
+Choose **Command control (no voice reply)** under **Settings → Desktop pet → Pet mode** (or from the pet's right-click menu). Say or type one computer command such as “open Safari and search for the weather”: a planning model — or MiniCPM-o 5.5 directly in Freefall mode — turns it into line commands and a local helper carries them out, with a companion cursor, highlights, hints and annotations on screen and short bubbles for progress, without a spoken reply.
+
+<img src="docs/assets/readme/command-mode-en.png" width="100%" alt="Settings › Desktop pet: Pet mode dropdown expanded with Voice conversation and Command control (no voice reply), with the mode explanation at right" />
+
+Requires the macOS desktop app with Accessibility and Screen Recording permissions. See [Desktop pet](docs/desktop-pet.md) and the [cua configuration reference](docs/config-reference.md#cua) for settings and details.
+
+</details>
+
 ## Demo & Metric
 
 ### App in action
