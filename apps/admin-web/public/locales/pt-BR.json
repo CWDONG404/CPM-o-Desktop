@@ -2274,8 +2274,6 @@
       },
       "filters": {
         "bySession": "Por sessão",
-        "active": "Em andamento {0}",
-        "failed": "Com falha {0}",
         "activeHint": "Tarefas em andamento sempre ficam na lista (nunca são descartadas da memória), portanto esta contagem está completa",
         "failedHintAll": "Você chegou à tarefa mais antiga, portanto esta contagem está completa",
         "failedHintPartial": "Conta apenas as tarefas carregadas; para tarefas com falha mais antigas use “Carregar tarefas anteriores” no final da lista"

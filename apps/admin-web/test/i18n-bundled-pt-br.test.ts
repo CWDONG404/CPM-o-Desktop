@@ -68,6 +68,11 @@ describe('bundled pt-BR pack', () => {
       m.automation.perception.either(['A']),
     ];
     for (const text of texts) expect(text).not.toMatch(/undefined|\[object Object\]|\(\s*\)|""|\/\s*$|·\s*$|·\s*MB|#\s*$|, \)/);
+    // tasks.filters.active / failed：0 时英文省略数字（In progress / Failed）；模板做不到条件分支，删除后回落英文
+    expect(m.tasks.filters.active(0)).toBe('In progress');
+    expect(m.tasks.filters.failed(0)).toBe('Failed');
+    expect(m.tasks.filters.active(3)).toBe('In progress 3');
+    expect(m.tasks.filters.failed(2)).toBe('Failed 2');
     expect(m.automation.perception.either(['A'])).toBe('A');
     expect(m.shell.voiceLink.label.queued({ position: 3, length: 7, wait: '~40 s' })).toContain('3');
   });
