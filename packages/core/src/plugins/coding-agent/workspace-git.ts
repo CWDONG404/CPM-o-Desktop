@@ -152,7 +152,7 @@ export async function workspaceDiff(cwd: string): Promise<CodingDiff> {
   const [stat, patch, untracked] = await Promise.all([
     git(cwd, ['diff', '--stat', ...base]),
     git(cwd, ['diff', '--no-color', ...base]),
-    git(cwd, ['ls-files', '--others', '--exclude-standard']),
+    git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']),
   ]);
   const full = patch.stdout;
   const truncated = Buffer.byteLength(full, 'utf8') > DIFF_MAX_BYTES;
@@ -162,7 +162,7 @@ export async function workspaceDiff(cwd: string): Promise<CodingDiff> {
     stat: stat.stdout.trim(),
     patch: truncated ? Buffer.from(full, 'utf8').subarray(0, DIFF_MAX_BYTES).toString('utf8') : full,
     truncated,
-    untracked: untracked.stdout.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 200),
+    untracked: untracked.stdout.split('\0').filter(Boolean).slice(0, 200),
   };
 }
 
@@ -201,8 +201,8 @@ export async function mergeWorktreeBranch(repo: string, worktreeDir: string, bra
   if (commits === 0) return { ok: true, merged: false, target, commits: 0 };
   const merge = await git(repo, [...(await identityArgs(repo)), 'merge', '--no-ff', '--no-edit', '-m', `CPM-o：合入 ${branch}`, branch], GIT_SNAPSHOT_TIMEOUT_MS);
   if (merge.ok) return { ok: true, merged: true, target, commits };
-  const unmerged = await git(repo, ['diff', '--name-only', '--diff-filter=U']);
-  const conflicts = unmerged.ok ? unmerged.stdout.split('\n').map((line) => line.trim()).filter(Boolean) : [];
+  const unmerged = await git(repo, ['diff', '--name-only', '--diff-filter=U', '-z']);
+  const conflicts = unmerged.ok ? unmerged.stdout.split('\0').filter(Boolean) : [];
   if (conflicts.length > 0) {
     await git(repo, ['merge', '--abort']);
     const named = conflicts.slice(0, 5).join('、') + (conflicts.length > 5 ? ' 等' : '');
