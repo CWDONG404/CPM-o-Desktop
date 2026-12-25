@@ -4,7 +4,7 @@
  * 聚合三处已有信息，不新增探测（旁路纪律：任何单项聚合失败折叠为该节点
  * error/idle，绝不抛错反噬业务路径）：
  * 1. precheck 能力就绪 —— admin-server 侧注入 runPrecheck 闭包（逻辑复用，
- *    core 不重写探测；未注入时跳过该数据源）；
+ *    core 不重写探测；未注入时跳过该数据源；结果带 TTL 缓存，见 PRECHECK_CACHE_TTL_MS）；
  * 2. 配置中心 —— 各 namespace 的插件级 enabled 开关 / 档位（interaction.mode、
  *    o5-adapter.dialect、fork.subscribers…）；
  * 3. 运行时 —— metrics gauges（event-loop lag / 委派并发）、会话活跃数（sessions 表）、
@@ -131,6 +131,20 @@ const EDGE_DEFS: readonly EdgeDef[] = [
 /** precheck status 排序（归并同节点多项时取最差）。 */
 const PRECHECK_SEVERITY: Readonly<Record<TopologyPrecheckItem['status'], number>> = { ok: 0, warn: 1, fail: 2 };
 
+/**
+ * precheck 探测结果的缓存 TTL（毫秒）。巡检每 5s 一次，但 precheck 14 项探测（SQLite COUNT / fs 检查 / 配置读取）
+ * 代价不小且结果变化慢——缓存 60s 后才重算，空闲时这条探测链从 12 次/分钟降到 1 次/分钟（Windows 空闲 CPU 项之一）。
+ */
+const PRECHECK_CACHE_TTL_MS = 60_000;
+
+/** TopologyCenter 构造选项（测试注入用；生产走默认值）。 */
+export interface TopologyCenterOptions {
+  /** precheck 缓存 TTL（默认 60s；0 = 每次都重算，即关闭缓存）。 */
+  precheckTtlMs?: number;
+  /** 时钟（默认 Date.now；测试注入虚拟时钟）。 */
+  now?: () => number;
+}
+
 interface NodeState {
   signature: string;
   since: number;
@@ -141,8 +155,17 @@ export class TopologyCenter {
   private readonly nodeStates = new Map<string, NodeState>();
   private precheckProvider: TopologyPrecheckProvider | undefined;
   private refreshTimer: NodeJS.Timeout | null = null;
+  /** setPrecheckProvider 排下的延迟刷新（dispose 时清掉，别在上下文停了之后还去碰服务）。 */
+  private pendingRefresh: NodeJS.Immediate | null = null;
+  /** precheck 缓存 TTL 与时钟（见 TopologyCenterOptions；测试注入虚拟时钟用）。 */
+  private readonly precheckTtlMs: number;
+  private readonly now: () => number;
+  /** precheck 探测结果缓存（{ items, at }；换 provider 时作废，失败不缓存）。 */
+  private precheckCache: { items: TopologyPrecheckItem[]; at: number } | null = null;
 
-  constructor(private readonly ctx: Context) {
+  constructor(private readonly ctx: Context, options: TopologyCenterOptions = {}) {
+    this.precheckTtlMs = options.precheckTtlMs ?? PRECHECK_CACHE_TTL_MS;
+    this.now = options.now ?? Date.now;
     // 配置开关变化即刷新（enabled/mode/subscribers 改动立刻反映到拓扑）
     const unsubscribe = ctx.configCenter.subscribe(() => this.refresh());
     // 运行时状态（lag / 会话活跃 / 委派并发 / 引擎存活）靠周期巡检兜底
@@ -152,13 +175,23 @@ export class TopologyCenter {
       unsubscribe();
       if (this.refreshTimer) clearInterval(this.refreshTimer);
       this.refreshTimer = null;
+      if (this.pendingRefresh) clearImmediate(this.pendingRefresh);
+      this.pendingRefresh = null;
     });
   }
 
-  /** precheck 数据源注入（admin-server 侧传 runPrecheck 闭包；core 不重写探测）。 */
+  /** precheck 数据源注入（admin-server 侧传 runPrecheck 闭包；core 不重写探测）。
+   * 注入发生在启动关键路径上（startServer 里），而 precheck 是 14 项探测——推迟到下一轮事件循环再刷新，
+   * 免得把 ready 握手顶慢（巡检定时器 5s 后也会兜底刷新一次）。 */
   setPrecheckProvider(provider: TopologyPrecheckProvider): void {
     this.precheckProvider = provider;
-    this.refresh();
+    this.precheckCache = null; // 数据源换了：缓存立即作废
+    if (this.pendingRefresh === null) {
+      this.pendingRefresh = setImmediate(() => {
+        this.pendingRefresh = null;
+        this.refresh();
+      });
+    }
   }
 
   /** 状态变化订阅（status|mode 变化才回调）。 */
@@ -217,7 +250,7 @@ export class TopologyCenter {
     const byModule = new Map<string, TopologyPrecheckItem>();
     if (!this.precheckProvider) return byModule;
     try {
-      for (const item of this.precheckProvider()) {
+      for (const item of this.cachedPrecheckItems()) {
         const moduleId = PRECHECK_MODULE_MAP[item.key];
         if (moduleId === undefined) continue;
         const existing = byModule.get(moduleId);
@@ -229,6 +262,21 @@ export class TopologyCenter {
       // precheck 失败按无数据处理（该数据源缺席，不反噬拓扑）
     }
     return byModule;
+  }
+
+  /** precheck 探测带 TTL 缓存（巡检 5s 一次但探测代价大：见 PRECHECK_CACHE_TTL_MS）。失败不缓存——下一轮巡检重试。 */
+  private cachedPrecheckItems(): TopologyPrecheckItem[] {
+    const now = this.now();
+    if (this.precheckCache !== null && now - this.precheckCache.at < this.precheckTtlMs) {
+      return this.precheckCache.items;
+    }
+    try {
+      const items = this.precheckProvider!();
+      this.precheckCache = { items, at: now };
+      return items;
+    } catch {
+      return [];
+    }
   }
 
   private collectRuntime(): { sessionsActive: number; delegationsRunning: number; lagP99: number } {

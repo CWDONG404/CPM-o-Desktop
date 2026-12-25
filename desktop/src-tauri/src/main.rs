@@ -12,6 +12,8 @@
 //!      （ready 之前先来一行，之后变化才来）
 //!      `[cpm-harness:pet] {"enabled":true,"pinMode":"always_on_top","startWithMainHidden":false,"allWorkspaces":true}`
 //!      → 建 / 显示 / 隐藏 / 关闭桌宠窗口（ready 之前先来一行，之后变化才来）
+//!      `[cpm-harness:progress] <一行中文进度>`         → 启动页状态行显示（可选：sidecar 启动过程中的阶段进度，
+//!      随时可来、非握手必需；Windows 冷启动实测 12–76 秒，别让用户对着扫动条猜卡没卡）
 //!      `[cpm-harness:ready] http://127.0.0.1:<port>/` → 主窗口导航过去
 //!      `[cpm-harness:fatal] <一行中文原因>`           → 启动页显示错误
 //!   4. 管 sidecar 的生命周期：关窗口 = 退出 App（先关 stdin，最多等 5 秒，再杀进程组；Windows 杀 Job，见 src/proc_tree.rs）；
@@ -65,8 +67,12 @@ use appearance::{Appearance, Theme};
 /// 握手行前缀。改这里必须同步改 packages/admin-server/src/desktop.ts。
 const READY_PREFIX: &str = "[cpm-harness:ready] ";
 const FATAL_PREFIX: &str = "[cpm-harness:fatal] ";
+/// 启动阶段进度行前缀（后接一行中文，显示在启动页状态行）。同上必须同步 desktop.ts。
+const PROGRESS_PREFIX: &str = "[cpm-harness:progress] ";
 /// ready 之前最多等多久。超时只切错误态、不杀进程：万一它晚几秒就绪，照样导航过去。
-const READY_TIMEOUT: Duration = Duration::from_secs(60);
+/// Windows 11 实测冷启动 12–76 秒（首次解压模型 / 杀毒软件扫描内置 Node 都会拖慢），60 秒会把还在正常启动的
+/// 服务误判成失败——错误页闪一下、随后晚到的 ready 又把窗口导航走。放宽到 180 秒。
+const READY_TIMEOUT: Duration = Duration::from_secs(180);
 /// 退出/重启时关掉 stdin 后，等 sidecar 自己退出的最长时间，过了就杀进程组。
 const STOP_GRACE: Duration = Duration::from_secs(5);
 /// desktop.log 超过这个大小就轮转成 desktop.log.1（只留一份旧的）。
@@ -637,6 +643,9 @@ impl Shell {
             if let Some(rest) = line.strip_prefix(pet::LINE_PREFIX) {
                 return self.on_pet(app, gen, rest.trim());
             }
+            if let Some(rest) = line.strip_prefix(PROGRESS_PREFIX) {
+                return self.on_progress(app, gen, rest.trim());
+            }
             if let Some(rest) = line.strip_prefix(READY_PREFIX) {
                 return self.on_ready(app, gen, rest.trim());
             }
@@ -654,6 +663,23 @@ impl Shell {
                 g.tail.pop_front();
             }
         }
+    }
+
+    /// `[cpm-harness:progress] <一行中文进度>`：sidecar 启动过程中的可选阶段进度，eval 给启动页的状态行
+    /// （`window.cpmProgress`，与 cpmFail / cpmLoading 同一族）。就绪后的界面没有这个函数，行被静默忽略；
+    /// 错误态下启动页的加载区是藏着的，也不会盖住错误信息。
+    fn on_progress(self: &Arc<Self>, app: &AppHandle, gen: u64, message: &str) {
+        {
+            let g = lock(&self.inner);
+            if g.generation != gen || g.phase == Phase::Stopping {
+                return;
+            }
+        }
+        let js = format!(
+            "window.cpmProgress && window.cpmProgress({})",
+            serde_json::to_string(message).unwrap_or_else(|_| "\"\"".into())
+        );
+        eval_main(app, js);
     }
 
     fn on_ready(self: &Arc<Self>, app: &AppHandle, gen: u64, raw: &str) {

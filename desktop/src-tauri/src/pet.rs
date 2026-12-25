@@ -17,7 +17,7 @@
 //!     进不了别的 App 的全屏 Space，见 prepare_native / mod panel；点桌宠也不激活 App），
 //!     allWorkspaces=true 时所有桌面（Space）+ 别的 App 的全屏 Space 里都可见（false = 只待在当前桌面，运行中改了也跟着重设），
 //!     pinMode=always_on_top 时置顶（NSFloatingWindowLevel）；创建后立即整窗鼠标穿透；
-//!   - 光标流：桌宠可见期间 ~30Hz 采样光标，光标或窗口位置变了就 eval `window.__cpmPet.onCursor(sx,sy,wx,wy)`（逻辑像素）；
+//!   - 光标流：桌宠可见期间 ~20Hz 采样光标，光标或窗口位置变了就 eval `window.__cpmPet.onCursor(sx,sy,wx,wy)`（逻辑像素）；
 //!     光标离开窗口矩形时壳打开穿透，在矩形内由页面按命中（alpha mask / data-interactive）调 pet_set_passthrough 决定；
 //!   - 窗口移动 / 改尺寸 / 换倍率 → `window.__cpmPet.onLayout()`；菜单项 → `window.__cpmPet.onCommand('<id>')`
 //!     （toggle-main / open-chat / open-settings / quit 由壳自己处理）；
@@ -72,8 +72,9 @@ const EDGE_MARGIN: f64 = 24.0;
 const MIN_VISIBLE: (f64, f64) = (200.0, 160.0);
 /// pet_set_size：高度不超过工作区高减这么多。
 const WORK_AREA_SLACK: f64 = 8.0;
-/// 光标流的节拍（~30Hz）。
-const CURSOR_INTERVAL: Duration = Duration::from_millis(33);
+/// 光标流的节拍（~20Hz）：视线跟随 / 穿透判定用，20Hz 足够顺滑（原 33ms/30Hz 在 Windows 上
+/// 每秒 30 次唤起主线程采样是空闲 CPU 的组成部分之一；再慢拖拽中的穿透判定会变钝，先保守降一档）。
+const CURSOR_INTERVAL: Duration = Duration::from_millis(50);
 /// 最近一次 pet_move_to 之后这么久之内算「拖动中」：壳不改穿透（拖快了光标会短暂跑到窗口外面）。
 const DRAG_GRACE: Duration = Duration::from_millis(400);
 /// 壳刚请求的位置 / 尺寸在这么久之内视为最新（窗口移动 / 改尺寸是异步生效的，紧跟着读窗口可能还是旧值）。

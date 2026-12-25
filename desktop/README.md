@@ -54,7 +54,7 @@ desktop/
 ├── dev/
 │   ├── fake-sidecar.mjs               假 sidecar：只按契约说话，单独测壳
 │   ├── run-fake.sh                    用 debug 版 .app 拉假 sidecar（各种故障模式；--incomplete = 误开中间产物）
-│   └── test-shell.sh                  壳行为回归（30 个场景全自动断言，约 7 分钟；--with-hang 加测 60 秒超时）
+│   └── test-shell.sh                  壳行为回归（30 个场景全自动断言，约 7 分钟；--with-hang 加测就绪超时（180 秒，要等满））
 ├── README.md / SIGNING.md             SIGNING.md = 发行方的凭据失效重建手册（内部，公开仓不含）
 └── out/                               产物（gitignore）
 ```
@@ -308,14 +308,19 @@ stdout 行首握手：
                                                    → 建 / 显示 / 隐藏 / 关闭桌宠窗口、定跟不跟随所有桌面（v3，见「桌宠窗口（pet.rs）」）；
                                                      ready 之前先来一行（在外观行之后），之后四个值任一变化再来；就绪时本代没报过 = 插件缺席，不建桌宠；
                                                      allWorkspaces 缺键按 true（老 sidecar 只报三个键）
+  "[cpm-harness:progress] <一行中文进度>"           → 启动页状态行显示（可选：sidecar 启动过程中的阶段进度，随时可来、非握手必需；
+                                                     各阶段耗时另记进 desktop.log 的 [desktop] 行，慢启动可按图索骥）
   "[cpm-harness:ready] http://127.0.0.1:<port>/"   → 主窗口导航过去（只接受 127.0.0.1 / localhost / [::1] 的 http(s)）
                                                      主窗口 builder 带 background_throttling(Disabled)（同桌宠窗口；桌宠持有会话时主窗口
                                                      对话页靠管理 WS 推送实时跟随，藏起来 / 被盖住期间也不让 WebKit 节流或挂起；macOS 14+ 生效）；
                                                      tauri.conf.json 的主窗口开 acceptFirstMouse（同桌宠窗口）：主窗口不是 key window 时
-                                                     （刚点过桌宠 / 用过别的 App）点界面里的按钮一下就生效，不会只激活窗口、要再点一次
+                                                     （刚点过桌宠 / 用过别的 App）点界面里的按钮一下就生效，不会只激活窗口、要再点一次；
+                                                     主窗口还设 backgroundColor=#f5f4ef（与启动页底色一致：WebView2 冷启动先画底色，
+                                                     不先闪一块白；macOS 玻璃档的外观 reconcile 会再改透明，不受影响）
   "[cpm-harness:fatal] <一行中文原因>"              → 启动页显示错误
 生命周期：
-  ready 前退出 / 60 秒未就绪          → 启动页错误态（「重试」「打开日志」）；超时不杀进程，晚到的 ready 照样导航
+  ready 前退出 / 180 秒未就绪         → 启动页错误态（「重试」「打开日志」）；超时不杀进程，晚到的 ready 照样导航
+                                        （Windows 冷启动实测 12–76 秒，60 秒会把还在正常启动的服务误判成失败）
   ready 后退出码 0                    → 壳也退出（界面里点退出 / 更新换包重启）
   ready 后非 0                        → 导航回启动页显示错误 +「重启」
   连续失败（就绪即清零）              → 第 3 次起提示「多次失败，请查看日志」、「打开日志」变主按钮，
@@ -409,9 +414,10 @@ v2 的壳读 v1 的行按 light；页面状态前四个字段与 v1 一字不差
    standard（以及没上材质时）窗口外观保持原貌（跟随系统）。Windows 暂不跟明暗（Mica 跟随系统、Acrylic 固定浅色）。
 ```
 
-启动页（`splash/index.html`）与壳之间只有两个全局函数（壳 `eval` 调）、三个命令（启动页 `invoke`）和外观状态
+启动页（`splash/index.html`）与壳之间只有三个全局函数（壳 `eval` 调）、三个命令（启动页 `invoke`）和外观状态
 （`<head>` 里第一段脚本同步读 `window.__CPM_SHELL_APPEARANCE__`、监听 `cpm-shell-appearance`，给 `<html>` 加 `shell-glass`；
 `appearance === 'dark'` 时加 `shell-dark` 换深色——玻璃档深色玻璃上的字必须变浅，标准档也跟着变深免得暗色界面前先闪浅色）：
+`window.cpmProgress(text)`（sidecar 的 `[cpm-harness:progress]` 行 → 启动阶段状态行）、
 `window.cpmFail(msg, logPath, {tail, restart, failures, retryInMs}, kind)`（`kind` = `incomplete` 安装包不完整 / `start` 没起来 /
 `crash` 就绪后崩溃，决定标题与按钮）、`window.cpmLoading()`；`desktop_retry`、`desktop_open_logs`、`desktop_open_download`
 （打开构建时注入的产品首页 `CPM_HOMEPAGE_URL`；没注入时这颗按钮不出现）。这三个命令只授予本地启动页，sidecar 的 `http://127.0.0.1` 页面调不了这些壳命令
@@ -547,7 +553,7 @@ onCursor 与 onLayout。窗口 Moved / Resized / 换倍率 → eval `window.__cp
 
 **主窗口联动**：
 - 启动时 pet-state.json 是 `startWithMainHidden && enabled && pinMode!=hidden` → 主窗口建成不可见（本机服务就绪后只出桌宠）；
-  错误态（`show_failure`：启动失败 / fatal / 60 秒超时 / 安装包不完整）与就绪后崩溃都会把主窗口显示出来，桌宠不显示了（关掉 / 暂时隐藏 /
+  错误态（`show_failure`：启动失败 / fatal / 就绪超时（180 秒）/ 安装包不完整）与就绪后崩溃都会把主窗口显示出来，桌宠不显示了（关掉 / 暂时隐藏 /
   插件缺席 / 建窗失败）也一样。主窗口本来就开着时这些都不改变既有行为。
 - 主窗口 CloseRequested（红叉 / ⌘W）：桌宠可见 → 拦下、只隐藏主窗口；桌宠窗口在但看不见 → 拦下并 `app.exit(0)`
   （原来「关窗口 = 退出」靠的是关掉最后一个窗口，藏着的桌宠窗口还在就不会触发）；没有桌宠窗口 → 照旧。

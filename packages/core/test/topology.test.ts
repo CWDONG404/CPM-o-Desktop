@@ -157,3 +157,55 @@ describe('状态变化推送（topology.update 数据源）', () => {
     expect(pushes).toHaveLength(1);
   });
 });
+
+describe('precheck TTL 缓存（空闲探测降频）', () => {
+  it('TTL 内多次快照/巡检只探测一次；换 provider 缓存立即作废', async () => {
+    const ctx = await createTestContext();
+    let calls = 0;
+    const ok: TopologyPrecheckItem[] = [{ key: 'sqlite', label: 'SQLite', status: 'ok', detail: '可写' }];
+    ctx.topology.setPrecheckProvider(() => {
+      calls += 1;
+      return ok;
+    });
+    await new Promise((resolve) => setImmediate(resolve)); // setPrecheckProvider 的 deferred refresh 跑完
+    expect(nodeOf(ctx.topology.snapshot(), 'sqlite').status).toBe('active');
+    ctx.topology.refresh();
+    ctx.topology.refresh();
+    expect(nodeOf(ctx.topology.snapshot(), 'sqlite').status).toBe('active');
+    expect(calls).toBe(1); // 60s TTL 内：4 次快照/巡检只真正探测一次
+
+    ctx.topology.setPrecheckProvider(() => {
+      calls += 1;
+      return [{ key: 'sqlite', label: 'SQLite', status: 'fail', detail: '库文件不可写' }];
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(nodeOf(ctx.topology.snapshot(), 'sqlite').status).toBe('error');
+    expect(calls).toBe(2);
+  });
+
+  it('TTL 过期后重新探测（注入虚拟时钟）；探测抛错不缓存、下一轮重试', async () => {
+    const ctx = await createTestContext();
+    let now = 1_000;
+    let calls = 0;
+    let fail = true;
+    const center = new topologyPlugin.TopologyCenter(ctx, { precheckTtlMs: 60_000, now: () => now });
+    center.setPrecheckProvider(() => {
+      calls += 1;
+      if (fail) throw new Error('探测失败');
+      return [{ key: 'sqlite', label: 'SQLite', status: 'ok', detail: '可写' }];
+    });
+    // 抛错：不缓存（每轮都重试），按无数据处理
+    expect(nodeOf(center.snapshot(), 'sqlite').status).toBe('active');
+    expect(nodeOf(center.snapshot(), 'sqlite').status).toBe('active');
+    expect(calls).toBe(2);
+    // 成功：缓存命中，TTL 内不再探测
+    fail = false;
+    expect(nodeOf(center.snapshot(), 'sqlite').status).toBe('active');
+    center.refresh();
+    expect(calls).toBe(3);
+    // 时钟推过 TTL：重新探测
+    now += 60_001;
+    center.refresh();
+    expect(calls).toBe(4);
+  });
+});

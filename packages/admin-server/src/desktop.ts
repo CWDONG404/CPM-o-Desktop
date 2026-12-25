@@ -13,6 +13,7 @@
  *                                                   桌宠（v3 = v2 + pet 行，docs/desktop-pet.md §3）：外观行之后、ready 行之前打印一次
  *                                                   （壳据此建 / 关 / 隐藏桌宠窗口、定跟不跟随所有桌面、记 pet-state.json），之后四个值任一变化再打印（同值不打）；
  *                                                   键序固定；core 的 pet 插件缺席 = {"enabled":false,"pinMode":"hidden","startWithMainHidden":false,"allWorkspaces":false}
+ *   [cpm-harness:progress] <一行中文进度>           启动阶段进度（可选，随时可来、非握手必需）：壳把它显示在启动页状态行
  *   [cpm-harness:ready] http://127.0.0.1:<port>/   就绪（只打印一次）→ 壳导航窗口
  *   [cpm-harness:fatal] <一行中文原因>              致命错误 → 壳显示错误页（随后 exit 1，堆栈在 stderr）
  * 退出码：0 = 主动退出（/app/quit、自动更新重启、stdin EOF、SIGTERM/SIGINT），壳跟着退出；非 0 = 异常。
@@ -30,6 +31,7 @@
  *    + calculate 用的 python3 选择；Windows 不读登录 shell（GUI 进程本来就继承注册表里的完整 PATH），只按 `;` 拼；
  * 4. chdir(home) —— 必须在 import @cpmo/core 之前（core constants 在模块加载期按 cwd/env 求值）；
  * 5. startServer：127.0.0.1:(CPM_DESKTOP_PORT || 46330)，端口被占回退随机端口，Host/Origin 守卫开启；
+ *    startServer 的 onStartupProgress 里程碑（加载核心 / 装载插件 / 接网关 / 监听）经本文件的报告器转成 progress 行；
  * 6. 拿到实际端口后依次打外观行、pet 行、ready 行（announceReady），之后外观 / 桌宠生效值变化时补打对应的行。
  * 端口尽量稳定：WebView 的 localStorage 按源（含端口）持久化，界面布局偏好依赖它。
  */
@@ -56,6 +58,8 @@ export const APPEARANCE_NAMESPACE = 'appearance';
 export const PET_PREFIX = '[cpm-harness:pet]';
 /** core pet 插件的配置 namespace（配置变更订阅按它过滤）。 */
 export const PET_NAMESPACE = 'pet';
+/** 启动阶段进度行前缀（契约 v3 可选行）：后接一个空格 + 一行中文，壳把它显示到启动页状态行。 */
+export const PROGRESS_PREFIX = '[cpm-harness:progress]';
 export const DESKTOP_DEFAULT_PORT = 46330;
 export const DESKTOP_HOST = '127.0.0.1';
 /** 优雅退出总时限：超时强退（原生模块退出期可能卡住）。 */
@@ -88,6 +92,57 @@ function log(message: string): void {
 function oneLine(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > 400 ? `${line.slice(0, 400)}…` : line;
+}
+
+/** `[cpm-harness:progress] <一行中文>\n`（契约 v3 可选行：压成单行，超长截断——壳按整行解析）。 */
+export function formatProgressLine(message: string): string {
+  return `${PROGRESS_PREFIX} ${oneLine(message)}\n`;
+}
+
+export interface StartupProgressReporterOptions {
+  /** progress 行写到哪（默认 process.stdout；测试注入）。 */
+  write?: (line: string) => void;
+  /** 阶段耗时诊断写到哪（默认走 desktop 日志；测试注入）。 */
+  note?: (message: string) => void;
+  /** 时钟（默认 Date.now；测试注入）。 */
+  now?: () => number;
+}
+
+export interface StartupProgressReporter {
+  /** 新阶段开始：打 progress 行，并把上一阶段的耗时记进日志。 */
+  report(message: string): void;
+  /** 收尾（ready 行打出前）：最后一个阶段的耗时 + 启动全程记进日志。 */
+  finish(): void;
+}
+
+/**
+ * 启动阶段进度报告器：向壳打 `[cpm-harness:progress]` 行（启动页状态行），并在每个阶段结束时把
+ * 耗时写进 desktop.log——Windows 冷启动实测 12–76 秒，打开日志就能看出卡在哪个阶段。
+ * 阶段划分见 main / runServer 与 admin-server startServer 的 onStartupProgress 里程碑。
+ */
+export function createStartupProgressReporter(options: StartupProgressReporterOptions = {}): StartupProgressReporter {
+  const write = options.write ?? ((line: string) => process.stdout.write(line));
+  const note = options.note ?? log;
+  const now = options.now ?? Date.now;
+  const startedAt = now();
+  let lastAt = startedAt;
+  let lastMessage: string | undefined;
+  return {
+    report(message: string): void {
+      const t = now();
+      if (lastMessage !== undefined) note(`启动阶段「${lastMessage}」完成，耗时 ${t - lastAt} ms`);
+      lastAt = t;
+      lastMessage = message;
+      write(formatProgressLine(message));
+    },
+    finish(): void {
+      const t = now();
+      if (lastMessage !== undefined) {
+        note(`启动阶段「${lastMessage}」完成，耗时 ${t - lastAt} ms（启动全程 ${t - startedAt} ms）`);
+        lastMessage = undefined;
+      }
+    },
+  };
 }
 
 let exiting = false;
@@ -588,8 +643,9 @@ interface PreparedEnvironment {
   webDist: string;
 }
 
-/** 启动前准备（⓪~④）：继承环境清理、家目录、默认环境变量、PATH、python3、chdir。界面文件缺失返回 undefined（已打 fatal）。 */
-async function prepareEnvironment(): Promise<PreparedEnvironment | undefined> {
+/** 启动前准备（⓪~④）：继承环境清理、家目录、默认环境变量、PATH、python3、chdir。界面文件缺失返回 undefined（已打 fatal）。
+ * onProgress：启动阶段进度（[cpm-harness:progress] 行 → 启动页状态行），长步骤前后各报一次。 */
+async function prepareEnvironment(onProgress?: (message: string) => void): Promise<PreparedEnvironment | undefined> {
   // ⓪ 丢掉从另一个 .app 继承来的环境（改名换包后旧包路径已删；见 scrubForeignBundleEnv）。
   // 必须最先：后面的 setDefaultEnv 只补未设置的，登录 shell 也会继承当前 PATH
   const resources = resolveResourcesDir();
@@ -613,7 +669,9 @@ async function prepareEnvironment(): Promise<PreparedEnvironment | undefined> {
     fatal(`找不到界面文件：${path.join(webDist, 'index.html')}（安装包不完整，请重新安装 CPM-o Desktop）`);
     return undefined;
   }
-  // 随包感知模型（唤醒词 / VAD）：数据目录缺哪个补哪个、不覆盖；必须在 runServer 之前（感知插件启动即检查模型）
+  // 随包感知模型（唤醒词 / VAD）：数据目录缺哪个补哪个、不覆盖；必须在 runServer 之前（感知插件启动即检查模型）。
+  // 首次启动要整份拷贝（几十 MB 级，Windows 上是慢启动大头之一）：先把进度行打出去，别让用户对着扫动条猜
+  onProgress?.('正在检查并补齐感知模型文件…');
   const seeded = seedBundledModels({ resourcesDir: resources, dataDir: process.env.CPM_DATA_DIR ?? path.join(home, 'data') });
   if (seeded.copied.length > 0) log(`从安装包补齐感知模型：${seeded.copied.join('、')}`);
   for (const failed of seeded.failed) log(`感知模型 ${failed.file} 补齐失败：${failed.error}`);
@@ -639,8 +697,9 @@ async function prepareEnvironment(): Promise<PreparedEnvironment | undefined> {
 /**
  * 服务（⑤⑥）：拉起 core + admin-server。
  * 优雅退出的触发：应用内请求退出、SIGTERM/SIGINT/SIGHUP、--watch-stdin 时 stdin EOF（壳没了）。
+ * progress：启动阶段进度报告器（每个里程碑打 [cpm-harness:progress] 行 + 阶段耗时进日志）。
  */
-async function runServer(prepared: PreparedEnvironment, watchStdin: boolean): Promise<void> {
+async function runServer(prepared: PreparedEnvironment, watchStdin: boolean, progress: StartupProgressReporter): Promise<void> {
   const port = parsePort(process.env.CPM_DESKTOP_PORT) ?? DESKTOP_DEFAULT_PORT;
   let started: StartedServer | undefined;
   let shuttingDown = false;
@@ -683,6 +742,8 @@ async function runServer(prepared: PreparedEnvironment, watchStdin: boolean): Pr
     process.on(signal, () => shutdown(0, `收到 ${signal}`));
   }
 
+  // 阶段进度：import './index' 连带 express / 路由 / ws 整张模块图（startServer 内部再拉 @cpmo/core），是 ready 前的耗时大头之一
+  progress.report('正在加载服务框架…');
   const { startServer } = await import('./index');
   startPromise = startServer({
     port,
@@ -691,6 +752,7 @@ async function runServer(prepared: PreparedEnvironment, watchStdin: boolean): Pr
     guard: true,
     portFallback: true,
     onQuit: (code) => shutdown(code, '应用内请求退出'),
+    onStartupProgress: (message) => progress.report(message),
   });
   try {
     started = await startPromise;
@@ -704,6 +766,7 @@ async function runServer(prepared: PreparedEnvironment, watchStdin: boolean): Pr
     return;
   }
   if (shuttingDown) return; // 启动期间壳已经没了：shutdown 会关掉刚起来的服务
+  progress.finish(); // 最后一个阶段（监听端口）到此结束，ready 行紧随其后
   if (started.port !== port) log(`端口 ${port} 被占用，改用 ${started.port}（界面偏好按端口存储，本次可能是默认布局）`);
   log(`家目录 ${prepared.home}；数据 ${process.env.CPM_DATA_DIR}；配置 ${process.env.CPM_CONFIG_FILE}；界面 ${prepared.webDist}`);
   const shellFeatures = envValue('CPM_DESKTOP_SHELL_FEATURES');
@@ -737,9 +800,11 @@ async function main(): Promise<void> {
   // type=Foreground、无 CGS 连接）。这个名字只影响 ps / 活动监视器怎么显示，Linux / Windows 照设；
   // 进程名本身不随产品更名（运维脚本可能按它 pkill）。
   if (process.platform !== 'darwin') process.title = 'cpm-harness-desktop';
-  const prepared = await prepareEnvironment();
+  const progress = createStartupProgressReporter();
+  progress.report('正在准备运行环境…');
+  const prepared = await prepareEnvironment((message) => progress.report(message));
   if (prepared === undefined) return;
-  await runServer(prepared, watchStdin);
+  await runServer(prepared, watchStdin, progress);
 }
 
 if (require.main === module) {

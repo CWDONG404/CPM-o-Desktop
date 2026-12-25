@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# test-shell.sh —— 桌面壳行为回归（debug 版 .app + 假 sidecar，30 个场景全自动，约 7 分钟；--with-hang 再加 1 个约 70 秒）
+# test-shell.sh —— 桌面壳行为回归（debug 版 .app + 假 sidecar，30 个场景全自动，约 7 分钟；--with-hang 再加 1 个约 3.5 分钟——就绪等待放宽到 180 秒后挂起场景要等满超时）
 #
 # ⚠️ 会在屏幕上开窗口：每个场景都用 open 拉起 debug 版 .app（真窗口 + 程序坞图标，场景结束自动关）。
 #    跑的时候别在同一台机器上做别的事；不能在「不许上屏」的自动化会话里跑。
@@ -285,7 +285,7 @@ scenario appearance-v1-line 30 exit0-after:3 --appearance=glass --scheme=none --
   "本机服务报告外观 glass（浅色配色）" "窗口浅色（Aqua）" '"appearance":"light"' "!外观断言失败" \
   "本机服务在就绪后正常退出，壳随之退出"
 if [ "${WITH_HANG}" = "1" ]; then
-  scenario hang-timeout 100 hang --quit=close -- "hang：永不握手" "等待就绪握手超时" "错误态下关闭窗口" "壳退出"
+  scenario hang-timeout 240 hang --quit=close -- "hang：永不握手" "等待就绪握手超时" "错误态下关闭窗口" "壳退出"
 fi
 
 printf '\n%s结果%s：%s 通过，%s 失败\n' "${C_BOLD}" "${C_RESET}" "${PASS}" "${FAIL}"

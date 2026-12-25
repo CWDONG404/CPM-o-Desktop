@@ -36,7 +36,9 @@
       玻璃外观（html.shell-glass，由上面的外观脚本切换）：背景透明透出原生材质，卡片与按钮换成半透明暖白，
       顶部 --titlebar-inset 高的区域是拖动条（overlay 标题栏下红绿灯浮在玻璃上，拖这里移动窗口、双击缩放）。
 
-      与壳（src-tauri/src/main.rs）的接口只有两个全局函数，壳用 eval 调：
+      与壳（src-tauri/src/main.rs）的接口只有三个全局函数，壳用 eval 调：
+        window.cpmProgress(text)                                                    启动阶段进度（sidecar 的 [cpm-harness:progress] 行，
+                                                                                 一行中文显示在扫动条下方的状态行）
         window.cpmFail(msg, logPath, { tail, restart, failures, retryInMs, downloadPage }, kind)  切到错误态
           kind = incomplete（安装包不完整：只给「打开下载页」「打开日志」，没有「重试」；
                  downloadPage=false 的构建没有下载页，那颗按钮不出现，主按钮让给「打开日志」）
@@ -108,6 +110,17 @@
       }
       .slow { margin-top: 18px; font-size: 12.5px; color: var(--text-2); opacity: 0; transition: opacity 0.6s; }
       body.slow .slow { opacity: 1; }
+
+      /* 启动阶段进度行（壳收到 [cpm-harness:progress] 时经 window.cpmProgress 更新；空着时占位不跳版） */
+      .status {
+        margin-top: 14px;
+        min-height: 19px;
+        font-size: 12.5px;
+        color: var(--text-2);
+        opacity: 0;
+        transition: opacity 0.4s;
+      }
+      body.progress .status { opacity: 1; }
 
       /* 错误态 */
       .fail { display: none; text-align: left; }
@@ -222,6 +235,7 @@
         <h1>CPM-o Desktop</h1>
         <div class="sub">正在启动 CPM-o Desktop…</div>
         <div class="bar" role="progressbar" aria-label="正在启动"></div>
+        <div class="status" id="status" aria-live="polite"></div>
         <div class="slow">首次启动要初始化本机数据，可能需要多等一会儿</div>
       </div>
 
@@ -262,8 +276,17 @@
         function startSlowHint() {
           clearTimeout(slowTimer);
           document.body.classList.remove('slow');
-          slowTimer = setTimeout(function () { document.body.classList.add('slow'); }, 12000);
+          // 5 秒还没就绪就先给一句安抚（有阶段进度行时它只是兜底；Windows 冷启动实测 12–76 秒）
+          slowTimer = setTimeout(function () { document.body.classList.add('slow'); }, 5000);
         }
+
+        // 壳在 sidecar 打出 [cpm-harness:progress] 行时调用：状态行跟着走（错误态 / 重试会把整个加载区换掉或清空）
+        window.cpmProgress = function (text) {
+          var el = document.getElementById('status');
+          if (!el) return;
+          el.textContent = typeof text === 'string' ? text : '';
+          document.body.classList.add('progress');
+        };
 
         function show(el, on) {
           el.classList.toggle('hidden', !on);
@@ -288,7 +311,7 @@
           countdownTimer = setInterval(tick, 250);
         }
 
-        // 壳在 sidecar 启动失败 / 60 秒未就绪 / 就绪后异常退出 / 安装包不完整时调用。
+        // 壳在 sidecar 启动失败 / 就绪等待超时 / 就绪后异常退出 / 安装包不完整时调用。
         window.cpmFail = function (msg, logPath, opts, kind) {
           if (typeof opts === 'string') {
             kind = opts;
@@ -339,6 +362,8 @@
         window.cpmLoading = function () {
           clearInterval(countdownTimer);
           document.body.className = '';
+          var status = document.getElementById('status');
+          if (status) status.textContent = '';
           startSlowHint();
         };
 

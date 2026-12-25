@@ -494,6 +494,12 @@ export interface StartServerOptions {
   /** /app/quit 与自动更新重启时的退出请求（桌面入口的优雅退出）。 */
   onQuit?: (code: number) => void;
   /**
+   * 启动阶段进度（桌面 sidecar 用：里程碑转成 [cpm-harness:progress] 行给壳 → 启动页状态行；
+   * 独立运行不传 = 不打）。回调点：加载核心模块（import @cpmo/core 之前）、装载插件（createApp 之前）、
+   * 接通管理网关（createApp 之后）、启动本机服务（createAdminServer 之前）。
+   */
+  onStartupProgress?: (message: string) => void;
+  /**
    * 本发行自带的附加服务（extra-services.ts）的构造覆盖，按服务键分组（测试注入用）。
    * 键与覆盖项的形状由自带的 extra-services 自己认；不带附加服务的发行里给什么都不会被用到。
    */
@@ -577,12 +583,16 @@ function loadExtraServices(): CreateExtraServices | undefined {
 
 /** 拉起 @cpmo/core（全部插件装载完成后创建网关）并启动 admin-server。 */
 export async function startServer(options: StartServerOptions = {}): Promise<StartedServer> {
+  // 启动阶段进度（可选；桌面 sidecar 注入后经 [cpm-harness:progress] 行上启动页状态行，见 desktop.ts）
+  const progress = (message: string): void => options.onStartupProgress?.(message);
   const port = options.port ?? Number(process.env.ADMIN_PORT ?? DEFAULT_PORT);
   const host = options.host ?? envValue('CPM_BIND_HOST');
   const webDist = options.webDist ?? envValue('CPM_WEB_DIST');
   if (webDist !== undefined && !fs.existsSync(path.join(webDist, 'index.html'))) {
     throw new Error(`前端产物不存在：${path.join(webDist, 'index.html')}（先 pnpm --filter @cpmo/admin-web build）`);
   }
+  // @cpmo/core 连同原生模块一起加载，冷启动上是 ready 前最重的一步（Windows 实测可达数十秒）
+  progress('正在加载核心模块…');
   const {
     createApp,
     createAgentRunnerGateway,
@@ -624,7 +634,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     describeSqliteOpenError,
     sqliteOpenFailure,
   } = await import('@cpmo/core');
+  progress('正在装载插件…');
   const app = await createApp(options.appOptions);
+  progress('正在接通管理网关…');
   // Cordis 把插件装载异常只记日志不上抛：库没打开时后续网关会报一串看不懂的 undefined，这里先拦成人话——
   // 按 SqliteService 记下的真实原因分开说（写锁冲突 / 磁盘满 / 权限 / 只读文件系统 / 文件损坏…）
   if ((app.ctx as { sqlite?: unknown }).sqlite === undefined) {
@@ -717,6 +729,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   });
   let admin: AdminServer;
   try {
+    progress('正在启动本机服务…');
     admin = await createAdminServer(port, {
       ...(host !== undefined ? { host } : {}),
       ...(webDist !== undefined ? { webDist } : {}),

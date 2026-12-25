@@ -7,8 +7,11 @@
 // 参数 API 与命名差异由 ParamAdapter 统一。两份运行时由 pet.html 先于业务包加载——pixi-live2d-display 载入时就检查，
 // 所以本模块由 PetCanvas 动态 import（运行时缺失时只报角色加载失败，不拖垮整页；orb 角色根本不加载 pixi）。
 //
-// 命中：低频（150ms）把模型渲进 128px 宽的离屏 RenderTexture，读回 alpha 通道当 mask，hitTest 变成 O(1) 查表，
+// 命中：低频（500ms）把模型渲进 128px 宽的离屏 RenderTexture，读回 alpha 通道当 mask，hitTest 变成 O(1) 查表，
 // 「抠像级」轮廓命中；mousemove / 光标流路径上没有任何 GPU 交互。
+//
+// 空闲 CPU：ticker 限帧（待机 24fps / 有状态动画 30fps，见 MAX_FPS_*）+ mask 低频刷新——
+// Windows 上满帧 60fps + 150ms 一次 readback（GPU→CPU 回读会强制同步）曾实测吃掉单核 30%+。
 
 import * as PIXI from 'pixi.js';
 import { Live2DModel, MotionPriority } from 'pixi-live2d-display';
@@ -97,11 +100,17 @@ export class PetStage {
   /** alpha mask 目标宽度（px）：128 足够勾出轮廓，读回开销可忽略。 */
   private static readonly MASK_TARGET_W = 128;
 
-  /** mask 刷新间隔（秒）：只服务 hover 命中，低频足够。 */
-  private static readonly MASK_INTERVAL_S = 0.15;
+  /** mask 刷新间隔（秒）：只服务 hover 命中，低频足够（呼吸 / 眨眼是慢动作，0.5s 的轮廓滞后无感）。 */
+  private static readonly MASK_INTERVAL_S = 0.5;
 
-  /** 主画布读回通道的刷新间隔（秒）：整屏 readPixels 比离屏贵，放慢一档（命中仍跟得上鼠标）。 */
-  private static readonly MASK_SCREEN_INTERVAL_S = 0.3;
+  /** 主画布读回通道的刷新间隔（秒）：整屏 readPixels 比离屏贵（GPU→CPU 强制同步），放慢一档（命中仍跟得上鼠标）。 */
+  private static readonly MASK_SCREEN_INTERVAL_S = 1.0;
+
+  /** 有状态动画（聆听 / 说话 / 思考…）时的渲染上限：30fps 对口型 / 前倾足够平滑。 */
+  private static readonly MAX_FPS_ACTIVE = 30;
+
+  /** 纯待机（idle，只剩呼吸 / 眨眼）时的渲染上限：再降一档。 */
+  private static readonly MAX_FPS_IDLE = 24;
 
   /** alpha 阈值：高于该值的像素视为「宠物本体」。 */
   private static readonly MASK_ALPHA_THRESHOLD = 24;
@@ -176,6 +185,9 @@ export class PetStage {
       autoDensity: true,
       resolution: window.devicePixelRatio || 1,
     });
+    // 空闲 CPU：渲染上限 30fps（原 60fps 满帧在 WebView2 上空转吃单核 30%+；待机呼吸 / 眨眼 30fps 足够平滑，
+    // idle 状态在 setStatus 里再降到 24fps）
+    this.app.ticker.maxFPS = PetStage.MAX_FPS_ACTIVE;
     this.app.ticker.add(() => {
       if (!this.app) return;
       this.time += this.app.ticker.deltaMS / 1000;
@@ -192,6 +204,9 @@ export class PetStage {
 
   setStatus(status: PetStatus): void {
     this.status = status;
+    // 空闲降耗：纯待机（idle）再降一档帧率；其余状态回到 30fps（说话口型 / 聆听点头在 30fps 依旧平滑）
+    const fps = status === 'idle' ? PetStage.MAX_FPS_IDLE : PetStage.MAX_FPS_ACTIVE;
+    if (this.app && this.app.ticker.maxFPS !== fps) this.app.ticker.maxFPS = fps;
   }
 
   setMicLevel(level: number): void {

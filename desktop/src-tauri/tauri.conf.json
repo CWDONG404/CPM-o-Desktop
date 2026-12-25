@@ -23,7 +23,8 @@
         "create": false,
         "devtools": true,
         "dragDropEnabled": false,
-        "acceptFirstMouse": true
+        "acceptFirstMouse": true,
+        "backgroundColor": "#f5f4ef"
       }
     ],
     "security": {
