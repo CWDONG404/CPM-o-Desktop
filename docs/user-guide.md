@@ -276,6 +276,14 @@ Turns what you say into text so conversations can be searched and replayed. It r
 and audio never leaves it; the first use downloads about 228 MB of models in the background (about 78 MB on
 machines with 8 GB of RAM or less). A hosted provider is available in settings.
 
+**Languages**: the on-device models transcribe Chinese, English, Cantonese, Japanese and Korean only (Chinese
+and English with the small Paraformer model). Speech in Portuguese, French, Russian and other languages is
+force-decoded as Chinese; to speak those, switch transcription to an external service in settings
+(Transcription: remote, OpenAI-compatible or custom HTTP) and set the language code, for example `pt`. Spoken
+replies in other languages are limited by the voice model itself (its reference audio covers Chinese and
+English). The assistant replies in the language you speak, falling back to the session's Language option when
+yours is unclear. Details: [asr.md](./asr.md).
+
 ### 4.4 Embedding memory search (optional)
 
 Lets long-term memory be recalled by meaning. Computed locally by default, text never leaves the machine; the
@@ -336,7 +344,7 @@ select it together with text.
 | --- | --- |
 | Memory space | Shared memory (default): every session shares one memory. A separate space ("Separate space · name"): its own memory, isolated from the shared one — good for tests or separate topics; type a name at the bottom of the list and click Use it |
 | Permission (marked Global) | Whether the background asks before acting. **This changes the global setting**, the same one as Settings › Permissions & security, for all sessions and background tasks |
-| Language | Which language this session's system prompts use. Follows the interface language by default; Chinese, English or a custom language are available |
+| Language | Which language this session's system prompts use. Follows the interface language by default; Chinese, English or a custom language are available. The assistant replies in the language you speak; this is only the fallback when yours is unclear |
 | Voice (marked Global) | The voice the model speaks with: follow the model's own setting, a preset, or one of your own. Only selectable on models that support custom voices; otherwise the row is greyed out with a reason on hover |
 | Video source | Camera, screen sharing, or screen + camera (screen on the left, camera in a narrow column on the right, composed into one frame). Only when video is on |
 | Start muted | Join with the microphone muted; unmute when you are ready |

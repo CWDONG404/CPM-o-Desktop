@@ -1,7 +1,7 @@
 # 配置文件参考（config.json）
 
-> 本文件由发行树的导出阶段从插件注册表显式生成，勿手改；改配置面后按导出流程重生成。
-> 这是本发行树（`overlay`）的配置参考：默认值取自本树的发行口径，内部默认生成步骤不会写入这一份。
+> 本文件由 `pnpm config:reference` 从插件注册表自动生成，勿手改；改配置面后重跑。
+> 内部默认只生成这一套；各发行树的配置参考必须在导出阶段按发行口径显式重新生成（`CPM_CONFIG_REFERENCE_VARIANT=<变体> pnpm config:reference`）。
 
 **根文件路径**：`CPM_CONFIG_FILE`（默认 `~/.cpm-harness/config.json`；沙盒启动器默认 `$CPMO_HOME/config.json`）。
 
@@ -99,7 +99,7 @@ include 路径相对声明它的文件解析，可嵌套；按数组顺序合并
 | `enabled` | boolean | `true` | 常用 | 启用：默认开启：每段话说完自动转写回填会话记录（本机方式音频不出本机）。本机方式首次使用会在后台自动下载模型（SenseVoice 约 228MB；内存 ≤8GB 的机器默认 Paraformer 约 78MB），下载完成前与转写失败时静默降级为只存音频（text_source=none）。关闭后只存音频、不转写，也不再下载模型。 |
 | `provider` | enum(local / remote) | `"local"` | 常用 | 转写方式：local＝本机自启（默认）：在本机 CPU 上离线识别，音频不出本机、不需要 Key；首次使用自动下载模型，会话期间常驻内存约 840MB（Paraformer 约 360MB），空闲后自动释放。remote＝配置的外部服务：按「外部服务协议」与下面的地址转写（音频会发给该服务）。 |
 | `localModel` | enum(auto / sensevoice-small / paraformer-zh-small) | `"auto"` | 常用 | 本机模型：auto＝按本机内存挑选（≤8GB 用 Paraformer，其余用 SenseVoice）；sensevoice-small＝SenseVoice-Small 2024-07-17 int8（228MB，常驻约 840MB，中英日韩粤，带标点与数字规整，推荐）；paraformer-zh-small＝Paraformer 中文 small 2024-03-09 int8（78MB，常驻约 360MB，中英，无标点）。模型在本页下方下载 / 删除。 |
-| `localLanguage` | enum(zh / auto / en / yue / ja / ko) | `"zh"` | 高级 | 识别语种：本机 SenseVoice 按什么语种识别（Paraformer 只认中英，不受影响）：zh＝中文（默认，中英混说照常，英文单词照样出英文）；auto＝让模型自己判语种（2026-10-04 真人样本里短句被误判成日语，「你好你好」出成「你好で」，还会漏字）；en / yue / ja / ko＝英文 / 粤语 / 日语 / 韩语。改了重新加载模型（约 0.7 秒，后台线程）。 |
+| `localLanguage` | enum(zh / auto / en / yue / ja / ko) | `"zh"` | 高级 | 识别语种：本机 SenseVoice 按什么语种识别（Paraformer 只认中英，不受影响）：zh＝中文（默认，中英混说照常，英文单词照样出英文）；auto＝让模型自己判语种（2026-10-04 真人样本里短句被误判成日语，「你好你好」出成「你好で」，还会漏字）；en / yue / ja / ko＝英文 / 粤语 / 日语 / 韩语。改了重新加载模型（约 0.7 秒，后台线程）。本机模型只有这几种语种：葡萄牙语 / 法语 / 俄语等语言会被硬按中文解出汉字，要转写这些语言请改用外部服务（provider=remote，openai-compatible / custom-http）并把 language 填成对应语言码（注意「外部失败时改用本机」默认开，失败段会回退本机模型）。 |
 | `localThreads` | number | `2` | 高级 | 解码线程数：每段话解码用的 CPU 线程（1–8，默认 2）：越大出字越快、越吃电，总 CPU 基本不变；超出本机核数时按核数算。 |
 | `localIdleMinutes` | number | `5` | 高级 | 空闲释放（分钟）：没有进行中的会话且空闲这么久后释放本机模型、归还内存（默认 5）；0＝不自动释放。下次说话时自动重新加载（约 0.4 秒，在后台线程里，不阻塞对话）。 |
 | `modelsDir` | string | `""` | 高级 | 模型目录（留空＝自动）：留空时使用 <数据根>/models/asr（模型缺失时后台自动下载）；填了就用这个目录下的 <上游模型名>/ 子目录（sensevoice-small 目录 sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17，paraformer 目录 sherpa-onnx-paraformer-zh-small-2024-03-09，流式目录 sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01），不自动下载；判定「已下载」只看文件大小，加载前和点模型行「校验」时按 SHA256 核对——自己放的模型校验不过会如实说明哪个文件不对。环境变量 CPM_ASR_MODELS_DIR 在留空时仍可覆盖默认目录。 |

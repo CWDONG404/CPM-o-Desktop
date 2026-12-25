@@ -113,7 +113,7 @@ export const asrConfigSpec = defineConfigSpec({
     },
     localLanguage: {
       label: '识别语种',
-      help: '本机 SenseVoice 按什么语种识别（Paraformer 只认中英，不受影响）：zh＝中文（默认，中英混说照常，英文单词照样出英文）；auto＝让模型自己判语种（2026-10-04 真人样本里短句被误判成日语，「你好你好」出成「你好で」，还会漏字）；en / yue / ja / ko＝英文 / 粤语 / 日语 / 韩语。改了重新加载模型（约 0.7 秒，后台线程）。',
+      help: '本机 SenseVoice 按什么语种识别（Paraformer 只认中英，不受影响）：zh＝中文（默认，中英混说照常，英文单词照样出英文）；auto＝让模型自己判语种（2026-10-04 真人样本里短句被误判成日语，「你好你好」出成「你好で」，还会漏字）；en / yue / ja / ko＝英文 / 粤语 / 日语 / 韩语。改了重新加载模型（约 0.7 秒，后台线程）。本机模型只有这几种语种：葡萄牙语 / 法语 / 俄语等语言会被硬按中文解出汉字，要转写这些语言请改用外部服务（provider=remote，openai-compatible / custom-http）并把 language 填成对应语言码（注意「外部失败时改用本机」默认开，失败段会回退本机模型）。',
       tier: 'advanced',
       visibleWhen: LOCAL,
     },

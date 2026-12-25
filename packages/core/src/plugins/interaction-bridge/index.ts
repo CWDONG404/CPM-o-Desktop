@@ -103,6 +103,7 @@ import {
   coerceShowCardArguments,
   formatUtcOffset,
   type ContentBlockRecord,
+  primaryLanguageOf,
   promptTemplateValues,
   renderPromptTemplate,
   runtimeContextPrompt,
@@ -7286,7 +7287,7 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
       };
     }
     const renderedTaskPrompt = renderPromptTemplate(taskPromptTemplate, runtime);
-    const runtimeContext = [runtimeContextPrompt(runtime, base), this.foregroundReplyLanguageHint(promptLanguage)].filter((line) => line !== '').join('\n');
+    const runtimeContext = [runtimeContextPrompt(runtime, base), this.foregroundReplyLanguageHint(promptLanguage, runtimeInput.locale)].filter((line) => line !== '').join('\n');
     // 屏蔽后台的档位：show_card 只提自产卡片形态（`{tool_call_id}` 形态依赖后台产出的内容块）
     const generatedToolHints = foregroundTools
       ? buildForegroundToolHints(enabledTools, backendOff ? { show_card: segments.localShowCardHint } : {}, base, segments)
@@ -7380,7 +7381,7 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
     const renderedTaskPrompt = renderPromptTemplate(taskPromptTemplate, runtime);
     // take_photo 的口径全在它的 coding 版工具描述里（照片随下一次委派交给 agent），不出原管理界面那句路由（摆姿势 / 存进成果）
     const generatedToolHints = buildForegroundToolHints(ownTools.filter((name) => name !== 'take_photo'), {}, base, segments);
-    const runtimeContext = [runtimeContextPrompt(runtime, base), this.foregroundReplyLanguageHint(promptLanguage)].filter((line) => line !== '').join('\n');
+    const runtimeContext = [runtimeContextPrompt(runtime, base), this.foregroundReplyLanguageHint(promptLanguage, runtime.locale)].filter((line) => line !== '').join('\n');
     const carryover = carryoverInput?.trim() ?? '';
     // 视频连接（开了摄像头 / 屏幕共享）才加「你能看到画面」一段；纯语音一字不变
     const vision = runtime.mediaMode === 'video' ? coding.vision.trim() : '';
@@ -7432,10 +7433,17 @@ export class InteractionBridgeCenter extends ConfigurablePlugin<typeof interacti
    * 非中文会话的回复语言指令（挂在运行时上下文之后；中文会话保持原样不加，基线逐字节不变）：
    * 用户说中文就回中文、说英文就回英文——会话 locale 只是用户没露语种时的缺省，不再强行把所有回复钉在该语种上
    * （内测反馈：英文界面下说中文，助手一直用英文回）。与 brain 的 replyLanguageLine 同口径。
+   *
+   * 「语种不明时的缺省」带会话 locale 原文（sessionLocale）：提示词语种解析里没有对应语种时固定段回落 English
+   * （@cpmo/protocol resolvePromptLanguage），那只决定提示词用哪套；缺省语种不能跟着回成 en-US——否则 pt-BR / ja-JP
+   * 这类语种不明时会被引导用英文回（#9 葡萄牙语会话）。会话 locale 主语言是中文时不加这一行（与 brain 一致）。
+   * 注意：这一行进模型输入（uncached 运行时上下文尾），改它等于改非中文会话的前台行为。
    */
-  foregroundReplyLanguageHint(language: PromptLanguageInfo): string {
+  foregroundReplyLanguageHint(language: PromptLanguageInfo, sessionLocale: string): string {
     if (language.base !== 'en') return '';
-    return `Reply language: reply in the language the user speaks in this conversation; use ${language.locale} only when the user's language is unclear (tool arguments stay as they are).`;
+    const tag = sessionLocale.trim();
+    if (tag === '' || primaryLanguageOf(tag) === 'zh') return '';
+    return `Reply language: reply in the language the user speaks in this conversation; use ${tag} only when the user's language is unclear (tool arguments stay as they are).`;
   }
 
   /**

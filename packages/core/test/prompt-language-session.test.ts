@@ -104,6 +104,17 @@ describe('真实会话链路', () => {
     duplex.stop();
   });
 
+  // #9：无对应提示词语种的会话（pt-BR）固定段回落 English，但回复语言的缺省带会话 locale 原文——前台与 brain 同口径。
+  it('session.start locale=pt-BR：init 任务段的回复语言缺省带 pt-BR 原文，不再回落 en-US', async () => {
+    const ctx = await createLocaleHarness(contexts);
+    const { taskText, duplex } = await startLocaleSession(ctx, 'pt-BR');
+    expect(taskText.startsWith(DEFAULT_TASK_PROMPT_EN)).toBe(true);
+    expect(taskText).toContain('locale=pt-BR');
+    expect(taskText).toContain("use pt-BR only when the user's language is unclear");
+    expect(taskText).not.toContain('use en-US');
+    duplex.stop();
+  });
+
   it('英文会话：委派结论回填包英文口播指令；用户改过的指令原样用；中文会话照旧', async () => {
     const run = async (locale: string, directive?: string) => {
       const ctx = await createLocaleHarness(contexts);

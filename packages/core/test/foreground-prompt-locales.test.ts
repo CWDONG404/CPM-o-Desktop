@@ -150,6 +150,38 @@ describe('英文会话', () => {
     expect(ctx.interactionBridge.previewForegroundPrompt({ locale: 'en-US' }).finalTaskPrompt).toContain('[Session runtime context]');
   });
 
+  it('无对应提示词语种的回复语言缺省带会话 locale 原文：pt-BR 不再写成 en-US（#9）', () => {
+    const pt = compose('pt-BR');
+    expect(pt.promptLanguage.locale).toBe('en-US'); // 固定段仍回落 English，只是缺省语种不带它走
+    const runtime = [
+      runtimeContextPrompt({ ...fixedRuntime('pt-BR'), currentTimeIso: FIXED_NOW }, 'en'),
+      "Reply language: reply in the language the user speaks in this conversation; use pt-BR only when the user's language is unclear (tool arguments stay as they are).",
+    ].join('\n');
+    const routing = [FOREGROUND_TOOL_ROUTING_TITLE_EN, ...pt.enabledTools.map((name) => FOREGROUND_TOOL_HINTS_EN[name]!)].join('\n');
+    expect(pt.finalTaskPrompt).toBe(
+      [
+        DEFAULT_TASK_PROMPT_EN,
+        runtime,
+        DEFAULT_DELEGATION_CONTRACT_EN,
+        SEARCH_CONTRACT_EN,
+        routing,
+        FOREGROUND_DELEGATION_PROTOCOL_EN,
+        DEFAULT_STYLE_GUIDE_EN,
+        DEFAULT_CARD_GUIDE_EN,
+      ].join('\n'),
+    );
+    // 整段与 en-US 会话只差 locale= 一行与「语种不明」的缺省，不再冒出 en-US 缺省
+    expect(pt.finalTaskPrompt).toBe(compose('en-US').finalTaskPrompt.replaceAll('locale=en-US', 'locale=pt-BR').replaceAll('use en-US', 'use pt-BR'));
+    expect(pt.finalTaskPrompt).not.toContain('use en-US');
+    // ja-JP（未配自定义语种）同样带原文
+    const ja = compose('ja-JP');
+    expect(ja.finalTaskPrompt).toContain('use ja-JP only when the user\'s language is unclear');
+    expect(ja.finalTaskPrompt).not.toContain('use en-US');
+    // 中文 tag 仍不加这一行（基线逐字节不变）
+    expect(compose('zh-TW').finalTaskPrompt).not.toContain('Reply language');
+    expect(compose('zh-TW').finalTaskPrompt).toBe(BASELINE.defaults.finalTaskPrompt.replace('locale=zh-CN', 'locale=zh-TW'));
+  });
+
   it('改 taskPromptEn / delegationContractEn 只影响英文会话', () => {
     ctx.configCenter.set('interaction', 'taskPromptEn', 'Custom English task prompt for {{locale}}.');
     ctx.configCenter.set('interaction', 'delegationContractEn', 'Custom English delegation rules.');

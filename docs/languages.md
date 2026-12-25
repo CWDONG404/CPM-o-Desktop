@@ -116,6 +116,10 @@ pnpm i18n:template en --out pt-BR.json
   their original language, as with the built-in translations.
 - **Tool prompts** are intentionally not translated; their built-in English overlay is used for custom
   locales.
+- **Model and ASR languages.** A language pack only translates the interface; it does not change what the
+  voice model understands or speaks, nor what speech-to-text can transcribe. The on-device ASR models cover
+  Chinese, English, Cantonese, Japanese and Korean only — other languages need a remote transcription
+  service, and spoken output in them is limited by the voice model. See [asr.md](./asr.md).
 
 ## Bundled example
 
