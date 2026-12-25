@@ -20,7 +20,7 @@ import * as agentRunnerPlugin from '../src/plugins/agent-runner';
 import * as codingAgentPlugin from '../src/plugins/coding-agent';
 import { CodingStore } from '../src/plugins/coding-agent/store';
 import { wantsNewAgentSession } from '../src/plugins/coding-agent/target-resolution';
-import { git, mergeWorktreeBranch } from '../src/plugins/coding-agent/workspace-git';
+import { git, mergeWorktreeBranch, workspaceDiff } from '../src/plugins/coding-agent/workspace-git';
 import { runInstructions } from '../src/plugins/coding-agent/spoken-summary';
 import type { DelegateTask, LlmClient } from '../src/plugins/brain';
 
@@ -305,14 +305,27 @@ describe('同目录提醒的措辞', () => {
   });
 });
 
+describe('工作区改动', () => {
+  it.each([true, false])('未跟踪文件保留中文和前导空格（core.quotePath=%s）', async (quotePath) => {
+    const repo = tmp('cpm-diff-');
+    await git(repo, ['init']);
+    await git(repo, ['config', 'core.quotePath', String(quotePath)]);
+    const names = [' leading.txt', 'plain.txt', '中文 文件.txt', '中文.txt'];
+    for (const name of names) fs.writeFileSync(path.join(repo, name), 'new\n');
+    expect((await workspaceDiff(repo)).untracked).toEqual(names);
+  });
+});
+
 describe('worktree 分支合回主目录', () => {
-  async function repoWithWorktree() {
+  async function repoWithWorktree(file = 'a.txt') {
     const root = tmp('cpm-merge-');
     const repo = path.join(root, 'repo');
     fs.mkdirSync(repo);
     const id = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
     await git(repo, ['init', '-b', 'main']);
-    fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n');
+    // 合并和撤销都会重新检出文件，固定临时仓库的换行以便逐字比较。
+    await git(repo, ['config', 'core.autocrlf', 'false']);
+    fs.writeFileSync(path.join(repo, file), 'one\n');
     await git(repo, ['add', '-A']);
     await git(repo, [...id, 'commit', '-m', 'init']);
     const wt = path.join(root, 'wt');
@@ -330,14 +343,16 @@ describe('worktree 分支合回主目录', () => {
     expect((await git(repo, ['log', '-1', '--pretty=%s'])).stdout.trim()).toBe('CPM-o：合入 cpmo/x');
   });
 
-  it('冲突：撤销合并、列出冲突文件，主目录保持原样', async () => {
-    const { repo, wt, id } = await repoWithWorktree();
-    fs.writeFileSync(path.join(wt, 'a.txt'), 'worktree\n');
-    fs.writeFileSync(path.join(repo, 'a.txt'), 'main\n');
+  it.each(['a.txt', ' 冲突 文件.txt'])('冲突：撤销合并、原样列出「%s」，主目录保持原样', async (file) => {
+    const { repo, wt, id } = await repoWithWorktree(file);
+    await git(repo, ['config', 'core.quotePath', 'true']);
+    fs.writeFileSync(path.join(wt, file), 'worktree\n');
+    fs.writeFileSync(path.join(repo, file), 'main\n');
     await git(repo, [...id, 'commit', '-am', 'main change']);
     const result = await mergeWorktreeBranch(repo, wt, 'cpmo/x', 'CPM-o：改 a');
-    expect(result).toMatchObject({ ok: false, conflicts: ['a.txt'] });
-    expect(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe('main\n');
+    expect(result).toMatchObject({ ok: false, conflicts: [file], error: expect.stringContaining(file) });
+    expect(fs.readFileSync(path.join(repo, file), 'utf8')).toBe('main\n');
     expect((await git(repo, ['status', '--porcelain'])).stdout.trim()).toBe('');
+    expect(fs.existsSync(path.join(repo, '.git', 'MERGE_HEAD'))).toBe(false);
   });
 });
