@@ -9,6 +9,7 @@
 //! - 菜单项 id 一律不变（契约 docs/desktop-pet.md §5），换语言只换 label。
 
 use std::env;
+#[cfg(target_os = "macos")]
 use std::process::Command;
 
 /// 菜单语言。先只分中文 / 英文两档（其余语言回落英文，见模块注释）。
