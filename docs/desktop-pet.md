@@ -22,6 +22,8 @@
 
 原生菜单负责显示主窗口、导航和退出；会话、静音、角色与大小操作由页面处理。浏览器预览使用页内菜单。
 
+菜单文案跟随界面语言（zh / en，其他语言先回落英文）：页面侧文案在 [messages/&lt;locale&gt;/pet.ts](../apps/admin-web/src/i18n/messages/zh-CN/pet.ts)，原生菜单文案在 [menu_i18n.rs](../desktop/src-tauri/src/menu_i18n.rs)；主窗口页面把界面语言经 `desktop_report_locale` 报给壳（主窗口 `pet` 页面无此权限，由主界面统一上报），桌宠右键菜单与菜单栏读同一语言状态。菜单项 id 不随语言变化。
+
 ## 6. 角色包
 
 [内置清单](../apps/admin-web/public/pet/role-packages/index.json) 只包含自研的 **Orb**。Live2D 运行时和角色素材需另行取得并遵守各自许可，见[接入说明](pet-live2d.md)。

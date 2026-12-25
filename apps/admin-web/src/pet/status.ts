@@ -14,22 +14,27 @@
  * - 其余已连接 → listening（静音时文案「已静音」）。
  */
 import type { InteractionLane, SessionBackendPhase, SessionErrorKind } from '@cpmo/protocol';
+import { pet as zhPet } from '../i18n/messages/zh-CN/pet';
 
 /** 桌宠动画状态（契约 §7）。 */
 export type PetStatus = 'idle' | 'connecting' | 'listening' | 'thinking' | 'tool' | 'speaking' | 'error';
 
+/** 状态条文案（messages/<locale>/pet.ts 的 status 子树；纯函数不传 words 时 = zh-CN 基准，行为与中文版一字不差）。 */
+export type PetStatusWords = typeof zhPet.status;
+
+/** 桌宠状态名 → 状态条文案（中文基准表；界面语言由调用方传对应语言的 words）。 */
 export const PET_STATUS_LABEL: Record<PetStatus, string> = {
-  idle: '待机',
-  connecting: '连接中',
-  listening: '聆听中',
-  thinking: '思考中',
-  tool: '执行工具',
-  speaking: '说话中',
-  error: '异常',
+  idle: zhPet.status.idle,
+  connecting: zhPet.status.connecting,
+  listening: zhPet.status.listening,
+  thinking: zhPet.status.thinking,
+  tool: zhPet.status.tool,
+  speaking: zhPet.status.speaking,
+  error: zhPet.status.error,
 };
 
-/** 主面板持有会话时的状态条文案（契约 §1 / §7）。 */
-export const HELD_BY_MAIN_LABEL = '会话进行中（主面板）';
+/** 主面板持有会话时的状态条文案（契约 §1 / §7；中文基准）。 */
+export const HELD_BY_MAIN_LABEL = zhPet.status.heldByMain;
 
 export interface PetStatusInput {
   /** 本页交互会话 store 的连接状态。 */
@@ -74,51 +79,51 @@ function nonEmpty(text: string | null | undefined): string | undefined {
 }
 
 /** 连接中的细分文案（网关排队 / 模型准备中）。 */
-export function connectingLabel(phase: SessionBackendPhase | undefined, queuePosition?: number): string {
-  if (phase === 'queued') return queuePosition !== undefined ? `排队中 · 第 ${queuePosition} 位` : '排队中';
-  if (phase === 'preparing') return '模型准备中';
-  return PET_STATUS_LABEL.connecting;
+export function connectingLabel(phase: SessionBackendPhase | undefined, queuePosition?: number, words: PetStatusWords = zhPet.status): string {
+  if (phase === 'queued') return queuePosition !== undefined ? words.queuedAt(queuePosition) : words.queued;
+  if (phase === 'preparing') return words.preparing;
+  return words.connecting;
 }
 
 /** 异常的短文案（状态条放得下；完整原因在 notice）。 */
-export function errorLabel(kind: SessionErrorKind | undefined): string {
+export function errorLabel(kind: SessionErrorKind | undefined, words: PetStatusWords = zhPet.status): string {
   switch (kind) {
     case 'unconfigured':
-      return '语音模型未配置';
+      return words.errorUnconfigured;
     case 'busy':
-      return '通道被占用';
+      return words.errorBusy;
     case 'closed':
-      return '连接已断开';
+      return words.errorClosed;
     case 'disabled':
-      return '会话接入已停用';
+      return words.errorDisabled;
     case 'unavailable':
-      return '服务未就绪';
+      return words.errorUnavailable;
     case 'unreachable':
-      return '连接失败';
+      return words.errorUnreachable;
     default:
-      return PET_STATUS_LABEL.error;
+      return words.error;
   }
 }
 
-export function derivePetStatus(input: PetStatusInput): PetStatusView {
+export function derivePetStatus(input: PetStatusInput, words: PetStatusWords = zhPet.status): PetStatusView {
   const { connection, session } = input;
   if (connection === 'idle') {
-    if (input.liveElsewhere) return { status: 'listening', label: HELD_BY_MAIN_LABEL, active: false, heldByMain: true };
+    if (input.liveElsewhere) return { status: 'listening', label: words.heldByMain, active: false, heldByMain: true };
     const failure = nonEmpty(input.connectionError);
-    if (failure !== undefined) return { status: 'error', label: PET_STATUS_LABEL.error, errorText: failure, active: false, heldByMain: false };
-    return { status: 'idle', label: PET_STATUS_LABEL.idle, active: false, heldByMain: false };
+    if (failure !== undefined) return { status: 'error', label: words.error, errorText: failure, active: false, heldByMain: false };
+    return { status: 'idle', label: words.idle, active: false, heldByMain: false };
   }
   const owned = { active: true, heldByMain: false } as const;
-  if (session?.switching && !session.error) return { ...owned, status: 'connecting', label: '上下文长度已满，正在处理…' };
+  if (session?.switching && !session.error) return { ...owned, status: 'connecting', label: words.switching };
   const phase = session?.backendPhase;
   if (connection === 'connecting' || phase === 'queued' || phase === 'preparing') {
-    return { ...owned, status: 'connecting', label: connectingLabel(phase, session?.queuePosition) };
+    return { ...owned, status: 'connecting', label: connectingLabel(phase, session?.queuePosition, words) };
   }
   const failure = nonEmpty(session?.error) ?? nonEmpty(input.connectionError);
-  if (failure !== undefined) return { ...owned, status: 'error', label: errorLabel(session?.errorKind), errorText: failure };
-  if (session?.active !== true) return { ...owned, status: 'connecting', label: PET_STATUS_LABEL.connecting };
-  if (input.playing) return { ...owned, status: 'speaking', label: PET_STATUS_LABEL.speaking };
-  if (input.liveDelegations > 0 || input.lane === 'tool_call') return { ...owned, status: 'tool', label: PET_STATUS_LABEL.tool };
-  if (input.lane === 'think') return { ...owned, status: 'thinking', label: PET_STATUS_LABEL.thinking };
-  return { ...owned, status: 'listening', label: input.muted ? '已静音' : PET_STATUS_LABEL.listening };
+  if (failure !== undefined) return { ...owned, status: 'error', label: errorLabel(session?.errorKind, words), errorText: failure };
+  if (session?.active !== true) return { ...owned, status: 'connecting', label: words.connecting };
+  if (input.playing) return { ...owned, status: 'speaking', label: words.speaking };
+  if (input.liveDelegations > 0 || input.lane === 'tool_call') return { ...owned, status: 'tool', label: words.tool };
+  if (input.lane === 'think') return { ...owned, status: 'thinking', label: words.thinking };
+  return { ...owned, status: 'listening', label: input.muted ? words.muted : words.listening };
 }

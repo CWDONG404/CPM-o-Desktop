@@ -53,6 +53,7 @@ use tauri::{AppHandle, Manager, RunEvent, Url, Webview, WebviewWindow, WebviewWi
 
 mod appearance;
 mod instance;
+mod menu_i18n;
 mod overlay;
 mod pet;
 mod proc_tree;
@@ -426,6 +427,9 @@ struct Shell {
     /// 下载开始时记下目标路径（macOS 上「下载完成」事件拿不到路径）
     downloads: Mutex<HashMap<String, PathBuf>>,
     quitting: AtomicBool,
+    /// 原生菜单语言（src/menu_i18n.rs）：启动按系统语言定缺省，主窗口页面加载后报来界面语言
+    /// （desktop_report_locale）覆盖并重建菜单栏；桌宠右键菜单也读它。
+    menu_lang: Mutex<menu_i18n::Lang>,
 }
 
 type ShellState = Arc<Shell>;
@@ -458,11 +462,27 @@ impl Shell {
             }),
             downloads: Mutex::new(HashMap::new()),
             quitting: AtomicBool::new(false),
+            menu_lang: Mutex::new(menu_i18n::detect_os_lang()),
         }
     }
 
     fn note(&self, line: &str) {
         self.log.write("shell", line);
+    }
+
+    /// 当前菜单语言（zh / en）。
+    fn menu_lang(&self) -> menu_i18n::Lang {
+        *lock(&self.menu_lang)
+    }
+
+    /// 换菜单语言；没变返回 false（调用方据此决定要不要重建菜单栏）。
+    fn set_menu_lang(&self, lang: menu_i18n::Lang) -> bool {
+        let mut slot = lock(&self.menu_lang);
+        if *slot == lang {
+            return false;
+        }
+        *slot = lang;
+        true
     }
 
     /// 拉起第 `gen` 代 sidecar。失败时直接切错误态。
@@ -1311,6 +1331,36 @@ fn desktop_open_download(shell: tauri::State<'_, ShellState>) {
     shell.open_download();
 }
 
+// ─── 菜单语言 ────────────────────────────────────────────────────────
+
+/// 按当前语言重建原生菜单栏：macOS 换 App 级菜单；Windows / Linux 只换主窗口那条
+/// （见 build_menu 的平台注释）。菜单项 id 不变，on_menu_event 的处理照旧。
+fn rebuild_menu(app: &AppHandle, lang: menu_i18n::Lang) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.set_menu(build_menu(app, lang)?)?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.set_menu(build_menu(app, lang)?)?;
+    }
+    Ok(())
+}
+
+/// 主窗口页面报来界面语言（i18n）：原生菜单跟着切（zh 开头 = 中文，其余先回落英文，见 src/menu_i18n.rs）。
+/// 语言变了才重建菜单栏；报来不认识的码 / 老壳没有这条命令都只影响菜单语言，不影响别的。
+#[tauri::command]
+fn desktop_report_locale(app: AppHandle, shell: tauri::State<'_, ShellState>, locale: String) {
+    let lang = menu_i18n::from_locale(&locale);
+    if !shell.set_menu_lang(lang) {
+        return;
+    }
+    shell.note(&format!("菜单语言：界面报来 {locale:?} → {}", lang.name()));
+    if let Err(e) = rebuild_menu(&app, lang) {
+        shell.note(&format!("菜单语言：重建菜单栏失败（{e}），下次语言变化再试"));
+    }
+}
+
 // ─── 菜单 ────────────────────────────────────────────────────────────
 
 /// Windows / Linux 菜单栏的自定义项（macOS 用系统预定义项，见 build_menu）。
@@ -1319,69 +1369,70 @@ const MENU_FULLSCREEN: &str = "toggle-fullscreen";
 const MENU_MINIMIZE: &str = "minimize";
 const MENU_MAXIMIZE: &str = "toggle-maximize";
 
-/// macOS：App 级菜单栏（应用菜单 / 编辑 / 视图 / 窗口）。
+/// macOS：App 级菜单栏（应用菜单 / 编辑 / 视图 / 窗口）。文案按菜单语言取（src/menu_i18n.rs）。
 #[cfg(target_os = "macos")]
-fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+fn build_menu(app: &AppHandle, lang: menu_i18n::Lang) -> tauri::Result<Menu<Wry>> {
+    let t = menu_i18n::texts(lang);
     let app_menu = Submenu::with_items(
         app,
         "CPM-o Desktop",
         true,
         &[
-            &MenuItem::with_id(app, "about", "关于 CPM-o Desktop", true, None::<&str>)?,
-            &MenuItem::with_id(app, "check-update", "检查更新…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "about", t.about, true, None::<&str>)?,
+            &MenuItem::with_id(app, "check-update", t.check_update, true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::services(app, Some("服务"))?,
+            &PredefinedMenuItem::services(app, Some(t.services))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, Some("隐藏 CPM-o Desktop"))?,
-            &PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?,
-            &PredefinedMenuItem::show_all(app, Some("全部显示"))?,
+            &PredefinedMenuItem::hide(app, Some(t.hide_app))?,
+            &PredefinedMenuItem::hide_others(app, Some(t.hide_others))?,
+            &PredefinedMenuItem::show_all(app, Some(t.show_all))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, Some("退出 CPM-o Desktop"))?,
+            &PredefinedMenuItem::quit(app, Some(t.quit_app))?,
         ],
     )?;
     // 没有 Edit 菜单时 WKWebView 里 ⌘C/⌘V/⌘A 全部失效——这些按键靠菜单项的快捷键分发到第一响应者。
     let edit_menu = Submenu::with_items(
         app,
-        "编辑",
+        t.edit_menu,
         true,
         &[
-            &PredefinedMenuItem::undo(app, Some("撤销"))?,
-            &PredefinedMenuItem::redo(app, Some("重做"))?,
+            &PredefinedMenuItem::undo(app, Some(t.undo))?,
+            &PredefinedMenuItem::redo(app, Some(t.redo))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, Some("剪切"))?,
-            &PredefinedMenuItem::copy(app, Some("复制"))?,
-            &PredefinedMenuItem::paste(app, Some("粘贴"))?,
-            &PredefinedMenuItem::select_all(app, Some("全选"))?,
+            &PredefinedMenuItem::cut(app, Some(t.cut))?,
+            &PredefinedMenuItem::copy(app, Some(t.copy))?,
+            &PredefinedMenuItem::paste(app, Some(t.paste))?,
+            &PredefinedMenuItem::select_all(app, Some(t.select_all))?,
         ],
     )?;
     let view_menu = Submenu::with_items(
         app,
-        "视图",
+        t.view_menu,
         true,
         &[
-            &MenuItem::with_id(app, "reload", "重新加载", true, Some("CmdOrCtrl+R"))?,
+            &MenuItem::with_id(app, "reload", t.reload, true, Some("CmdOrCtrl+R"))?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "open-browser", "在浏览器中打开", true, None::<&str>)?,
-            &MenuItem::with_id(app, "open-data", "打开数据目录", true, None::<&str>)?,
-            &MenuItem::with_id(app, "open-logs", "打开日志", true, None::<&str>)?,
+            &MenuItem::with_id(app, "open-browser", t.open_browser, true, None::<&str>)?,
+            &MenuItem::with_id(app, "open-data", t.open_data, true, None::<&str>)?,
+            &MenuItem::with_id(app, "open-logs", t.open_logs, true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::fullscreen(app, Some("进入全屏幕"))?,
+            &PredefinedMenuItem::fullscreen(app, Some(t.fullscreen_mac))?,
         ],
     )?;
     let window_menu = Submenu::with_items(
         app,
-        "窗口",
+        t.window_menu,
         true,
         &[
-            &PredefinedMenuItem::minimize(app, Some("最小化"))?,
-            &PredefinedMenuItem::maximize(app, Some("缩放"))?,
+            &PredefinedMenuItem::minimize(app, Some(t.minimize))?,
+            &PredefinedMenuItem::maximize(app, Some(t.zoom))?,
             &PredefinedMenuItem::separator(app)?,
             // 桌宠（src/pet.rs）：显示 / 隐藏 = 在主窗口页面里写 pet.pinMode；隐藏主面板只在桌宠可见时生效
-            &MenuItem::with_id(app, pet::MENU_SHOW_PET, "显示桌宠", true, None::<&str>)?,
-            &MenuItem::with_id(app, pet::MENU_HIDE_PET, "隐藏桌宠", true, None::<&str>)?,
-            &MenuItem::with_id(app, pet::MENU_HIDE_MAIN, "隐藏主面板（只留桌宠）", true, None::<&str>)?,
+            &MenuItem::with_id(app, pet::MENU_SHOW_PET, t.show_pet, true, None::<&str>)?,
+            &MenuItem::with_id(app, pet::MENU_HIDE_PET, t.hide_pet, true, None::<&str>)?,
+            &MenuItem::with_id(app, pet::MENU_HIDE_MAIN, t.hide_main_bar, true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::close_window(app, Some("关闭窗口"))?,
+            &PredefinedMenuItem::close_window(app, Some(t.close_window))?,
         ],
     )?;
     let _ = window_menu.set_as_windows_menu_for_nsapp();
@@ -1394,50 +1445,51 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 /// - 不放「编辑」菜单：复制 / 粘贴 / 撤销等快捷键 WebView2 / WebKitGTK 自己就处理，菜单快捷键反而会先于网页截获 Ctrl+C；
 /// - 退出 / 全屏 / 最小化 / 最大化用自定义项（预定义项在这两个平台支持不全，GTK 上全屏、撤销等是空项）。
 #[cfg(not(target_os = "macos"))]
-fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+fn build_menu(app: &AppHandle, lang: menu_i18n::Lang) -> tauri::Result<Menu<Wry>> {
+    let t = menu_i18n::texts(lang);
     let file_menu = Submenu::with_items(
         app,
-        "文件",
+        t.file_menu,
         true,
         &[
-            &MenuItem::with_id(app, "open-browser", "在浏览器中打开", true, None::<&str>)?,
-            &MenuItem::with_id(app, "open-data", "打开数据目录", true, None::<&str>)?,
-            &MenuItem::with_id(app, "open-logs", "打开日志", true, None::<&str>)?,
+            &MenuItem::with_id(app, "open-browser", t.open_browser, true, None::<&str>)?,
+            &MenuItem::with_id(app, "open-data", t.open_data, true, None::<&str>)?,
+            &MenuItem::with_id(app, "open-logs", t.open_logs, true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, MENU_QUIT, "退出 CPM-o Desktop", true, Some("CmdOrCtrl+Q"))?,
+            &MenuItem::with_id(app, MENU_QUIT, t.quit_file, true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let view_menu = Submenu::with_items(
         app,
-        "视图",
+        t.view_menu,
         true,
         &[
-            &MenuItem::with_id(app, "reload", "重新加载", true, Some("CmdOrCtrl+R"))?,
+            &MenuItem::with_id(app, "reload", t.reload, true, Some("CmdOrCtrl+R"))?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, MENU_FULLSCREEN, "全屏", true, Some("F11"))?,
+            &MenuItem::with_id(app, MENU_FULLSCREEN, t.fullscreen, true, Some("F11"))?,
         ],
     )?;
     let window_menu = Submenu::with_items(
         app,
-        "窗口",
+        t.window_menu,
         true,
         &[
-            &MenuItem::with_id(app, MENU_MINIMIZE, "最小化", true, None::<&str>)?,
-            &MenuItem::with_id(app, MENU_MAXIMIZE, "最大化 / 还原", true, None::<&str>)?,
+            &MenuItem::with_id(app, MENU_MINIMIZE, t.minimize, true, None::<&str>)?,
+            &MenuItem::with_id(app, MENU_MAXIMIZE, t.maximize_restore, true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, pet::MENU_SHOW_PET, "显示桌宠", true, None::<&str>)?,
-            &MenuItem::with_id(app, pet::MENU_HIDE_PET, "隐藏桌宠", true, None::<&str>)?,
-            &MenuItem::with_id(app, pet::MENU_HIDE_MAIN, "隐藏主面板（只留桌宠）", true, None::<&str>)?,
+            &MenuItem::with_id(app, pet::MENU_SHOW_PET, t.show_pet, true, None::<&str>)?,
+            &MenuItem::with_id(app, pet::MENU_HIDE_PET, t.hide_pet, true, None::<&str>)?,
+            &MenuItem::with_id(app, pet::MENU_HIDE_MAIN, t.hide_main_bar, true, None::<&str>)?,
         ],
     )?;
     let help_menu = Submenu::with_items(
         app,
-        "帮助",
+        t.help_menu,
         true,
         &[
-            &MenuItem::with_id(app, "check-update", "检查更新…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "check-update", t.check_update, true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "about", "关于 CPM-o Desktop", true, None::<&str>)?,
+            &MenuItem::with_id(app, "about", t.about, true, None::<&str>)?,
         ],
     )?;
     Menu::with_items(app, &[&file_menu, &view_menu, &window_menu, &help_menu])
@@ -1511,7 +1563,7 @@ fn create_main_window(app: &AppHandle, shell: &ShellState) -> Result<(), Box<dyn
         .on_page_load(move |w, payload| on_load.on_page_load(&w, &payload));
     // Windows / Linux：菜单栏只挂主窗口（App 级菜单在这两个平台会挂到每一扇窗口上，见 build_menu）
     #[cfg(not(target_os = "macos"))]
-    let builder = builder.menu(build_menu(app)?);
+    let builder = builder.menu(build_menu(app, shell.menu_lang())?);
     let w = builder.build()?;
     // Linux：窗口 / 任务切换图标。generate_context! 在 Linux 上取 bundle.icon 里第一张 png（32×32，放大后糊），换 256×256
     #[cfg(target_os = "linux")]
@@ -1598,6 +1650,10 @@ fn main() {
             shell.appearance.desired().describe(),
             shell.appearance.state_file().display()
         ));
+        shell.note(&format!(
+            "菜单语言：按系统语言定缺省 {}（页面加载后按界面语言换，见 desktop_report_locale）",
+            shell.menu_lang().name()
+        ));
         shell.note(&match shell.pet.boot() {
             Some(f) => format!(
                 "桌宠：上次的状态 {}，位置 {}（{}）{}",
@@ -1616,15 +1672,20 @@ fn main() {
 
     let builder = tauri::Builder::default().manage(shell.clone());
     // App 级菜单只在 macOS 设；Windows / Linux 的菜单栏由 create_main_window 挂在主窗口上（见 build_menu）。
-    // on_menu_event 是全局监听：主窗口菜单栏、桌宠右键菜单的事件都从这里进
+    // on_menu_event 是全局监听：主窗口菜单栏、桌宠右键菜单的事件都从这里进。菜单语言先按系统语言定
+    // （detect_os_lang），页面加载后 desktop_report_locale 报来界面语言再换。
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(build_menu);
+    let menu_shell = shell.clone();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(move |app| build_menu(app, menu_shell.menu_lang()));
     let app = builder
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
             desktop_retry,
             desktop_open_logs,
             desktop_open_download,
+            // 主窗口页面报来界面语言：原生菜单跟着切（capabilities/remote.json 放行）
+            desktop_report_locale,
             // 桌宠页命令（capabilities/pet.json 只授予 pet 窗口；主窗口、启动页都调不了）
             pet::pet_set_passthrough,
             pet::pet_get_layout,

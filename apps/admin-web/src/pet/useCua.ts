@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CuaRoute } from '@cpmo/protocol';
+import { useMessages } from '../i18n/messages';
 import { subscribeCuaEvents, useInteractionSessionStore } from '../store/interactionSession';
 import {
   CuaAudioLink,
@@ -57,6 +58,10 @@ export function useCuaMode({ enabled, bubbleSeconds }: UseCuaModeOptions): CuaMo
   const [route, setRoute] = useState<CuaRoute | undefined>(undefined);
   const [view, setView] = useState<CuaView>(EMPTY_CUA_VIEW);
   const [notice, setNotice] = useState<string | null>(null);
+  // 查不到状态时的兜底提示文案（界面语言）
+  const statusUnavailable = useMessages().pet.notice.cuaStatusUnavailable;
+  const statusUnavailableRef = useRef(statusUnavailable);
+  statusUnavailableRef.current = statusUnavailable;
   /** o5 路线：已调 startSession、store 还没离开 idle（这段时间也算「准备中」）。 */
   const [o5Pending, setO5Pending] = useState(false);
   const linkRef = useRef<CuaAudioLink | null>(null);
@@ -119,7 +124,7 @@ export function useCuaMode({ enabled, bubbleSeconds }: UseCuaModeOptions): CuaMo
           }
         }
       } catch (cause) {
-        blocker = cause instanceof Error && cause.message !== '' ? cause.message : '查不到「指令操作」的状态，确认应用已启动后重试';
+        blocker = cause instanceof Error && cause.message !== '' ? cause.message : statusUnavailableRef.current;
       }
       if (token !== tokenRef.current) return;
       if (blocker !== undefined) {

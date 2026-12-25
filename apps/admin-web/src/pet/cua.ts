@@ -15,6 +15,7 @@
  */
 import type { CuaActionStatus, CuaEvent, CuaRoute } from '@cpmo/protocol';
 import { apiGet, apiPost } from '../api/http';
+import { pet as zhPet } from '../i18n/messages/zh-CN/pet';
 import { useLocaleStore } from '../i18n/locale';
 import type { PetStatus, PetStatusView } from './status';
 import { WAKE_MAX_BUFFERED_BYTES, openRawMic, type WakeMic } from './wake';
@@ -377,35 +378,29 @@ export function asCuaEvent(frame: unknown): CuaEvent | undefined {
 /** 通道阶段：off = 没开；checking = 查可用性；connecting = 连通道 / 开麦克风；listening = 通道开着在听。 */
 export type CuaPhase = 'off' | 'checking' | 'connecting' | 'listening';
 
-export const CUA_LABEL = {
-  idle: '待机 · 点我说指令',
-  connecting: '准备中',
-  listening: '在听指令',
-  hearing: '听写中',
-  planning: '规划中',
-  running: '执行中',
-} as const;
+/** cua 模式文案（messages/<locale>/pet.ts 的 cua 子树；纯函数不传 words 时 = zh-CN 基准，行为与中文版一字不差）。 */
+export type CuaWords = typeof zhPet.cua;
 
 /** 通道阶段 + 视图 → 角色动画状态与状态条文案（纯函数；会话层的报错由调用方先判）。 */
-export function cuaPetStatus(phase: CuaPhase, view: CuaView): { status: PetStatus; label: string } {
-  if (phase === 'off') return { status: 'idle', label: CUA_LABEL.idle };
-  if (phase === 'checking' || phase === 'connecting') return { status: 'connecting', label: CUA_LABEL.connecting };
-  if (view.steps.some((step) => step.status === 'running')) return { status: 'tool', label: CUA_LABEL.running };
-  if (view.planning) return { status: 'thinking', label: CUA_LABEL.planning };
-  if (view.hearing) return { status: 'listening', label: CUA_LABEL.hearing };
-  return { status: 'listening', label: CUA_LABEL.listening };
+export function cuaPetStatus(phase: CuaPhase, view: CuaView, words: CuaWords = zhPet.cua): { status: PetStatus; label: string } {
+  if (phase === 'off') return { status: 'idle', label: words.idle };
+  if (phase === 'checking' || phase === 'connecting') return { status: 'connecting', label: words.connecting };
+  if (view.steps.some((step) => step.status === 'running')) return { status: 'tool', label: words.running };
+  if (view.planning) return { status: 'thinking', label: words.planning };
+  if (view.hearing) return { status: 'listening', label: words.hearing };
+  return { status: 'listening', label: words.listening };
 }
 
 /**
  * cua 模式下的桌宠状态（纯函数）：主面板持有会话照旧（点按显示主面板）；o5 路线会话层的连接中（排队 / 模型准备）与报错、
  * 连接没建起来的报错（麦克风打不开等）沿用语音对话的状态机；其余按通道阶段 + 指令进度（没有 speaking）。
  */
-export function deriveCuaPetStatus(duplex: PetStatusView, phase: CuaPhase, route: CuaRoute | undefined, view: CuaView): PetStatusView {
+export function deriveCuaPetStatus(duplex: PetStatusView, phase: CuaPhase, route: CuaRoute | undefined, view: CuaView, words: CuaWords = zhPet.cua): PetStatusView {
   if (duplex.heldByMain) return duplex;
   // 会话 store 的报错只属于 o5 路线（asr 路线不经 store：开着时不让上一次 o5 留下的报错盖住进度）
   if (duplex.status === 'error' && (phase === 'off' || route === 'o5')) return duplex;
   if (route === 'o5' && duplex.active && duplex.status === 'connecting') return duplex;
-  const { status, label } = cuaPetStatus(phase, view);
+  const { status, label } = cuaPetStatus(phase, view, words);
   return { status, label, active: phase !== 'off' || duplex.active, heldByMain: false };
 }
 
@@ -413,26 +408,26 @@ export function deriveCuaPetStatus(duplex: PetStatusView, phase: CuaPhase, route
  * 收尾那一行：成功只说「完成」（服务端的结论里带每一步的具体参数，不显示）；
  * 某一步失败时那一步已经带着原因显示了，这里只说「没能完成」；其他失败（规划失败、超时等）显示原因。
  */
-export function cuaDoneText(view: CuaView): string | undefined {
+export function cuaDoneText(view: CuaView, words: CuaWords = zhPet.cua): string | undefined {
   const done = view.done;
   if (done === undefined) return undefined;
-  if (done.ok) return '完成';
-  if (view.steps.some((step) => step.status === 'failed')) return '没能完成';
-  return done.message ?? '没能完成';
+  if (done.ok) return words.done;
+  if (view.steps.some((step) => step.status === 'failed')) return words.failed;
+  return done.message ?? words.failed;
 }
 
 /** 指令进度的一行摘要（圆球字幕只有一行：错误 > 提问 > 在跑的一步 > 规划中 > 收尾 > 最后一步 > 指令 > 临时字）。 */
-export function cuaCaption(view: CuaView): string {
+export function cuaCaption(view: CuaView, words: CuaWords = zhPet.cua): string {
   if (view.error !== undefined) return view.error;
   if (view.ask !== undefined) return view.ask;
   if (view.say !== undefined) return view.say;
   const running = view.steps.find((step) => step.status === 'running');
   if (running !== undefined) return `${running.label}…`;
-  if (view.planning) return '规划中…';
+  if (view.planning) return `${words.planning}…`;
   if (view.done !== undefined) {
     const failed = view.steps.find((step) => step.status === 'failed');
-    if (!view.done.ok && failed !== undefined) return `✗ ${failed.label}没做成${failed.message !== undefined ? `：${failed.message}` : ''}`;
-    return `${view.done.ok ? '✓' : '✗'} ${cuaDoneText(view) ?? ''}`;
+    if (!view.done.ok && failed !== undefined) return `✗ ${failed.label}${words.stepFailed}${failed.message !== undefined ? `：${failed.message}` : ''}`;
+    return `${view.done.ok ? '✓' : '✗'} ${cuaDoneText(view, words) ?? ''}`;
   }
   const last = view.steps.at(-1);
   if (last !== undefined) return `${last.status === 'done' ? '✓' : last.status === 'failed' ? '✗' : '·'} ${last.label}${last.message !== undefined ? `：${last.message}` : ''}`;

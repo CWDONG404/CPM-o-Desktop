@@ -279,6 +279,9 @@ function InteractiveDebugLayer(): JSX.Element {
 export function PetApp(): JSX.Element {
   const shell = getPetShell();
   const queryClient = useQueryClient();
+  // 桌宠页文案（界面语言）：状态机 / 菜单 / 提示都从这里取
+  const messages = useMessages();
+  const noticeWords = messages.pet.notice;
   const configQuery = useConfig('pet');
   const { config: cfg, locked } = useMemo(() => readPetConfig(configQuery.data), [configQuery.data]);
   const configReady = configQuery.isSuccess || configQuery.isError;
@@ -292,7 +295,7 @@ export function PetApp(): JSX.Element {
       .then((list) => {
         if (cancelled) return;
         setRoles(list);
-        if (list.length === 0) setRoleError('没有可用的角色包');
+        if (list.length === 0) setRoleError(noticeWords.noRoles);
       })
       .catch((error: unknown) => {
         if (!cancelled) setRoleError(error instanceof Error ? error.message : String(error));
@@ -300,7 +303,7 @@ export function PetApp(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [noticeWords]);
   const { role: activeRole, fellBack } = useMemo(() => resolveRole(roles, cfg.role), [roles, cfg.role]);
   useEffect(() => {
     if (fellBack && activeRole !== null) console.warn(`[pet] 未知角色「${cfg.role}」，回落到「${activeRole.id}」`);
@@ -349,17 +352,20 @@ export function PetApp(): JSX.Element {
   const cua = useCuaMode({ enabled: cuaMode, bubbleSeconds: cfg.bubbleSeconds });
   const cuaRef = useRef(cua);
   cuaRef.current = cua;
-  const duplexView = derivePetStatus({
-    connection: status,
-    connectionError: storeError !== null && storeError !== dismissedError ? storeError : null,
-    session,
-    playing: speaking,
-    liveDelegations: liveDelegations.length,
-    lane,
-    muted,
-    liveElsewhere,
-  });
-  const view = cuaMode ? deriveCuaPetStatus(duplexView, cua.phase, cua.route, cua.view) : duplexView;
+  const duplexView = derivePetStatus(
+    {
+      connection: status,
+      connectionError: storeError !== null && storeError !== dismissedError ? storeError : null,
+      session,
+      playing: speaking,
+      liveDelegations: liveDelegations.length,
+      lane,
+      muted,
+      liveElsewhere,
+    },
+    messages.pet.status,
+  );
+  const view = cuaMode ? deriveCuaPetStatus(duplexView, cua.phase, cua.route, cua.view, messages.pet.cua) : duplexView;
 
   // 布局状态：贴顶翻转 / 水平翻转 / 贴边内容平移（拖拽期高频更新走 ref + 直改 style，同时同步进 state）
   const [flipped, setFlipped] = useState(false);
@@ -430,21 +436,21 @@ export function PetApp(): JSX.Element {
   const writeConfig = useCallback(
     async (values: Partial<PetConfig>): Promise<void> => {
       if (Object.keys(values).some((key) => lockedRef.current.has(key))) {
-        setConfigNotice({ text: '该项由配置文件锁定', tone: 'info' });
+        setConfigNotice({ text: noticeWords.lockedKey, tone: 'info' });
         return;
       }
       try {
         await updateConfigNamespace('pet', values);
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error);
-        if (error instanceof ApiError && error.status === 400 && text.includes('配置文件')) setConfigNotice({ text: '该项由配置文件锁定', tone: 'info' });
-        else if (error instanceof ApiError && error.status === 404) setConfigNotice({ text: '服务端没有桌宠配置（pet），请升级应用', tone: 'error' });
-        else setConfigNotice({ text: `设置失败：${text}`, tone: 'error' });
+        if (error instanceof ApiError && error.status === 400 && text.includes('配置文件')) setConfigNotice({ text: noticeWords.lockedKey, tone: 'info' });
+        else if (error instanceof ApiError && error.status === 404) setConfigNotice({ text: noticeWords.noPetConfig, tone: 'error' });
+        else setConfigNotice({ text: noticeWords.saveFailed(text), tone: 'error' });
       } finally {
         void queryClient.invalidateQueries({ queryKey: ['config'] });
       }
     },
-    [queryClient],
+    [queryClient, noticeWords],
   );
 
   // 结束会话（有进行中后台任务 → 二选一）
@@ -495,13 +501,13 @@ export function PetApp(): JSX.Element {
         return;
       }
       if (requiresEndChoice(useInteractionSessionStore.getState().delegations)) {
-        requestEnd({ hint: '切换角色需要先结束当前会话', after: apply });
+        requestEnd({ hint: noticeWords.roleSwitchEndFirst, after: apply });
         return;
       }
-      setSwitchHint('切换角色需要结束当前会话，已为你结束并切换');
+      setSwitchHint(noticeWords.roleSwitchEnded);
       requestEnd({ after: apply });
     },
-    [roles, activeRole?.id, writeConfig, requestEnd],
+    [roles, activeRole?.id, writeConfig, requestEnd, noticeWords],
   );
 
   // 主面板可见性：页面只能尽力估计（初值按 startWithMainHidden；页面自己 show 时置 true）——壳以自己的窗口状态为准
@@ -535,7 +541,7 @@ export function PetApp(): JSX.Element {
       mode: config.mode,
     };
   }, []);
-  const popupMenu = useCallback(() => shell.popupMenu(menuArgs()), [shell, menuArgs]);
+  const popupMenu = useCallback(() => shell.popupMenu(menuArgs(), messages.pet.menu), [shell, menuArgs, messages]);
 
   // 左键点按：按鼠标交互方案分派
   const handleTap = useCallback(() => {
@@ -587,7 +593,6 @@ export function PetApp(): JSX.Element {
     liveActive: live.active,
     onWake: handleWake,
   });
-  const messages = useMessages();
   const chipLabel = (view.status === 'idle' ? wakeChipLabel(wake, messages.pet.wake) : undefined) ?? view.label;
 
   // 右键（命中角色）：按方案分派（菜单 / 结束会话；无会话时始终弹菜单保证设置入口）
@@ -607,7 +612,7 @@ export function PetApp(): JSX.Element {
       const { cfg: config } = latest.current;
       if (mode === config.mode) return;
       if (lockedRef.current.has('mode')) {
-        setConfigNotice({ text: '该项由配置文件锁定', tone: 'info' });
+        setConfigNotice({ text: noticeWords.lockedKey, tone: 'info' });
         return;
       }
       const apply = (): void => void writeConfig({ mode });
@@ -622,13 +627,13 @@ export function PetApp(): JSX.Element {
         return;
       }
       if (requiresEndChoice(state.delegations)) {
-        requestEnd({ hint: '切换模式需要先结束当前会话', after: apply });
+        requestEnd({ hint: noticeWords.modeSwitchEndFirst, after: apply });
         return;
       }
-      setSwitchHint('切换模式需要结束当前会话，已为你结束并切换');
+      setSwitchHint(noticeWords.modeSwitchEnded);
       requestEnd({ after: apply });
     },
-    [writeConfig, requestEnd],
+    [writeConfig, requestEnd, noticeWords],
   );
 
   // 菜单命令（壳原生菜单 / 页内菜单都从这里进；壳自己处理的项不在这里重复处理）
@@ -762,9 +767,9 @@ export function PetApp(): JSX.Element {
   const inputPaused = session?.switching === true || session?.active === false;
   const orbSize = Math.max(0, petHeight - captionHeight - 16);
   const orbActivity = notice || cuaMode ? undefined : activity?.label;
-  const orbLabel = view.status === 'idle' && chipLabel === view.label ? (cuaMode ? '点击圆球说指令' : '点击圆球开始对话') : chipLabel;
+  const orbLabel = view.status === 'idle' && chipLabel === view.label ? (cuaMode ? messages.pet.orb.tapToCommand : messages.pet.orb.tapToTalk) : chipLabel;
   const orbText = cuaMode
-    ? (notice?.text ?? (cuaCaption(cua.view) || orbLabel))
+    ? (notice?.text ?? (cuaCaption(cua.view, messages.pet.cua) || orbLabel))
     : (notice?.text ?? (view.status === 'connecting' ? orbLabel : assistantBubble?.text.trim() || (orbActivity ? '' : orbLabel)));
   // 只操作电脑：通道在听时可以键入指令（asr = cua.text；o5 = 会话文本通道）
   const cuaCanType = cuaMode && cua.phase === 'listening';

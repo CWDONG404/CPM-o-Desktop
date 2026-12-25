@@ -27,6 +27,7 @@ import type { UserPrompt, UserPromptResponse } from '@cpmo/protocol';
 import { AI_CONTENT_LABEL, contentLabellingEnabled } from '../components/compliance/contentLabel';
 import { openExternalUrl } from '../desktop/bridge';
 import { primaryModifierLabel } from '../desktop/platform';
+import { useMessages } from '../i18n/messages';
 import { cuaDoneText, cuaViewHasContent, type CuaStepLine, type CuaView } from './cua';
 import type { PetBubble } from './session';
 import type { PetBrowserMenu, PetMenuItem } from './shell';
@@ -40,8 +41,9 @@ function isComposingEnter(event: ReactKeyboardEvent): boolean {
 // ─── 状态条 / 小标 / 通知 ──────────────────────────────────────
 
 export function StatusChip({ status, label, accent }: { status: PetStatus; label: string; accent: string }): JSX.Element {
+  const m = useMessages();
   return (
-    <div className="chip" data-interactive data-pet-menu title="右键打开桌宠菜单" style={{ borderColor: accent }}>
+    <div className="chip" data-interactive data-pet-menu title={m.pet.ui.openMenuTitle} style={{ borderColor: accent }}>
       <span className={`chip-dot chip-dot-${status}`} style={{ background: accent }} />
       {/* AI 身份标签：只在承担境内发行合规义务的发行版出（判断读发行口径），其余发行版只剩状态文字 */}
       {contentLabellingEnabled() ? `${AI_CONTENT_LABEL} · ${label}` : label}
@@ -51,11 +53,12 @@ export function StatusChip({ status, label, accent }: { status: PetStatus; label
 
 /** 「后台任务 N」小标（进行中的委派数）。 */
 export function TaskBadge({ count, accent }: { count: number; accent: string }): JSX.Element | null {
+  const m = useMessages();
   if (count <= 0) return null;
   return (
-    <div className="task-badge" data-interactive title="后台正在执行的任务" style={{ color: accent }}>
+    <div className="task-badge" data-interactive title={m.pet.ui.backgroundTasksTitle} style={{ color: accent }}>
       <ThunderboltOutlined />
-      后台任务 {count}
+      {m.pet.ui.backgroundTasks(count)}
     </div>
   );
 }
@@ -68,6 +71,7 @@ export function OrbMessageFrame({ text, activity, error, onSend, onDismiss }: {
   onSend: ((value: string) => boolean) | undefined;
   onDismiss: (() => void) | undefined;
 }): JSX.Element {
+  const m = useMessages();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const caption = useRef<HTMLSpanElement>(null);
@@ -83,14 +87,14 @@ export function OrbMessageFrame({ text, activity, error, onSend, onDismiss }: {
     }
   }, [canSend]);
   const activate = onDismiss ?? (onSend ? () => setEditing(true) : undefined);
-  const hint = onDismiss ? '点击关闭提示' : onSend ? '点击输入文字' : '';
+  const hint = onDismiss ? m.pet.ui.closeNoticeHint : onSend ? m.pet.ui.typePromptHint : '';
   return (
     <div className="orb-message-frame" data-interactive data-pet-menu data-error={error}>
       {editing && onSend && !onDismiss ? (
         <input
           autoFocus
-          aria-label="输入文字"
-          placeholder="输入文字，回车发送"
+          aria-label={m.pet.ui.textInputLabel}
+          placeholder={m.pet.ui.textInputPlaceholder}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={() => setEditing(false)}
@@ -106,7 +110,7 @@ export function OrbMessageFrame({ text, activity, error, onSend, onDismiss }: {
       ) : (
         <span
           className="orb-caption"
-          title={[text, activity, hint, '右键打开桌宠菜单'].filter(Boolean).join(' · ')}
+          title={[text, activity, hint, m.pet.ui.openMenuTitle].filter(Boolean).join(' · ')}
           role={activate ? 'button' : 'status'}
           tabIndex={activate ? 0 : undefined}
           onClick={activate}
@@ -123,12 +127,13 @@ export function OrbMessageFrame({ text, activity, error, onSend, onDismiss }: {
 }
 
 export function NoticeBar({ text, tone, onDismiss }: { text: string; tone: 'info' | 'error'; onDismiss?: () => void }): JSX.Element | null {
+  const m = useMessages();
   if (!text) return null;
   return (
     <div className={`notice notice-${tone}`} data-interactive role={tone === 'error' ? 'alert' : 'status'}>
       <span className="notice-text">{text}</span>
       {onDismiss && (
-        <button className="notice-close" title="关闭提示" onClick={onDismiss}>
+        <button className="notice-close" title={m.pet.ui.closeNotice} onClick={onDismiss}>
           <CloseOutlined />
         </button>
       )}
@@ -139,12 +144,13 @@ export function NoticeBar({ text, tone, onDismiss }: { text: string; tone: 'info
 // ─── 气泡 ────────────────────────────────────────────────────
 
 export function Bubble({ bubble, onClose }: { bubble: PetBubble | null; onClose?: () => void }): JSX.Element | null {
+  const m = useMessages();
   if (bubble === null) return null;
   const { role, text, partial, streaming, interrupted } = bubble;
   return (
     <div className={`bubble bubble-${role}${partial ? ' bubble-partial' : ''}`} data-interactive>
       {onClose && (
-        <button className="bubble-close" title="关闭气泡" onClick={onClose}>
+        <button className="bubble-close" title={m.pet.ui.closeBubble} onClick={onClose}>
           <CloseOutlined />
         </button>
       )}
@@ -175,7 +181,7 @@ export function Bubble({ bubble, onClose }: { bubble: PetBubble | null; onClose?
       ) : (
         <div className="bubble-text">{text}</div>
       )}
-      {interrupted && <span className="bubble-tag">已打断</span>}
+      {interrupted && <span className="bubble-tag">{m.pet.ui.interrupted}</span>}
       {streaming && !interrupted && <span className="bubble-caret" />}
     </div>
   );
@@ -195,13 +201,14 @@ function CuaStepIcon({ status }: { status: CuaStepLine['status'] }): JSX.Element
  * → 需要补充的问题 / 错误 / 收尾结论。没有内容时不渲染。
  */
 export function CuaFeed({ view, onClose }: { view: CuaView; onClose?: () => void }): JSX.Element | null {
+  const m = useMessages();
   if (!cuaViewHasContent(view)) return null;
   const { partial, command, planning, steps, ask, say, error, done } = view;
-  const doneText = error === undefined ? cuaDoneText(view) : undefined;
+  const doneText = error === undefined ? cuaDoneText(view, m.pet.cua) : undefined;
   return (
     <div className="bubble bubble-assistant cua-feed" data-interactive role="status" aria-live="polite">
       {onClose && (
-        <button className="bubble-close" title="关闭气泡" onClick={onClose}>
+        <button className="bubble-close" title={m.pet.ui.closeBubble} onClick={onClose}>
           <CloseOutlined />
         </button>
       )}
@@ -212,7 +219,7 @@ export function CuaFeed({ view, onClose }: { view: CuaView; onClose?: () => void
           <span className="cua-icon">
             <LoadingOutlined />
           </span>
-          <span className="cua-label">规划中…</span>
+          <span className="cua-label">{m.pet.cua.planning}…</span>
         </div>
       )}
       {steps.map((step) => (
@@ -222,7 +229,7 @@ export function CuaFeed({ view, onClose }: { view: CuaView; onClose?: () => void
           </span>
           <span className="cua-label">
             {step.label}
-            {step.status === 'running' ? '…' : step.status === 'skipped' ? '（跳过）' : ''}
+            {step.status === 'running' ? '…' : step.status === 'skipped' ? m.pet.cua.skipped : ''}
             {step.message !== undefined && <span className="cua-reason">{step.message}</span>}
           </span>
         </div>
@@ -265,8 +272,9 @@ export function CuaFeed({ view, onClose }: { view: CuaView; onClose?: () => void
 
 /** 结束会话按钮（会话中常显）。 */
 export function EndButton({ onEnd }: { onEnd: () => void }): JSX.Element {
+  const m = useMessages();
   return (
-    <button className="icon-btn danger" data-interactive title="结束对话" onClick={onEnd}>
+    <button className="icon-btn danger" data-interactive title={m.pet.menu.endConversation} onClick={onEnd}>
       <PoweroffOutlined />
     </button>
   );
@@ -274,8 +282,9 @@ export function EndButton({ onEnd }: { onEnd: () => void }): JSX.Element {
 
 /** 麦克风开关（图标随静音状态切换）。 */
 export function MicButton({ muted, disabled, onToggle }: { muted: boolean; disabled?: boolean; onToggle: () => void }): JSX.Element {
+  const m = useMessages();
   return (
-    <button className={`icon-btn${muted ? ' active' : ''}`} disabled={disabled} data-interactive title={muted ? '取消静音' : '静音麦克风'} onClick={onToggle}>
+    <button className={`icon-btn${muted ? ' active' : ''}`} disabled={disabled} data-interactive title={muted ? m.pet.menu.unmute : m.pet.menu.mute} onClick={onToggle}>
       {muted ? <AudioMutedOutlined /> : <AudioOutlined />}
     </button>
   );
@@ -283,6 +292,7 @@ export function MicButton({ muted, disabled, onToggle }: { muted: boolean; disab
 
 /** 辅助文本输入（文本通道；不占首屏主操作）：单行 + 可放大成黑板式输入。 */
 export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (text: string) => boolean }): JSX.Element {
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const [large, setLarge] = useState(false);
   const [value, setValue] = useState('');
@@ -302,7 +312,7 @@ export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (t
 
   if (!open) {
     return (
-      <button className="text-toggle" disabled={disabled} data-interactive onClick={() => setOpen(true)} title="文本输入">
+      <button className="text-toggle" disabled={disabled} data-interactive onClick={() => setOpen(true)} title={m.pet.ui.textInput}>
         <EditOutlined />
       </button>
     );
@@ -316,13 +326,13 @@ export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (t
       <div className="text-board" data-interactive>
         <div className="text-board-head">
           <EditOutlined />
-          <span>文本输入</span>
-          <button className="icon-btn" title="收起为单行" onClick={() => setLarge(false)}>
+          <span>{m.pet.ui.textInput}</span>
+          <button className="icon-btn" title={m.pet.ui.collapseToLine} onClick={() => setLarge(false)}>
             <ShrinkOutlined />
           </button>
           <button
             className="icon-btn"
-            title="关闭输入框"
+            title={m.pet.ui.closeInput}
             onClick={() => {
               setLarge(false);
               setOpen(false);
@@ -335,7 +345,7 @@ export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (t
           disabled={disabled}
           ref={areaRef}
           value={value}
-          placeholder={`输入内容…（Enter 换行，${sendKey} 或点击按钮发送，Esc 收起）`}
+          placeholder={m.pet.ui.boardPlaceholder(sendKey)}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') setLarge(false);
@@ -346,7 +356,7 @@ export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (t
           }}
         />
         <div className="text-board-bar">
-          <span className="text-input-count">{value.length} 字 · {sendKey} 发送</span>
+          <span className="text-input-count">{m.pet.ui.charCount(value.length, sendKey)}</span>
           <button
             className="btn btn-primary btn-icon"
             onClick={() => {
@@ -355,7 +365,7 @@ export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (t
             disabled={disabled || !value.trim()}
           >
             <SendOutlined />
-            发送
+            {m.pet.ui.send}
           </button>
         </div>
       </div>
@@ -368,7 +378,7 @@ export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (t
         disabled={disabled}
         ref={inputRef}
         value={value}
-        placeholder="输入文本…"
+        placeholder={m.pet.ui.textPlaceholder}
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') setOpen(false);
@@ -378,7 +388,7 @@ export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (t
           }
         }}
       />
-      <button type="button" className="icon-btn" title="放大输入框" onClick={() => setLarge(true)}>
+      <button type="button" className="icon-btn" title={m.pet.ui.enlargeInput} onClick={() => setLarge(true)}>
         <ArrowsAltOutlined />
       </button>
       <button
@@ -390,9 +400,9 @@ export function TextInput({ disabled, onSend }: { disabled?: boolean; onSend: (t
         }}
       >
         <SendOutlined />
-        发送
+        {m.pet.ui.send}
       </button>
-      <button type="button" className="icon-btn" title="收起输入框（Esc）" onClick={() => setOpen(false)}>
+      <button type="button" className="icon-btn" title={m.pet.ui.collapseInput} onClick={() => setOpen(false)}>
         <CloseOutlined />
       </button>
     </div>
@@ -419,26 +429,27 @@ export function EndChoiceCard({
   onStop: () => void;
   onCancel: () => void;
 }): JSX.Element {
+  const m = useMessages();
   return (
-    <div className="pet-card end-choice" data-interactive role="dialog" aria-label="结束对话">
+    <div className="pet-card end-choice" data-interactive role="dialog" aria-label={m.pet.ui.endChoiceTitle}>
       <div className="pet-card-head">
         <PoweroffOutlined />
-        <span>结束这次会话？</span>
+        <span>{m.pet.ui.endChoiceHead}</span>
       </div>
       {hint && <div className="pet-card-caption">{hint}</div>}
       <div className="pet-card-body">
-        还有 <b>{summaries.length} 个后台任务</b> 在跑
+        {m.pet.ui.endChoiceLead} <b>{m.pet.ui.endChoiceTasks(summaries.length)}</b> {m.pet.ui.endChoiceRun}
         {summaries.length > 0 && <span className="pet-card-caption">：{summaries.join('；')}</span>}
       </div>
       <div className="end-choice-actions">
-        <button className="btn btn-primary" disabled={busy} onClick={onKeep} title="任务继续在后台跑，做完的结果放进「成果」和「任务」">
-          让后台做完
+        <button className="btn btn-primary" disabled={busy} onClick={onKeep} title={m.pet.ui.keepBackgroundTitle}>
+          {m.pet.ui.keepBackground}
         </button>
-        <button className="btn btn-danger" disabled={busy} onClick={onStop} title="立刻中断推理和工具执行">
-          停止任务
+        <button className="btn btn-danger" disabled={busy} onClick={onStop} title={m.pet.ui.stopTasksTitle}>
+          {m.pet.ui.stopTasks}
         </button>
         <button className="btn btn-ghost" disabled={busy} onClick={onCancel}>
-          取消
+          {m.pet.ui.cancel}
         </button>
       </div>
     </div>
@@ -475,6 +486,7 @@ export function PromptMiniCard({
   const seconds = useCountdown(prompt.expiresAt);
   const [selected, setSelected] = useState<string[]>([]);
   const [free, setFree] = useState('');
+  const m = useMessages();
   useEffect(() => {
     setSelected([]);
     setFree('');
@@ -488,9 +500,9 @@ export function PromptMiniCard({
   const head = (
     <div className="pet-card-head">
       {prompt.kind === 'authorize' ? <SafetyCertificateOutlined /> : <QuestionCircleOutlined />}
-      <span>{prompt.kind === 'authorize' ? '后台请求授权' : '后台想问你一下'}</span>
+      <span>{prompt.kind === 'authorize' ? m.pet.ui.authorizeTitle : m.pet.ui.askTitle}</span>
       {total > 1 && <span className="pet-card-count">1 / {total}</span>}
-      <span className="pet-card-timer" title={prompt.kind === 'authorize' ? '超时按拒绝' : '不答按默认'}>
+      <span className="pet-card-timer" title={prompt.kind === 'authorize' ? m.pet.ui.timerAuthTitle : m.pet.ui.timerAskTitle}>
         {seconds}s
       </span>
     </div>
@@ -498,7 +510,7 @@ export function PromptMiniCard({
 
   if (prompt.kind === 'authorize') {
     return (
-      <div className="pet-card prompt-card prompt-auth" data-interactive role="dialog" aria-label="后台请求授权">
+      <div className="pet-card prompt-card prompt-auth" data-interactive role="dialog" aria-label={m.pet.ui.authorizeTitle}>
         {head}
         {prompt.notice !== undefined && prompt.notice !== '' && (
           <div className="prompt-notice" role="alert">
@@ -510,10 +522,10 @@ export function PromptMiniCard({
         {prompt.reason !== '' && <div className="pet-card-caption">{prompt.reason}</div>}
         <div className="pet-card-actions">
           <button className="btn btn-ghost" onClick={() => onRespond(prompt.id, { decision: 'deny' })}>
-            拒绝
+            {m.pet.ui.deny}
           </button>
           <button className="btn btn-primary" onClick={() => onRespond(prompt.id, { decision: 'once' })}>
-            允许
+            {m.pet.ui.allow}
           </button>
         </div>
       </div>
@@ -534,7 +546,7 @@ export function PromptMiniCard({
   };
   const showInput = prompt.allowFreeText || prompt.options.length === 0 || prompt.multiple;
   return (
-    <div className="pet-card prompt-card prompt-ask" data-interactive role="dialog" aria-label="后台想问你一下">
+    <div className="pet-card prompt-card prompt-ask" data-interactive role="dialog" aria-label={m.pet.ui.askTitle}>
       {head}
       <div className="pet-card-body">{prompt.question}</div>
       {prompt.options.length > 0 && (
@@ -557,7 +569,7 @@ export function PromptMiniCard({
           {(prompt.allowFreeText || prompt.options.length === 0) && (
             <input
               value={free}
-              placeholder={prompt.options.length > 0 ? '或者自己写一句' : '输入回答…'}
+              placeholder={prompt.options.length > 0 ? m.pet.ui.freeTextOption : m.pet.ui.answerPlaceholder}
               onChange={(event) => setFree(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !isComposingEnter(event)) {
@@ -569,7 +581,7 @@ export function PromptMiniCard({
           )}
           <button className="btn btn-primary btn-sm btn-icon" disabled={selected.length === 0 && free.trim() === ''} onClick={submit}>
             <SendOutlined />
-            提交
+            {m.pet.ui.submit}
           </button>
         </div>
       )}

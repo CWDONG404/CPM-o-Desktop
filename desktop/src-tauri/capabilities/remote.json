@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "remote-titlebar",
-  "description": "sidecar 界面（http://127.0.0.1:<端口>，对 Tauri 是远端页面）只能用这四个窗口命令：玻璃外观下标题栏是 overlay，页面在顶部放 data-tauri-drag-region 拖动条，Tauri 的 drag.js 按下拖窗（start_dragging）、双击缩放（internal_toggle_maximize）；视频 / 共享屏幕的放大演示要整窗进 macOS 原生全屏（独占一个 Space），用 set_fullscreen 进出、is_fullscreen 对账（用户按绿灯 / ⌃⌘F / 菜单退出全屏时界面要跟着落回来）。端口是随机回退的，所以用端口通配；不授予任何壳命令（desktop_retry 等）和其它窗口命令。",
+  "description": "sidecar 界面（http://127.0.0.1:<端口>，对 Tauri 是远端页面）只能用这五个命令：玻璃外观下标题栏是 overlay，页面在顶部放 data-tauri-drag-region 拖动条，Tauri 的 drag.js 按下拖窗（start_dragging）、双击缩放（internal_toggle_maximize）；视频 / 共享屏幕的放大演示要整窗进 macOS 原生全屏（独占一个 Space），用 set_fullscreen 进出、is_fullscreen 对账（用户按绿灯 / ⌃⌘F / 菜单退出全屏时界面要跟着落回来）；desktop_report_locale 报界面语言（zh / en），壳据此切原生菜单文案。端口是随机回退的，所以用端口通配；不授予任何其它壳命令（desktop_retry 等）和其它窗口命令。",
   "local": false,
   "windows": [
     "main"
@@ -16,6 +16,7 @@
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-set-fullscreen",
-    "core:window:allow-is-fullscreen"
+    "core:window:allow-is-fullscreen",
+    "allow-desktop-report-locale"
   ]
 }

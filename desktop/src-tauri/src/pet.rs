@@ -83,8 +83,8 @@ const MAX_RECREATE_RETRIES: u32 = 20;
 /// 桌宠上屏后多久读回 WindowServer 的防激活标记（离屏实测上屏后立即读还没同步，0.6s 后已同步）。
 #[cfg(target_os = "macos")]
 const ACTIVATION_CHECK_DELAY: Duration = Duration::from_millis(1000);
-/// 「大小」子菜单（契约 §5：小 70 / 中 100 / 大 140 / 特大 200）。
-const SCALE_STEPS: [(u32, &str); 4] = [(70, "小"), (100, "中"), (140, "大"), (200, "特大")];
+/// 「大小」子菜单的档位（契约 §5：70 / 100 / 140 / 200；文案按菜单语言取，见 src/menu_i18n.rs）。
+const SCALE_STEPS: [u32; 4] = [70, 100, 140, 200];
 /// 窗口移动 / 改尺寸 / 换倍率、页面加载完成时 eval 的脚本（契约原文）。
 pub const LAYOUT_JS: &str = "window.__cpmPet && window.__cpmPet.onLayout()";
 
@@ -372,7 +372,7 @@ pub fn nearest_scale(scale: f64) -> u32 {
     }
     SCALE_STEPS
         .iter()
-        .map(|(n, _)| *n)
+        .copied()
         .min_by(|a, b| (f64::from(*a) - scale).abs().total_cmp(&(f64::from(*b) - scale).abs()))
         .unwrap_or(100)
 }
@@ -1816,8 +1816,10 @@ struct MenuArgs {
 }
 
 /// 主线程：按契约 §5 建原生菜单，在光标处弹出（阻塞到菜单关掉；点了哪项由菜单事件 → main.rs on_menu → on_menu_command 处理）。
-fn popup_menu(app: &AppHandle, a: MenuArgs) -> tauri::Result<()> {
+/// 文案按当前菜单语言取（main.rs desktop_report_locale 报来的界面语言；id 一律不变）。
+fn popup_menu(app: &AppHandle, a: MenuArgs, lang: crate::menu_i18n::Lang) -> tauri::Result<()> {
     let Some(w) = app.get_webview_window(PET) else { return Ok(()) };
+    let t = crate::menu_i18n::texts(lang);
     // 主面板显示与否以壳实际查到的为准（页面传来的只是它的猜测）
     let main_visible = app.get_webview_window(MAIN).and_then(|m| m.is_visible().ok()).unwrap_or(a.main_visible);
     let item = |id: &str, text: &str, enabled: bool| MenuItem::with_id(app, menu_id(id), text, enabled, None::<&str>);
@@ -1826,34 +1828,34 @@ fn popup_menu(app: &AppHandle, a: MenuArgs) -> tauri::Result<()> {
         CheckMenuItem::with_id(app, menu_id(id), text, enabled, checked, None::<&str>)
     };
 
-    let roles = Submenu::new(app, "角色", !a.roles.is_empty())?;
+    let roles = Submenu::new(app, t.roles_menu, !a.roles.is_empty())?;
     for r in &a.roles {
         let label = if r.name.trim().is_empty() { r.id.as_str() } else { r.name.as_str() };
         roles.append(&check(&format!("role:{}", r.id), label, true, r.id == a.role)?)?;
     }
-    let size = Submenu::new(app, "大小", true)?;
+    let size = Submenu::new(app, t.size_menu, true)?;
     let current = nearest_scale(a.scale);
-    for (n, label) in SCALE_STEPS {
-        size.append(&check(&format!("scale:{n}"), label, true, n == current)?)?;
+    for n in SCALE_STEPS {
+        size.append(&check(&format!("scale:{n}"), t.size(n), true, n == current)?)?;
     }
     let pin = Submenu::with_items(
         app,
-        "置顶",
+        t.pin_menu,
         true,
         &[
-            &check("pin:always_on_top", "始终置顶", true, a.pin == Some(PinMode::AlwaysOnTop))?,
-            &check("pin:desktop", "普通层级", true, a.pin == Some(PinMode::Desktop))?,
+            &check("pin:always_on_top", t.pin_always_on_top, true, a.pin == Some(PinMode::AlwaysOnTop))?,
+            &check("pin:desktop", t.pin_desktop, true, a.pin == Some(PinMode::Desktop))?,
         ],
     )?;
     let menu = Menu::with_items(
         app,
         &[
-            &item("toggle-conversation", if a.active { "结束对话" } else { "开始对话" }, true)?,
-            &item("interrupt", "打断", a.speaking)?,
-            &check("toggle-mute", if a.muted { "取消静音" } else { "静音麦克风" }, a.active, a.muted)?,
+            &item("toggle-conversation", if a.active { t.end_conversation } else { t.start_conversation }, true)?,
+            &item("interrupt", t.interrupt, a.speaking)?,
+            &check("toggle-mute", if a.muted { t.unmute } else { t.mute }, a.active, a.muted)?,
             &PredefinedMenuItem::separator(app)?,
-            &item("toggle-main", if main_visible { "隐藏主面板" } else { "显示主面板" }, true)?,
-            &item("open-chat", "打开对话页", true)?,
+            &item("toggle-main", if main_visible { t.hide_main } else { t.show_main }, true)?,
+            &item("open-chat", t.open_chat, true)?,
             &PredefinedMenuItem::separator(app)?,
         ],
     )?;
@@ -1861,11 +1863,11 @@ fn popup_menu(app: &AppHandle, a: MenuArgs) -> tauri::Result<()> {
     if let Some(mode) = a.mode.as_deref() {
         let modes = Submenu::with_items(
             app,
-            "模式",
+            t.mode_menu,
             true,
             &[
-                &check("mode:duplex", "语音对话", true, mode == "duplex")?,
-                &check("mode:cua", "指令操作", true, mode == "cua")?,
+                &check("mode:duplex", t.mode_duplex, true, mode == "duplex")?,
+                &check("mode:cua", t.mode_cua, true, mode == "cua")?,
             ],
         )?;
         menu.append(&modes)?;
@@ -1874,10 +1876,10 @@ fn popup_menu(app: &AppHandle, a: MenuArgs) -> tauri::Result<()> {
         &roles,
         &size,
         &pin,
-        &item("pin:hidden", "隐藏桌宠", true)?,
+        &item("pin:hidden", t.hide_pet, true)?,
         &PredefinedMenuItem::separator(app)?,
-        &item("open-settings", "桌宠设置…", true)?,
-        &item("quit", "退出 CPM-o Desktop", true)?,
+        &item("open-settings", t.pet_settings, true)?,
+        &item("quit", t.quit_app, true)?,
     ])?;
     w.popup_menu(&menu)
 }
@@ -2071,10 +2073,11 @@ pub async fn pet_popup_menu(
         roles: roles.unwrap_or_default(),
         mode,
     };
+    let lang = app.state::<ShellState>().menu_lang();
     let h = app.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || {
-        let _ = tx.send(popup_menu(&h, args).map_err(|e| e.to_string()));
+        let _ = tx.send(popup_menu(&h, args, lang).map_err(|e| e.to_string()));
     })
     .map_err(|e| e.to_string())?;
     let result = rx.recv().unwrap_or_else(|_| Err("主线程没有执行弹菜单（App 正在退出？）".to_string()));

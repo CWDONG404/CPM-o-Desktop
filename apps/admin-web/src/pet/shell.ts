@@ -12,6 +12,8 @@
  *   没有壳推光标流，就把页内 mousemove 当光标流转发（窗口坐标当屏幕坐标），视线跟随照样能看。
  */
 
+import { pet as zhPet } from '../i18n/messages/zh-CN/pet';
+
 /** pet_get_layout 的返回（逻辑像素；workArea = 窗口所在显示器；virtual* = 全部显示器工作区水平并集）。 */
 export interface PetLayout {
   x: number;
@@ -85,13 +87,16 @@ export const PET_MENU_PIN_PREFIX = 'pin:';
 /** 「模式」子菜单：mode:duplex / mode:cua（页面处理：写 pet.mode，进行中的对话先结束）。 */
 export const PET_MENU_MODE_PREFIX = 'mode:';
 
-/** 「大小」子菜单的档位（契约 §5）。 */
+/** 「大小」子菜单的档位（契约 §5；文案基准是中文，界面语言在 buildPetMenu 里按 words 覆盖）。 */
 export const PET_MENU_SCALES: ReadonlyArray<{ value: number; label: string }> = [
   { value: 70, label: '小' },
   { value: 100, label: '中' },
   { value: 140, label: '大' },
   { value: 200, label: '特大' },
 ];
+
+/** 右键菜单文案（messages/<locale>/pet.ts 的 menu 子树；不传 = zh-CN 基准，行为与中文版一字不差）。 */
+export type PetMenuWords = typeof zhPet.menu;
 
 /** 壳自己处理的菜单项（契约 §5「壳」）：页面 onCommand 收到也不处理；浏览器退化时由本模块用 window.open 兜底。 */
 export const SHELL_HANDLED_MENU_IDS: readonly string[] = [PET_MENU_ID.toggleMain, PET_MENU_ID.openChat, PET_MENU_ID.openSettings, PET_MENU_ID.quit];
@@ -108,36 +113,40 @@ export type PetMenuItem =
 /**
  * 菜单结构（契约 §5 的页面侧镜像；原生菜单由壳按 pet_popup_menu 参数自己建，这里只给浏览器退化的页内菜单用）。
  * native=false 时：退出不显示；「显示 / 隐藏主面板」恒为「显示主面板」（浏览器里没有可隐藏的主窗口，点了新标签打开主界面）。
+ * words 缺省 = zh-CN 基准；界面语言不是中文时由调用方传当前语言的文案（原生菜单那边由壳按 desktop_report_locale 自己切）。
  */
-export function buildPetMenu(args: PetMenuArgs, options: { native: boolean }): PetMenuItem[] {
+export function buildPetMenu(args: PetMenuArgs, options: { native: boolean; words?: PetMenuWords }): PetMenuItem[] {
+  const w = options.words ?? zhPet.menu;
+  const sizeWord = (value: number): string =>
+    value === 70 ? w.sizes.s70 : value === 100 ? w.sizes.s100 : value === 140 ? w.sizes.s140 : w.sizes.s200;
   const items: PetMenuItem[] = [
-    { kind: 'item', id: PET_MENU_ID.toggleConversation, label: args.active ? '结束对话' : '开始对话', enabled: true },
-    { kind: 'item', id: PET_MENU_ID.interrupt, label: '打断', enabled: args.speaking },
-    { kind: 'item', id: PET_MENU_ID.toggleMute, label: args.muted ? '取消静音' : '静音麦克风', enabled: args.active, type: 'checkbox', checked: args.muted },
+    { kind: 'item', id: PET_MENU_ID.toggleConversation, label: args.active ? w.endConversation : w.startConversation, enabled: true },
+    { kind: 'item', id: PET_MENU_ID.interrupt, label: w.interrupt, enabled: args.speaking },
+    { kind: 'item', id: PET_MENU_ID.toggleMute, label: args.muted ? w.unmute : w.mute, enabled: args.active, type: 'checkbox', checked: args.muted },
     { kind: 'separator' },
     {
       kind: 'item',
       id: PET_MENU_ID.toggleMain,
-      label: options.native && args.mainVisible ? '隐藏主面板' : '显示主面板',
+      label: options.native && args.mainVisible ? w.hideMain : w.showMain,
       enabled: true,
     },
-    { kind: 'item', id: PET_MENU_ID.openChat, label: '打开对话页', enabled: true },
+    { kind: 'item', id: PET_MENU_ID.openChat, label: w.openChat, enabled: true },
     { kind: 'separator' },
     ...(args.mode !== undefined
       ? [
           {
             kind: 'submenu' as const,
-            label: '模式',
+            label: w.mode,
             items: [
-              { kind: 'item' as const, id: `${PET_MENU_MODE_PREFIX}duplex`, label: '语音对话', enabled: true, type: 'radio' as const, checked: args.mode === 'duplex' },
-              { kind: 'item' as const, id: `${PET_MENU_MODE_PREFIX}cua`, label: '指令操作', enabled: true, type: 'radio' as const, checked: args.mode === 'cua' },
+              { kind: 'item' as const, id: `${PET_MENU_MODE_PREFIX}duplex`, label: w.modeDuplex, enabled: true, type: 'radio' as const, checked: args.mode === 'duplex' },
+              { kind: 'item' as const, id: `${PET_MENU_MODE_PREFIX}cua`, label: w.modeCua, enabled: true, type: 'radio' as const, checked: args.mode === 'cua' },
             ],
           },
         ]
       : []),
     {
       kind: 'submenu',
-      label: '角色',
+      label: w.roles,
       items: args.roles.map((role) => ({
         kind: 'item' as const,
         id: `${PET_MENU_ROLE_PREFIX}${role.id}`,
@@ -149,11 +158,11 @@ export function buildPetMenu(args: PetMenuArgs, options: { native: boolean }): P
     },
     {
       kind: 'submenu',
-      label: '大小',
+      label: w.size,
       items: PET_MENU_SCALES.map((scale) => ({
         kind: 'item' as const,
         id: `${PET_MENU_SCALE_PREFIX}${scale.value}`,
-        label: scale.label,
+        label: sizeWord(scale.value),
         enabled: true,
         type: 'radio' as const,
         checked: scale.value === args.scale,
@@ -161,17 +170,17 @@ export function buildPetMenu(args: PetMenuArgs, options: { native: boolean }): P
     },
     {
       kind: 'submenu',
-      label: '置顶',
+      label: w.pin,
       items: [
-        { kind: 'item', id: `${PET_MENU_PIN_PREFIX}always_on_top`, label: '始终置顶', enabled: true, type: 'radio', checked: args.pinMode === 'always_on_top' },
-        { kind: 'item', id: `${PET_MENU_PIN_PREFIX}desktop`, label: '普通层级', enabled: true, type: 'radio', checked: args.pinMode === 'desktop' },
+        { kind: 'item', id: `${PET_MENU_PIN_PREFIX}always_on_top`, label: w.pinAlwaysOnTop, enabled: true, type: 'radio', checked: args.pinMode === 'always_on_top' },
+        { kind: 'item', id: `${PET_MENU_PIN_PREFIX}desktop`, label: w.pinDesktop, enabled: true, type: 'radio', checked: args.pinMode === 'desktop' },
       ],
     },
-    { kind: 'item', id: `${PET_MENU_PIN_PREFIX}hidden`, label: '隐藏桌宠', enabled: true },
+    { kind: 'item', id: `${PET_MENU_PIN_PREFIX}hidden`, label: w.hidePet, enabled: true },
     { kind: 'separator' },
-    { kind: 'item', id: PET_MENU_ID.openSettings, label: '桌宠设置…', enabled: true },
+    { kind: 'item', id: PET_MENU_ID.openSettings, label: w.openSettings, enabled: true },
   ];
-  if (options.native) items.push({ kind: 'item', id: PET_MENU_ID.quit, label: '退出 CPM-o Desktop', enabled: true });
+  if (options.native) items.push({ kind: 'item', id: PET_MENU_ID.quit, label: w.quit, enabled: true });
   return items;
 }
 
@@ -222,7 +231,7 @@ export interface PetShell {
   moveTo(x: number, y: number): void;
   dragEnd(): Promise<{ x: number; y: number }>;
   setSize(width: number, height: number): Promise<void>;
-  popupMenu(args: PetMenuArgs): void;
+  popupMenu(args: PetMenuArgs, words?: PetMenuWords): void;
   showMain(route?: string): void;
   hideMain(): void;
   quit(): void;
@@ -417,7 +426,7 @@ export function createPetShell(host: PetShellHost): PetShell {
         console.warn('[pet] pet_set_size 失败', error);
       }
     },
-    popupMenu(args) {
+    popupMenu(args, words) {
       if (native) {
         fire(PET_COMMAND.popupMenu, {
           active: args.active,
@@ -432,7 +441,7 @@ export function createPetShell(host: PetShellHost): PetShell {
         });
         return;
       }
-      emit(menuListeners, { items: buildPetMenu(args, { native: false }), x: lastPointer.x, y: lastPointer.y });
+      emit(menuListeners, { items: buildPetMenu(args, { native: false, words }), x: lastPointer.x, y: lastPointer.y });
     },
     showMain(route) {
       if (native) {
