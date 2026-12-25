@@ -33,6 +33,9 @@
 ;   PUBLISHER 可选。发行方署名，写进卸载项的 Publisher 与版本资源的 CompanyName；不给就两条都不写。
 ;             build.sh 从 CPM_PUBLISHER 传进来。
 ;   COPYRIGHT 可选。版本资源的 LegalCopyright；不给就不写。build.sh 从 CPM_COPYRIGHT 传进来。
+;   ESTIMATED_SIZE_KB 可选。卸载项 EstimatedSize（单位 KB）：build.sh 构建期从组装目录 du -sk 算好传进来。
+;             安装器装完后 ${GetSize} 扫 $INSTDIR（约 3 万个文件）会让交互安装的 UI 冻结十几分钟（issue #10），
+;             所以走这条编译期常量；手工 makensis 没给时才退回装完实测（旧行为）。
 ;
 ; 装到哪里 / 行为：
 ;   - 每用户安装，不要管理员：$LOCALAPPDATA\Programs\CPM-o Desktop（安装页可改；再次安装默认沿用上次的位置）
@@ -140,7 +143,7 @@ VIFileVersion "${VI_VERSION}"
 Var DataDir      ; 数据目录（卸载页提示 + update.log）
 Var PrevVersion  ; 上次安装的版本（空 = 首次安装）
 
-; ─── 界面（MUI2，简体中文）──────────────────────────────────────────
+; ─── 界面（MUI2，英文 + 简体中文）──────────────────────────────────
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -161,30 +164,48 @@ Var PrevVersion  ; 上次安装的版本（空 = 首次安装）
 !define MUI_FINISHPAGE_TEXT "$(TextUnFinished)"
 !insertmacro MUI_UNPAGE_FINISH
 
+; 语言：English 放在前面做缺省兜底——用户系统语言不在已声明列表里时 NSIS 用第一个声明的语言；
+; 中文 Windows 匹配到 SimpChinese，其它语言（含英文）落回 English。
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
-; 版本信息资源（资源管理器「属性 › 详细信息」）
+; 版本信息资源（资源管理器「属性 › 详细信息」）：两套语言块都写，资源管理器按自己的界面语言挑
+VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "${PRODUCT_NAME}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "${PRODUCT_NAME} Setup"
 VIAddVersionKey /LANG=${LANG_SIMPCHINESE} "ProductName" "${PRODUCT_NAME}"
 VIAddVersionKey /LANG=${LANG_SIMPCHINESE} "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_SIMPCHINESE} "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_SIMPCHINESE} "FileDescription" "${PRODUCT_NAME} 安装程序"
 !if "${PUBLISHER}" != ""
+  VIAddVersionKey /LANG=${LANG_ENGLISH} "CompanyName" "${PUBLISHER}"
   VIAddVersionKey /LANG=${LANG_SIMPCHINESE} "CompanyName" "${PUBLISHER}"
 !endif
 !if "${COPYRIGHT}" != ""
+  VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "${COPYRIGHT}"
   VIAddVersionKey /LANG=${LANG_SIMPCHINESE} "LegalCopyright" "${COPYRIGHT}"
 !endif
 
-; ─── 界面文字（集中在这里，逻辑里只引用键）──────────────────────────
+; ─── 界面文字（集中在这里，逻辑里只引用键；两种语言各一份，键与中文一一对应）──
 
+LangString TextRunApp ${LANG_ENGLISH} "Run ${PRODUCT_NAME}"
 LangString TextRunApp ${LANG_SIMPCHINESE} "运行 ${PRODUCT_NAME}"
+LangString TextDataKept ${LANG_ENGLISH} "${PRODUCT_NAME} will be removed from your computer. Your data (settings, conversations, logs) is kept in $DataDir and will not be deleted."
 LangString TextDataKept ${LANG_SIMPCHINESE} "将从你的电脑上卸载 ${PRODUCT_NAME}。你的数据（配置、对话、日志）保存在 $DataDir，卸载不会删除它。"
+LangString TextUnFinished ${LANG_ENGLISH} "${PRODUCT_NAME} has been uninstalled.$\r$\n$\r$\nYour data is still kept in:$\r$\n$DataDir$\r$\n$\r$\nReinstalling later will pick up right where you left off; once you are sure you no longer need it, you can delete that folder yourself."
 LangString TextUnFinished ${LANG_SIMPCHINESE} "${PRODUCT_NAME} 已卸载。$\r$\n$\r$\n你的数据仍保存在：$\r$\n$DataDir$\r$\n$\r$\n以后重新安装会接着用这些数据；确定不再需要时可以手动删除这个文件夹。"
+LangString MsgUnsupported ${LANG_ENGLISH} "${PRODUCT_NAME} supports 64-bit Windows 10 and later only."
 LangString MsgUnsupported ${LANG_SIMPCHINESE} "${PRODUCT_NAME} 只支持 64 位 Windows 10 及以上版本。"
+LangString MsgAppRunning ${LANG_ENGLISH} "${PRODUCT_NAME} is running (in $INSTDIR).$\r$\n$\r$\nYes: close it for me (ongoing conversations will be interrupted)$\r$\nNo: I will quit it myself, then continue$\r$\nCancel: abort this operation"
 LangString MsgAppRunning ${LANG_SIMPCHINESE} "${PRODUCT_NAME} 正在运行（$INSTDIR）。$\r$\n$\r$\n是：替我关闭它（正在进行的对话会中断）$\r$\n否：我自己退出后再继续$\r$\n取消：放弃这次操作"
+LangString MsgAppStillRunning ${LANG_ENGLISH} "Could not close the running ${PRODUCT_NAME}.$\r$\n$\r$\nPlease end cpm-harness.exe and cpm-node.exe (in $INSTDIR) in Task Manager, then click $\"Retry$\"."
 LangString MsgAppStillRunning ${LANG_SIMPCHINESE} "没能关闭正在运行的 ${PRODUCT_NAME}。$\r$\n$\r$\n请在任务管理器里结束 cpm-harness.exe 与 cpm-node.exe（位于 $INSTDIR）后点「重试」。"
+LangString MsgRemoveOldFailed ${LANG_ENGLISH} "Could not delete the old version's files ($INSTDIR\resources); a program may still be using them.$\r$\n$\r$\nPlease close ${PRODUCT_NAME} and the windows it opened, then click $\"Retry$\"."
 LangString MsgRemoveOldFailed ${LANG_SIMPCHINESE} "删不掉旧版本的文件（$INSTDIR\resources），可能仍有程序在占用它。$\r$\n$\r$\n请关闭 ${PRODUCT_NAME} 及其打开的窗口后点「重试」。"
+LangString MsgForeignResources ${LANG_ENGLISH} "The selected folder $INSTDIR already contains a resources folder, but ${PRODUCT_NAME} is not installed there.$\r$\n$\r$\nTo avoid overwriting another program's files, please choose a different, empty folder (default: $LOCALAPPDATA\Programs\${PRODUCT_NAME})."
 LangString MsgForeignResources ${LANG_SIMPCHINESE} "所选目录 $INSTDIR 里已经有一个 resources 文件夹，但这里并没有安装 ${PRODUCT_NAME}。$\r$\n$\r$\n为免覆盖别的程序的文件，请换一个空目录（缺省：$LOCALAPPDATA\Programs\${PRODUCT_NAME}）。"
+LangString MsgNeedWebView2 ${LANG_ENGLISH} "The Microsoft Edge WebView2 Runtime was not detected. ${PRODUCT_NAME} needs it to display its interface (it comes with Windows 11, but is missing on some Windows 10 systems).$\r$\n$\r$\nInstallation will continue. Open the Microsoft download page now? Once WebView2 is installed, simply start ${PRODUCT_NAME} again."
 LangString MsgNeedWebView2 ${LANG_SIMPCHINESE} "没有检测到 Microsoft Edge WebView2 运行时，${PRODUCT_NAME} 的界面要靠它显示（Windows 11 自带，部分 Windows 10 没有）。$\r$\n$\r$\n安装会继续。是否现在打开微软的下载页？装好 WebView2 后再启动 ${PRODUCT_NAME} 即可。"
 
 ; ─── 安装 / 卸载共用的函数（un. 前缀各定义一份）─────────────────────
@@ -460,9 +481,15 @@ Section "${PRODUCT_NAME}" SecMain
 !endif
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
-  ; EstimatedSize 单位 KB：按装好后的目录实际大小算
-  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
-  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
+  ; EstimatedSize 单位 KB。build.sh 构建期用 du -sk 从组装目录算好传进来（-DESTIMATED_SIZE_KB）：
+  ; 装完后 ${GetSize} 扫 $INSTDIR 要遍历约 3 万个文件，交互安装的 UI 会冻结十几分钟（issue #10）。
+  !ifdef ESTIMATED_SIZE_KB
+    WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" ${ESTIMATED_SIZE_KB}
+  !else
+    ; 手工 makensis 没传就退回装完实测（仅缺省安装路径的口径略有出入，可接受）
+    ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+    WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
+  !endif
 
   ; WebView2：没装不拦安装（用户可以之后再装），交互模式给下载页
   Call HasWebView2

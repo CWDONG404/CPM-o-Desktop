@@ -52,6 +52,7 @@ use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, PageLoadPa
 use tauri::{AppHandle, Manager, RunEvent, Url, Webview, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 
 mod appearance;
+mod instance;
 mod overlay;
 mod pet;
 mod proc_tree;
@@ -1568,6 +1569,13 @@ fn install_appearance(app: &AppHandle, shell: &ShellState) {
 }
 
 fn main() {
+    // 单实例守卫必须是第一步（src/instance.rs）：Shell::new 会开日志、读桌宠状态，往后还会拉起本机服务——
+    // 第二个实例这些都不该碰。已有实例在跑（Windows 上已顺手把它的主窗口带到前台）就以退出码 0 结束，
+    // 对用户这就是「第二次双击把已开的窗口点出来」。守卫持有到 main 结束，锁随进程退出释放。
+    let _instance = match instance::acquire() {
+        Some(guard) => guard,
+        None => std::process::exit(0),
+    };
     let shell: ShellState = Arc::new(Shell::new(Paths::resolve()));
     {
         let p = &shell.paths;

@@ -37,8 +37,9 @@ objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKSnapshotConfigura
 
 # Windows：读「透明效果」开关（注册表）；本来就是 window-vibrancy 的依赖。（原生材质暂不上，见 src/appearance.rs Windows 的 native_material）
 # JobObjects / Threading / Security：sidecar 进程树放进 Job Object，强杀时整棵结束（src/proc_tree.rs）
+# UI/WindowsAndMessaging：单实例守卫把已有实例的主窗口带到前台（src/instance.rs；只是开 feature，不动 Cargo.lock）
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_UI_WindowsAndMessaging"] }
 
 # Linux：桌宠建窗前查默认屏幕有没有合成器（src/pet.rs）；gtk 本来就是 tao / wry 的依赖，不引入新包
 [target.'cfg(target_os = "linux")'.dependencies]

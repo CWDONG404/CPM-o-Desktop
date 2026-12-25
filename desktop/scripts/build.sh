@@ -1947,9 +1947,13 @@ package_windows() {
   [ -n "${CPM_HOMEPAGE_URL:-}" ] && brand+=(-DHOMEPAGE="${CPM_HOMEPAGE_URL}")
   [ -n "${CPM_PUBLISHER:-}" ] && brand+=(-DPUBLISHER="${CPM_PUBLISHER}")
   [ -n "${CPM_COPYRIGHT:-}" ] && brand+=(-DCOPYRIGHT="${CPM_COPYRIGHT}")
+  # EstimatedSize（卸载项里显示的安装大小）改为构建期算好传进去：安装器装完后 ${GetSize} 扫 $INSTDIR
+  # 要遍历 ~3 万个文件、交互安装会冻结十几分钟（issue #10），见 installer.nsi 的 ESTIMATED_SIZE_KB。
+  local est_kb
+  est_kb="$(du -sk "${PORTABLE_ROOT}" | awk '{print $1}')" || die "du ${PORTABLE_ROOT} 失败，算不出 EstimatedSize"
   # 必须在 UTF-8 locale 下跑：payload 里有非 ASCII 文件名时，POSIX locale 下的 makensis 3.08 会段错误
   LC_ALL=C.UTF-8 makensis -V2 -INPUTCHARSET UTF8 -DSRC_DIR="${PORTABLE_ROOT}" -DVERSION="${VERSION}" -DOUTFILE="${WIN_SETUP}" \
-    ${brand[@]+"${brand[@]}"} "${nsi}" \
+    -DESTIMATED_SIZE_KB="${est_kb}" ${brand[@]+"${brand[@]}"} "${nsi}" \
     >"${log}" 2>&1 || { tail -30 "${log}" | sed 's/^/    /' >&2; die "makensis 失败（完整输出：${log}）"; }
   [ -f "${WIN_SETUP}" ] || die "makensis 没有产出 ${WIN_SETUP}"
   ok "$(basename "${WIN_SETUP}")：$(human_size "$(file_size "${WIN_SETUP}")")（$(file -b "${WIN_SETUP}" | cut -c1-60)）"
