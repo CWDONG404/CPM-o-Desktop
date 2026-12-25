@@ -1,7 +1,7 @@
 # 配置文件参考（config.json）
 
-> 本文件由 `pnpm config:reference` 从插件注册表自动生成，勿手改；改配置面后重跑。
-> 内部默认只生成这一套；各发行树的配置参考必须在导出阶段按发行口径显式重新生成（`CPM_CONFIG_REFERENCE_VARIANT=<变体> pnpm config:reference`）。
+> 本文件由发行树的导出阶段从插件注册表显式生成，勿手改；改配置面后按导出流程重生成。
+> 这是本发行树（`overlay`）的配置参考：默认值取自本树的发行口径，内部默认生成步骤不会写入这一份。
 
 **根文件路径**：`CPM_CONFIG_FILE`（默认 `~/.cpm-harness/config.json`；沙盒启动器默认 `$CPMO_HOME/config.json`）。
 
